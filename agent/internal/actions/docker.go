@@ -32,6 +32,8 @@ type Engine interface {
 	RemoveVolume(ctx context.Context, name string) error
 	Image(ctx context.Context, ref string) (docker.Image, error)
 	PullImage(ctx context.Context, repository, digest string, auth *docker.Auth) error
+	ImageUsed(ctx context.Context, id string) (bool, error)
+	RemoveImage(ctx context.Context, ref string) error
 	Proxies(ctx context.Context) (docker.Proxies, error)
 	Container(ctx context.Context, ref string) (docker.Container, error)
 	CreateContainer(ctx context.Context, name string, config docker.ContainerConfig) (string, error)
@@ -99,6 +101,7 @@ type handlerOptions struct {
 	privateNetwork  PrivateNetwork
 	controlPlane    bool
 	locks           *intentlock.Locks
+	pulls           Pulls
 }
 
 // Workloads places application containers on the machine that hosts the control plane (ADR 0021):
@@ -196,6 +199,9 @@ func dockerHandlers(engine Engine, confirmations Confirmer, prober Prober, inten
 		"pull_image": {Plan: func(req *agentv1.ActionRequest) (journal.Plan, error) {
 			return pullImage(engine, req.GetPullImage(), !settings.egressUnchecked)
 		}, Result: digestResult},
+		"remove_image": {Plan: func(req *agentv1.ActionRequest) (journal.Plan, error) {
+			return removeImage(engine, settings.pulls, req.GetActionId(), req.GetRemoveImage())
+		}, Result: imageRemovalResult},
 		"ensure_volume": {Plan: func(req *agentv1.ActionRequest) (journal.Plan, error) {
 			return ensureVolume(engine, req.GetEnsureVolume())
 		}, Result: resourceResult},

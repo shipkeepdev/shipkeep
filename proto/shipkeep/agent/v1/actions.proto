@@ -328,6 +328,14 @@ message PullImage {
   RegistryCredentials registry_credentials = 2;
 }
 
+// Remove one image that a pull left on the server, once nothing needs it (ADR 0030). Never by force,
+// never a tag or an image id, and nothing but the image named: there is no prune. An image that is
+// gone already is a success, and one that cannot go is an answer (ImageRemovalResult), not a failure.
+message RemoveImage {
+  // Repository and digest, as PullImage was given them. Must contain `@sha256:`.
+  string image_ref = 1;
+}
+
 // Build an image with rootless BuildKit and push it to the internal registry (ADR 0012).
 message BuildImage {
   // `https` only.
@@ -710,6 +718,24 @@ message ActionResult {
     TransferResult transfer = 5;
     NodeFacts facts = 6;
     string image_digest = 7;
+    ImageRemovalResult image_removal = 8;
+  }
+
+  // What became of the image a RemoveImage named.
+  message ImageRemovalResult {
+    Outcome outcome = 1;
+
+    enum Outcome {
+      OUTCOME_UNSPECIFIED = 0;
+      // The server has it no more under that name. Layers other images share stay.
+      OUTCOME_REMOVED = 1;
+      // It was not there.
+      OUTCOME_ABSENT = 2;
+      // It stays: a container, running or not, uses it, or a pull asked for later wanted it.
+      OUTCOME_IN_USE = 3;
+      // It stays: someone gave it a tag. Shipkeep pulls by digest and never does.
+      OUTCOME_TAGGED = 4;
+    }
   }
 
   message BuildImageResult {

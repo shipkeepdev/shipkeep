@@ -13098,7 +13098,8 @@
               "stopStatefulWorkloads",
               "upgradeControlPlane",
               "configurePrivateNetwork",
-              "configureDatabase"
+              "configureDatabase",
+              "removeImage"
             ],
             "description": "The typed action (SPEC 3.3)."
           },
