@@ -2,7 +2,7 @@ import type { X509Certificate } from 'node:crypto';
 import { createSecureServer, type Http2SecureServer, type ServerHttp2Session } from 'node:http2';
 import { TLSSocket } from 'node:tls';
 
-import { timestampFromDate } from '@bufbuild/protobuf/wkt';
+import { durationFromMs, timestampFromDate } from '@bufbuild/protobuf/wkt';
 import {
   Code,
   ConnectError,
@@ -23,6 +23,7 @@ import { EnrollNode } from '../application/enroll-node';
 import { factsFromProto } from '../application/node-facts';
 import { NodeReadoptions } from '../application/readopt-node';
 import { RenewNodeCertificate } from '../application/renew-node-certificate';
+import { TransferSigning } from '../application/transfer-signing';
 import { parseNodeSpiffeId } from '../domain/node';
 import { ExecSessionRegistry } from '../application/exec-relay';
 import { NodeAuthenticationError, type NodeIdentity } from '../domain/node-identity';
@@ -55,6 +56,7 @@ export class AgentGateway implements OnModuleDestroy {
     private readonly logStreams: LogStreams,
     private readonly exec: ExecSessionRegistry,
     private readonly readoptions: NodeReadoptions,
+    private readonly transfers: TransferSigning,
   ) {}
 
   /** Called explicitly after Nest initialization; OpenAPI generation never opens this listener. */
@@ -111,6 +113,18 @@ export class AgentGateway implements OnModuleDestroy {
           return {
             certPem: result.certificatePem,
             certNotAfter: timestampFromDate(result.notAfter),
+          };
+        });
+        // The next parts of a backup or a restore (ADR 0038). One answer for every copy that is not
+        // this node's to run: it learns nothing of another's.
+        router.rpc(AgentGatewayService.method.signTransfer, async (request, context) => {
+          const authenticated = context.values.get(identity);
+          if (!authenticated) throw new NodeAuthenticationError();
+          const signed = await this.transfers.sign(authenticated, request);
+          if (!signed) throw new ConnectError('transfer not found', Code.NotFound);
+          return {
+            parts: signed.parts.map(({ number, url }) => ({ number, url: url.expose() })),
+            validFor: durationFromMs(signed.validForSeconds * 1000),
           };
         });
         router.rpc(
