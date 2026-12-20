@@ -139,7 +139,6 @@ describe.skipIf(refusesThisKernel())('MongoDB on a real server', () => {
   const backup = async (one: Shown, id: string) =>
     (await world.fixture.get(`${path(one)}/backups/${id}`).expect(200)).body as {
       state: string;
-      tables: number | null;
       failure: { reason: string } | null;
     };
   async function backedUp(one: Shown, id: string) {
@@ -206,7 +205,9 @@ describe.skipIf(refusesThisKernel())('MongoDB on a real server', () => {
     backupId = await backUp(database);
     // Its password waits for the end of the backup, whenever it is asked.
     await world.fixture.post(`${path(database)}/rotate-password`, 'owner', {}).expect(200);
-    expect(await backedUp(database, backupId)).toMatchObject({ tables: 2 });
+    await backedUp(database, backupId);
+    const counted = await admin.query('SELECT tables FROM backups WHERE id = $1', [backupId]);
+    expect(counted.rows).toEqual([{ tables: '2' }]);
     await becomes(database, 'running');
     const copy = await created(`${at()}/backups/${backupId}/restore`, { name: `${NAME}-copy` });
     await becomes(copy, 'running');
