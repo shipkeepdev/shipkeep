@@ -31,6 +31,8 @@ describe('a restore into a new database on a real server', () => {
       name: 'orders-db',
       engine: 'postgresql',
       major: '17',
+      // Each copy of these tests reserves as much, beside the others: CI's machines have four.
+      cpuMillis: 500,
       memoryBytes: 256 * 2 ** 20,
       diskBytes: 2 ** 30,
     });

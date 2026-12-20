@@ -33,6 +33,7 @@ export const DATABASE: Database = {
     usage: 'ok',
   },
   backup: { lastSucceededAt: null, underway: false, level: 'never', schedule: null },
+  restore: null,
   createdAt: '2026-12-01T09:00:00.000Z',
   updatedAt: '2026-12-19T10:00:00.000Z',
 };
@@ -44,6 +45,9 @@ export const BACKUP: Backup = {
   databaseName: DATABASE.name,
   engine: 'postgresql',
   major: '18',
+  cpuMillis: 1000,
+  memoryBytes: 2 ** 30,
+  diskBytes: 10 * 2 ** 30,
   scheduled: true,
   state: 'succeeded',
   attempt: 1,
