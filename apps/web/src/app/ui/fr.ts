@@ -314,8 +314,8 @@ export const FR: Readonly<Record<string, string>> = {
   'The database does not exist in its container.': "La base n'existe pas dans son conteneur.",
   'The database no longer runs: start it, then back it up.':
     'La base ne tourne plus : démarrez-la, puis sauvegardez-la.',
-  'Its server still runs another backup or a restore of this database.':
-    'Son serveur fait encore une autre sauvegarde ou une restauration de cette base.',
+  'Its server still runs another backup or a restore of it.':
+    'Son serveur en fait encore une autre sauvegarde ou une restauration.',
   'The agent of its server stopped during the backup.':
     "L'agent de son serveur s'est arrêté pendant la sauvegarde.",
   'The storage refused the backup: check the credentials and the permissions of the backup storage.':
@@ -335,8 +335,8 @@ export const FR: Readonly<Record<string, string>> = {
     'Le bucket ne contient pas ce que le serveur a envoyé.',
   'The backup storage was removed.': 'Le stockage de sauvegarde a été retiré.',
   'The server stopped answering.': 'Le serveur ne répond plus.',
-  'The agent of its server is too old to back up a database. Upgrade it on the Servers page, then try again.':
-    "L'agent de son serveur est trop ancien pour sauvegarder une base. Mettez-le à jour depuis la page Serveurs, puis réessayez.",
+  'The agent of its server is too old for this backup. Upgrade it on the Servers page, then try again.':
+    "L'agent de son serveur est trop ancien pour cette sauvegarde. Mettez-le à jour depuis la page Serveurs, puis réessayez.",
   'The backup failed.': 'La sauvegarde a échoué.',
   'The previous backup was still under way.': 'La sauvegarde précédente était encore en cours.',
   'The database was not running.': 'La base ne tournait pas.',
@@ -1256,6 +1256,117 @@ export const FR: Readonly<Record<string, string>> = {
     "Ce que sa base contenait avant d'être restaurée le {at}.",
   'It holds what its database had before it was restored: what was written after that backup is nowhere else.':
     "Il contient ce que sa base avait avant d'être restaurée : ce qui a été écrit après cette sauvegarde n'est nulle part ailleurs.",
+  'Move to another server': 'Déplacer vers un autre serveur',
+  '{server} does not answer, and still holds this app: a restore would wait for it. Bring it back, or remove it on the Servers page, then restore on another server.':
+    "{server} ne répond pas et garde encore cette application : une restauration l'attendrait. Faites-le revenir, ou retirez-le sur la page Serveurs, puis restaurez sur un autre serveur.",
+  'Restoring replaces the data of this app. An administrator of this environment can do it.':
+    'Restaurer remplace les données de cette application. Un administrateur de cet environnement peut le faire.',
+  'Each backup takes the place of what its volume holds now. What the app wrote since is no longer used: it is kept on a detached volume, named with the date, until someone deletes it.':
+    "Chaque sauvegarde prend la place de ce que son volume contient. Ce que l'application a écrit depuis n'est plus utilisé : c'est gardé sur un volume détaché, nommé avec la date, jusqu'à ce que quelqu'un le supprime.",
+  '{server} was removed from Shipkeep: the app comes back on another server, from a backup of each volume.':
+    "{server} a été retiré de Shipkeep : l'application revient sur un autre serveur, à partir d'une sauvegarde de chaque volume.",
+  'No backup yet': 'Pas encore de sauvegarde',
+  'Choose a backup': 'Choisir une sauvegarde',
+  'Left as it is: no backup yet': 'Laissé comme il est : pas encore de sauvegarde',
+  'On another server, the app takes a backup of every volume, and there is none yet of: {volumes}. Back up first.':
+    "Sur un autre serveur, l'application emporte une sauvegarde de chaque volume, et il n'y en a pas encore de : {volumes}. Sauvegardez d'abord.",
+  'A backup of {volumes} is under way. The app can move once it has ended.':
+    "Une sauvegarde de {volumes} est en cours. L'application peut partir une fois qu'elle est terminée.",
+  'Leave it as it is': 'Le laisser comme il est',
+  'From deleted volumes': 'De volumes supprimés',
+  'On another server, the app takes a backup of every volume. Choose one for: {volumes}.':
+    "Sur un autre serveur, l'application emporte une sauvegarde de chaque volume. Choisissez-en une pour : {volumes}.",
+  'Afterwards, point these domains at the new server: {domains}. Until then, nobody reaches the app. Shipkeep changes no DNS record.':
+    "Ensuite, faites pointer ces domaines vers le nouveau serveur : {domains}. D'ici là, personne ne joint l'application. Shipkeep ne change aucun enregistrement DNS.",
+  'Move the app': "Déplacer l'application",
+  'The app goes on while the backups are brought back into new volumes. It is then deployed on them, and visitors see its maintenance page meanwhile.':
+    "L'application continue pendant que les sauvegardes reviennent dans de nouveaux volumes. Elle est ensuite déployée dessus, et les visiteurs voient sa page de maintenance pendant ce temps.",
+  'The backups are brought back into new volumes, then the app starts on them.':
+    "Les sauvegardes reviennent dans de nouveaux volumes, puis l'application démarre dessus.",
+  'No other deployment of this app runs until then. Cancelling that one gives the restore up, and changes nothing.':
+    "Aucun autre déploiement de cette application ne tourne d'ici là. Annuler celui-là abandonne la restauration, et ne change rien.",
+  '{server} needs room for the app and for its volumes.':
+    "{server} doit avoir de la place pour l'application et pour ses volumes.",
+  'To lose nothing of what it writes: stop the app, back its volumes up, then move it.':
+    "Pour ne rien perdre de ce qu'elle écrit : arrêtez l'application, sauvegardez ses volumes, puis déplacez-la.",
+  'The server no longer has this volume: its disk was replaced, or the volume was removed there.':
+    "Le serveur n'a plus ce volume : son disque a été remplacé, ou le volume y a été supprimé.",
+  'The volume was deleted, or its server was removed.':
+    'Le volume a été supprimé, ou son serveur a été retiré.',
+  'Files were removed or cut short while they were read. Pause the app during the backup, or back it up when it is quieter.':
+    "Des fichiers ont été supprimés ou raccourcis pendant leur lecture. Mettez l'application en pause pendant la sauvegarde, ou sauvegardez quand elle est plus calme.",
+  'The volume holds something that no backup keeps, such as a device: remove it, then try again.':
+    "Le volume contient quelque chose qu'aucune sauvegarde ne garde, comme un périphérique : retirez-le, puis réessayez.",
+  'The server could not pause the app.': "Le serveur n'a pas pu mettre l'application en pause.",
+  'The volume takes longer to read than the 15 minutes an app may stay paused: back it up without the pause.':
+    'Le volume demande plus que les 15 minutes pendant lesquelles une application peut rester en pause : sauvegardez-le sans la pause.',
+  'A deployment of the app was under way.': "Un déploiement de l'application était en cours.",
+  'The volume was not on its server yet, or was being deleted.':
+    "Le volume n'était pas encore sur son serveur, ou était en cours de suppression.",
+  'The server that holds this volume was removed.':
+    'Le serveur qui contient ce volume a été retiré.',
+  'This cannot be undone. Type the name of its volume to confirm:':
+    'Action irréversible. Tapez le nom de son volume pour confirmer :',
+  'It is the last good backup of this volume: nothing else could bring its files back.':
+    "C'est la dernière sauvegarde réussie de ce volume : rien d'autre ne pourrait ramener ses fichiers.",
+  'The restore of {volumes} asked on {at} changed nothing.':
+    "La restauration de {volumes} demandée le {at} n'a rien changé.",
+  'The backups of {volumes} are being brought back into new volumes since {at}. The app goes on until then.':
+    "Les sauvegardes de {volumes} reviennent dans de nouveaux volumes depuis le {at}. L'application continue d'ici là.",
+  'The data of {volumes} is back. The app is being deployed on it.':
+    "Les données de {volumes} sont revenues. L'application est en cours de déploiement dessus.",
+  'See the deployment': 'Voir le déploiement',
+  'The volumes of this app could not be read.':
+    "Les volumes de cette application n'ont pas pu être lus.",
+  '{volumes} is a local volume: the replicas of this app stay on {server}.':
+    '{volumes} est un volume local : les répliques de cette application restent sur {server}.',
+  '{volumes} are local volumes: the replicas of this app stay on {server}.':
+    '{volumes} sont des volumes locaux : les répliques de cette application restent sur {server}.',
+  'This volume is not backed up yet, although two due times of its schedule have passed. The lines below say why.':
+    "Ce volume n'est pas encore sauvegardé, alors que deux échéances de sa planification sont passées. Les lignes plus bas disent pourquoi.",
+  'Nothing backs this volume up regularly: its last backup only gets older.':
+    'Rien ne sauvegarde ce volume régulièrement : sa dernière sauvegarde ne fait que vieillir.',
+  'This volume is not backed up: give it a backup: in shipkeep.yml, or losing its server loses its files.':
+    "Ce volume n'est pas sauvegardé : donnez-lui un backup: dans shipkeep.yml, sinon perdre son serveur perd ses fichiers.",
+  'next one {at}, your time': 'la prochaine le {at}, à votre heure',
+  'Set in shipkeep.yml, under backup: of this volume.':
+    'Se définit dans shipkeep.yml, sous backup: de ce volume.',
+  'Back up now': 'Sauvegarder maintenant',
+  'Pause the app while its files are read, 15 minutes at most':
+    "Mettre l'application en pause pendant la lecture de ses fichiers, 15 minutes au plus",
+  'Backups of deleted databases and volumes': 'Sauvegardes de bases et de volumes supprimés',
+  'An app of this environment with a volume of this name can take one of them back: its storage section offers them when it restores.':
+    'Une application de cet environnement qui a un volume de ce nom peut en reprendre une : sa section stockage les propose quand elle restaure.',
+  'from the next deployment on': 'à partir du prochain déploiement',
+  'The deployment that brought the data back was cancelled. The app runs on the data it had.':
+    "Le déploiement qui ramenait les données a été annulé. L'application tourne sur les données qu'elle avait.",
+  'The deployment that brought the data back failed, and says why. The app runs on the data it had.':
+    "Le déploiement qui ramenait les données a échoué, et dit pourquoi. L'application tourne sur les données qu'elle avait.",
+  'A deployment of this app is under way, and this backup would pause it. Try again once it has ended, or without the pause.':
+    "Un déploiement de cette application est en cours, et cette sauvegarde la mettrait en pause. Réessayez une fois qu'il est terminé, ou sans la pause.",
+  'A deployment of this app is under way. Try again once it has ended.':
+    "Un déploiement de cette application est en cours. Réessayez une fois qu'il est terminé.",
+  'This app is in maintenance. End it, then restore.':
+    'Cette application est en maintenance. Terminez-la, puis restaurez.',
+  'This app was never deployed: deploy it once, then restore its data.':
+    "Cette application n'a jamais été déployée : déployez-la une fois, puis restaurez ses données.",
+  'A backup of this volume is already under way.': 'Une sauvegarde de ce volume est déjà en cours.',
+  'Restoring deploys this app again, and you may not deploy it. Ask an administrator of this environment.':
+    'Restaurer déploie cette application de nouveau, et vous ne pouvez pas la déployer. Demandez à un administrateur de cet environnement.',
+  'The server of its data was removed: choose the one to restore on.':
+    'Le serveur de ses données a été retiré : choisissez celui où restaurer.',
+  'That server does not answer. Try again once it is connected.':
+    "Ce serveur ne répond pas. Réessayez une fois qu'il est connecté.",
+  'The release that serves has no volume of that name: deploy the configuration that names it first.':
+    "La release en service n'a pas de volume de ce nom : déployez d'abord la configuration qui le nomme.",
+  'This volume is not on its server yet, or is being deleted: there is nothing to back up.':
+    "Ce volume n'est pas encore sur son serveur, ou est en cours de suppression : il n'y a rien à sauvegarder.",
+  'The server that holds this volume was removed from Shipkeep.':
+    'Le serveur qui contient ce volume a été retiré de Shipkeep.',
+  'On another server, this app would start without some of its volumes: give a backup of each.':
+    'Sur un autre serveur, cette application démarrerait sans certains de ses volumes : donnez une sauvegarde de chacun.',
+  'The agent of that server is too old for this. Upgrade it on the Servers page, then try again.':
+    "L'agent de ce serveur est trop ancien pour cela. Mettez-le à jour sur la page Serveurs, puis réessayez.",
   'This volume is used again, so its files were not deleted.':
     "Ce volume est de nouveau utilisé : ses fichiers n'ont pas été supprimés.",
   'A copy of this volume is under way. Delete it once the copy has ended.':

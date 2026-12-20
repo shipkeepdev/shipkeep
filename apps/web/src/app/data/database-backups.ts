@@ -24,6 +24,7 @@ import { BackupScheduleForm } from './backup-schedule-form';
 import { ago, backupState, lastBackup, placeOf, planText, SKIPPED } from './backup-view';
 import { type Backup, type Database, DatabaseApi } from './database-api';
 import { NO_STORAGE, refusalOf } from './database-view';
+import { RestorePanel } from './restore-panel';
 import { isRestorable } from './restore-view';
 
 /** How often the list is read again while a backup is under way. */
@@ -32,7 +33,7 @@ const UNDERWAY_MS = 3_000;
 /** The backups of a database: when they are made, how they stand, and the latest ones (M5.2f). */
 @Component({
   selector: 'sk-database-backups',
-  imports: [BackupHistory, BackupScheduleForm, Icon, RouterLink, T],
+  imports: [BackupHistory, BackupScheduleForm, Icon, RestorePanel, RouterLink, T],
   providers: [MutationRunner],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'flex min-w-0 flex-col gap-4' },
