@@ -11,6 +11,7 @@ import { appRoutes } from '../app.routes';
 import { IDENTITY_FETCH } from '../identity/identity-api';
 
 import { EVENT_SOURCE } from './live-events';
+import { DEFAULT_VOLUME } from './volume-view.spec-helpers';
 
 const ORG = '0190f5a8-7b1c-7e2d-8f3a-0000000000aa';
 const PROJECT = '0190f5a8-7b1c-7e2d-8f3a-0000000000bb';
@@ -54,13 +55,7 @@ const deployment = (state: string, error: string | null = null) => ({
   startedAt: '2026-11-06T09:00:00Z',
   finishedAt: null,
 });
-const volume = {
-  id: '0190f5a8-7b1c-7e2d-8f3a-0000000000d1',
-  name: 'data',
-  nodeId: '0190f5a8-7b1c-7e2d-8f3a-0000000000d2',
-  nodeName: 'edge-1',
-  detachedAt: null,
-};
+const volume = { ...DEFAULT_VOLUME, name: 'data' };
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
@@ -552,7 +547,31 @@ describe('delivery screens', () => {
       await click('Delete');
       const dialog = element().querySelector('[role=alertdialog]')?.textContent ?? '';
       expect(dialog).toContain('Its files are kept');
-      expect(dialog).toContain('data · edge-1');
+      expect(dialog).toContain('data · edge-1 · 3.4 GiB of 5 GiB');
+    });
+
+    it('warns about a volume past its size, and shows each one’s use (ADR 0038)', async () => {
+      const config = { ...application.config, volumes: [{ name: 'data', path: '/data' }] };
+      let items: (typeof volume)[] = [{ ...volume, usedBytes: 6 * 2 ** 30, usage: 'over' }];
+      routes = {
+        [`GET ${BASE}/applications/${APP}`]: () => json({ ...application, config }),
+        [`GET ${BASE}/applications/${APP}/deployments`]: () => json({ items: [] }),
+        [`GET ${BASE}/applications/${APP}/volumes`]: () => json({ items }),
+      };
+      await harness.navigateByUrl(danger.replace('=danger', '=storage'));
+      await settle();
+      const warning = element().querySelector('.note-warn[role=status]');
+      expect(warning?.textContent).toContain(
+        'The volume data has grown 1 GiB past its 5 GiB. This application keeps running, but edge-1 takes nothing new',
+      );
+      expect(warning?.querySelector('a')?.getAttribute('href')).toContain('section=storage');
+      const table = () => element().querySelector('#panel-config .card')?.textContent ?? '';
+      expect(table()).toContain('6 GiB of 5 GiB');
+      items = [{ ...volume }];
+      sources[0]?.emit({ applicationId: APP });
+      await settle();
+      expect(element().querySelector('.note-warn[role=status]')).toBeNull();
+      expect(table()).toContain('3.4 GiB of 5 GiB');
     });
 
     it('keeps the second click of maintenance and stop disabled once a deployment has started', async () => {

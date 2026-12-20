@@ -136,6 +136,20 @@ export function percent(used: number, total: number): number {
   return total > 0 ? Math.min(100, Math.max(0, Math.round((used / total) * 100))) : 0;
 }
 
+/** A server's disk, from what its agent reports. */
+export interface DiskUse {
+  readonly total: number;
+  readonly free: number;
+  readonly percent: number;
+}
+/** Null without both values: a free space of 0 is a full disk, an absent one is unknown. */
+export function diskUse(facts: Readonly<Record<string, unknown>>): DiskUse | null {
+  const { disk_bytes: total, disk_free_bytes: free } = facts;
+  if (typeof total !== 'number' || !Number.isFinite(total) || total <= 0) return null;
+  if (typeof free !== 'number' || !Number.isFinite(free) || free < 0 || free > total) return null;
+  return { total, free, percent: percent(total - free, total) };
+}
+
 /** dd/MM HH:mm, as the design writes times in tables. */
 export function shortDate(at: string): string {
   const date = new Date(at);

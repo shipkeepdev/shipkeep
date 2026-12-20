@@ -94,6 +94,7 @@ function world(
   };
   const volumeStore: VolumeStore = {
     ofApplication: () => Promise.resolve(volumes),
+    ofOrganization: () => Promise.reject(new Error('not used by the pipeline')),
     create: (_application, created) => {
       volumes = [
         ...volumes,
