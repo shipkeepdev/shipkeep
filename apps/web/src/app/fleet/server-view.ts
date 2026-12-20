@@ -11,7 +11,7 @@ import {
 
 import { size, volumeTitle, WARN_PERCENT } from '../delivery/volume-view';
 
-import { type FleetNode, type NodeReplica, type ServerVolume } from './fleet-api';
+import { type FleetNode, type NodeReplica, runsApplications, type ServerVolume } from './fleet-api';
 import { type TextValue, type TextValues } from '../ui/i18n';
 
 /**
@@ -63,6 +63,8 @@ export interface ServerView {
   /** Hostname and operating system, as reported. */
   readonly sub: string;
   readonly agentVersion: string | null;
+  /** It runs the control plane alone: no application or database is placed there. */
+  readonly panel: boolean;
   /** What needs someone, above every section. */
   readonly warnings: readonly Text[];
   readonly stats: readonly ServerStat[];
@@ -114,6 +116,7 @@ export function serverView(
     status,
     sub: [text('hostname'), os, text('architecture')].filter(Boolean).join(' · '),
     agentVersion: text('agent_version'),
+    panel: !runsApplications(node),
     warnings: [
       ...(diskHigh
         ? [

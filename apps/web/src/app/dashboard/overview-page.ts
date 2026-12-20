@@ -4,6 +4,7 @@ import { RouterLink } from '@angular/router';
 import { type AuditEvent } from '../audit/audit-api';
 import { ago, backupSummary } from '../data/backup-view';
 import { size, volumeTitle, WARN_PERCENT } from '../delivery/volume-view';
+import { runsApplications } from '../fleet/fleet-api';
 import { Icon } from '../shell/icon';
 import { type IconName } from '../shell/icons';
 import { ShellContext } from '../shell/shell-context';
@@ -76,9 +77,10 @@ export class OverviewPage {
     const live = apps.filter((a) => leftLive(a.deployments.at(0))).length;
     const failing = apps.filter((a) => a.deployments.at(0)?.state === 'failed');
     const visible = this.store.nodes() !== null || this.store.loading();
-    const nodes = this.store.nodes() ?? [];
+    const all = this.store.nodes() ?? [];
+    const nodes = all.filter(runsApplications);
     const ready = nodes.filter((n) => n.status === 'ready').length;
-    const unwell = nodes.filter((n) => n.status === 'suspect' || n.status === 'down');
+    const unwell = all.filter((n) => n.status === 'suspect' || n.status === 'down');
     const firstUnwell = unwell.at(0);
     const since = Date.now() - DAY;
     const today = apps
@@ -103,10 +105,15 @@ export class OverviewPage {
         deltaColor: RED,
         sub: failing.length
           ? '{names}'
-          : apps.length
-            ? 'Every application runs its last release'
-            : 'No application yet',
-        subValues: { names: failing.map((a) => `${a.name} · ${a.project}`).join(', ') },
+          : !apps.length
+            ? 'No application yet'
+            : live === apps.length
+              ? 'Every application runs its last release'
+              : '{n} not live',
+        subValues: {
+          names: failing.map((a) => `${a.name} · ${a.project}`).join(', '),
+          n: apps.length - live,
+        },
       },
       {
         icon: 'server-2',
@@ -122,7 +129,9 @@ export class OverviewPage {
             ? '{name} no heartbeat for {s} s'
             : nodes.length
               ? 'Every server sends heartbeats'
-              : 'No server connected yet',
+              : all.length
+                ? 'None for applications yet'
+                : 'No server connected yet',
         subValues: firstUnwell
           ? { name: firstUnwell.name, s: ageSeconds(firstUnwell.lastHeartbeatAt) ?? '—' }
           : undefined,
@@ -187,12 +196,19 @@ export class OverviewPage {
         status: nodeStatus(node.status),
         disk: disk?.percent ?? null,
         diskHigh: !!disk && disk.percent >= WARN_PERCENT,
+        panel: !runsApplications(node),
         spec: [cpus ? `${String(cpus)} CPU` : null, memory && this.i18n.size(memory.bytes)]
           .filter(Boolean)
           .join(' · '),
       };
     }),
   );
+
+  /** Enrolled machines, and none that an application can go to. */
+  protected readonly nowhere = computed(() => {
+    const nodes = (this.store.nodes() ?? []).filter((node) => node.status !== 'removed');
+    return nodes.length > 0 && !nodes.some(runsApplications);
+  });
 
   protected readonly alerts = computed((): readonly Alert[] => {
     const failed = this.store
