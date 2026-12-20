@@ -57,7 +57,9 @@ import {
   type Release,
   type Replica,
   type SecretMetadata,
+  type Volume,
 } from './delivery-api';
+import { deploymentError } from './deployment-error';
 import {
   deploymentKind,
   inMaintenance,
@@ -236,6 +238,15 @@ const IDLE_POLL_MS = 60_000;
           >
         </div>
       }
+      @if (firstVolume()) {
+        <div class="note" role="status">
+          <sk-icon name="info-circle" class="text-mute" />
+          <span class="min-w-[200px] flex-1">{{
+            'This application keeps files in a volume, so each deployment stops it for a moment: visitors see a maintenance page until the new release is healthy. It then always runs on the same server.'
+              | t
+          }}</span>
+        </div>
+      }
       @if (runner.problem(); as problem) {
         <div class="alert" role="alert">{{ problem | t }}</div>
       }
@@ -327,6 +338,7 @@ const IDLE_POLL_MS = 60_000;
                 [startable]="!!startable()"
                 [maintenance]="maintained()"
                 [domain]="!!firstDomain()"
+                [volumes]="volumes.items()"
                 (start)="startAgain()"
                 (stopped)="refresh()"
                 (maintenanceChanged)="refresh()"
@@ -417,8 +429,8 @@ const IDLE_POLL_MS = 60_000;
                     ><span class="text-blue">{{ st.label | t }}…</span>
                   </div>
                 }
-                @if (d.error) {
-                  <div class="text-red">{{ d.error | t }}</div>
+                @if (reason(d); as why) {
+                  <div class="text-red">{{ why.t | t: why.values }}</div>
                 }
               </div>
             </div>
@@ -443,8 +455,9 @@ const IDLE_POLL_MS = 60_000;
                     >{{ releaseLabel(d) }}</a
                   >
                   <!-- A long cause is cut by the row: the whole of it is in the title. -->
-                  <span class="ml-2 text-fg3" [attr.title]="d.error ? (d.error | t) : null">{{
-                    d.error ?? cause(d) | t
+                  @let why = reason(d);
+                  <span class="ml-2 text-fg3" [attr.title]="why ? (why.t | t: why.values) : null">{{
+                    why ? (why.t | t: why.values) : (cause(d) | t)
                   }}</span>
                 </div>
                 <span class="flex items-center gap-[7px] text-[12.5px]" [style.color]="st.color"
@@ -769,6 +782,10 @@ export class ApplicationPage {
   protected readonly startable = computed(() => startTarget(this.deployments.items()));
   /** Visitors see the maintenance page: deploying waits until it is left (ADR 0025). */
   protected readonly maintained = computed(() => inMaintenance(this.deployments.items()));
+  /** Why it failed, with the name of a server apart from the sentence to translate. */
+  protected reason(deployment: Deployment): ReturnType<typeof deploymentError> | null {
+    return deployment.error ? deploymentError(deployment.error) : null;
+  }
   /** The version before the one serving now, offered as a one-click rollback. */
   protected readonly previous = computed(
     () => this.deployments.items().find((d) => this.canRollBack(d)) ?? null,
@@ -798,6 +815,14 @@ export class ApplicationPage {
   protected readonly replicas = new Collection<Replica>(() =>
     this.api.replicas(this.environment(), this.applicationId()),
   );
+  protected readonly volumes = new Collection<Volume>(() =>
+    this.api.volumes(this.environment(), this.applicationId()),
+  );
+  /** It declares a volume and none exists yet: its next deployment is the first that stops it. */
+  protected readonly firstVolume = computed(() => {
+    const { volumes } = (this.application()?.config ?? {}) as { volumes?: readonly unknown[] };
+    return !!volumes?.length && this.volumes.state() === 'ready' && !this.volumes.items().length;
+  });
   protected readonly domains = new Collection<DomainStatus>(() =>
     this.api.domains(this.environment(), this.applicationId()),
   );
@@ -1012,6 +1037,7 @@ export class ApplicationPage {
     clearTimeout(this.timer);
     try {
       void this.replicas.refresh();
+      void this.volumes.refresh();
       await this.deployments.refresh();
       // A new deployment comes with a new release: its number names it in the Agent actions
       // section.

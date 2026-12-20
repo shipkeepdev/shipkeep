@@ -55,6 +55,7 @@ import {
 import type { NodeReplica, ReplicaStatus } from '../domain/observations';
 import { assertDatabasesRun } from '../domain/databases';
 import { deploymentSteps, type DeploymentStep, MAX_STEPS } from '../domain/timeline';
+import type { StoredVolume } from '../domain/volumes';
 import {
   applicationNotRunning,
   applicationCleanupPending,
@@ -696,6 +697,17 @@ export class DeploymentCommands {
   ): Promise<ReplicaStatus[]> {
     return this.scoped(context, 'environment.read', target, applicationId, (application) =>
       this.observations.forApplication(application.id),
+    );
+  }
+
+  /** The application's volumes, detached ones included (ADR 0038). */
+  volumesOf(
+    context: SecurityContext,
+    target: ApplicationTarget,
+    applicationId: string,
+  ): Promise<StoredVolume[]> {
+    return this.scoped(context, 'environment.read', target, applicationId, (application) =>
+      this.volumes.of(application.id),
     );
   }
 
