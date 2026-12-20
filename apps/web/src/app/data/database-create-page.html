@@ -1,0 +1,177 @@
+<div class="flex flex-col gap-[18px]">
+  <div class="page-head">
+    <div>
+      <h1 class="page-title">{{ 'New database' | t }}</h1>
+      <div class="page-sub">
+        {{ 'It runs on one of your servers, and only its environment reaches it.' | t }}
+      </div>
+    </div>
+    <a class="btn" [routerLink]="['/orgs', organizationId(), 'databases']"
+      ><sk-icon name="x" />{{ 'Cancel' | t }}</a
+    >
+  </div>
+
+  @if (places()?.length === 0) {
+    <div class="note flex-wrap items-center" role="status">
+      <sk-icon name="info-circle" class="text-mute" />
+      <span class="min-w-[200px] flex-1">{{
+        'A database lives in an environment: create a project and an environment first.' | t
+      }}</span>
+      <a class="btn btn-xs" [routerLink]="['/orgs', organizationId(), 'projects']">{{
+        'Projects' | t
+      }}</a>
+    </div>
+  } @else {
+    <form
+      [formGroup]="form"
+      (ngSubmit)="create()"
+      class="card flex max-w-[640px] flex-col gap-3.5 p-5"
+      aria-labelledby="database-engine"
+    >
+      <div class="flex items-center gap-3">
+        <span class="grid size-[38px] shrink-0 place-items-center rounded-[10px] border border-line"
+          ><sk-brand name="postgresql" class="size-5 text-fg2"
+        /></span>
+        <div>
+          <h2 id="database-engine" class="text-[15px] font-medium">PostgreSQL</h2>
+          <div class="mt-0.5 text-[11.5px] text-dim">
+            {{ 'Managed database · official image' | t }} · PostgreSQL License
+          </div>
+        </div>
+      </div>
+
+      <div class="flex flex-col gap-1.5">
+        <label for="database-name" class="text-[12px] text-fg3">{{ 'Name' | t }}</label>
+        <input
+          id="database-name"
+          class="input font-mono"
+          formControlName="name"
+          placeholder="pg-factures"
+          maxlength="40"
+          autocomplete="off"
+          autocapitalize="none"
+          spellcheck="false"
+          [attr.aria-invalid]="invalid('name')"
+          aria-describedby="database-name-hint"
+        />
+        <span id="database-name-hint" class="field-hint mt-0" [class.text-rose]="invalid('name')">{{
+          '3 to 40 lowercase letters, digits and hyphens, starting with a letter. It is part of its address, for life.'
+            | t
+        }}</span>
+      </div>
+
+      <div class="grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-2.5">
+        <div class="flex flex-col gap-1.5">
+          <label for="database-place" class="text-[12px] text-fg3">{{ 'Environment' | t }}</label>
+          <select id="database-place" class="input" formControlName="place">
+            @for (place of places(); track place.key) {
+              <option [value]="place.key">{{ place.label }}</option>
+            }
+          </select>
+        </div>
+        <div class="flex flex-col gap-1.5">
+          <label for="database-version" class="text-[12px] text-fg3">{{ 'Version' | t }}</label>
+          <select id="database-version" class="input" formControlName="major">
+            @for (version of versions; track version) {
+              <option [value]="version">{{ version }}</option>
+            }
+          </select>
+        </div>
+      </div>
+
+      <div class="flex flex-col gap-1.5">
+        <label for="database-server" class="text-[12px] text-fg3">{{ 'Server' | t }}</label>
+        <select
+          id="database-server"
+          class="input"
+          formControlName="serverId"
+          aria-describedby="database-server-hint"
+        >
+          <option value="">{{ 'Chosen automatically' | t }}</option>
+          @for (server of servers(); track server.id) {
+            <option [value]="server.id">{{ server.name }}</option>
+          }
+        </select>
+        <span id="database-server-hint" class="field-hint mt-0">{{
+          'It keeps the data, and the database stays on it.' | t
+        }}</span>
+      </div>
+
+      <div class="grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-2.5">
+        @for (
+          f of [
+            { name: 'cores', label: 'CPU (cores)', limits: sizes.cores },
+            { name: 'memoryGib', label: 'Memory (GiB)', limits: sizes.memoryGib },
+            { name: 'diskGib', label: 'Disk (GiB)', limits: sizes.diskGib },
+          ];
+          track f.name
+        ) {
+          <div class="flex flex-col gap-1.5">
+            <label [for]="'database-' + f.name" class="text-[12px] text-fg3">{{
+              f.label | t
+            }}</label>
+            <input
+              [id]="'database-' + f.name"
+              class="input font-mono"
+              type="number"
+              inputmode="decimal"
+              [formControlName]="f.name"
+              [min]="f.limits.min"
+              [max]="f.limits.max"
+              [step]="f.limits.step"
+              [attr.aria-invalid]="invalid($any(f.name))"
+              [attr.aria-describedby]="'database-' + f.name + '-hint'"
+            />
+            <span
+              [id]="'database-' + f.name + '-hint'"
+              class="field-hint mt-0"
+              [class.text-rose]="invalid($any(f.name))"
+              >{{
+                'From {min} to {max}' | t: { min: number(f.limits.min), max: number(f.limits.max) }
+              }}</span
+            >
+          </div>
+        }
+      </div>
+
+      @if (refusal() ?? runner.problem(); as problem) {
+        <div class="alert" role="alert">
+          <div class="flex min-w-0 flex-1 flex-col gap-1.5">
+            <span>{{ problem | t }}</span>
+            @if (refusals().length) {
+              <ul class="m-0 flex list-none flex-col gap-1 p-0">
+                @for (r of refusals(); track r.name) {
+                  <li>
+                    <span class="font-mono text-[12px] text-fg">{{ r.name }}</span>
+                    <span class="ml-1.5">{{ why(r.reason) | t }}</span>
+                  </li>
+                }
+              </ul>
+            }
+            @if (aboutServers()) {
+              <a
+                class="btn btn-xs mt-1 self-start"
+                [routerLink]="['/orgs', organizationId(), 'servers']"
+                >{{ 'See the servers' | t }}</a
+              >
+            }
+          </div>
+        </div>
+      }
+      <div class="flex flex-wrap items-center gap-2.5">
+        <button
+          class="btn btn-primary"
+          type="submit"
+          [disabled]="runner.busy() || !!runner.cooldown() || !places()"
+        >
+          {{ (runner.busy() ? 'Creating…' : 'Create the database') | t
+          }}<sk-icon name="arrow-right" />
+        </button>
+      </div>
+      <span class="field-hint -mt-1">{{
+        'Its password is made for it and never shown: the applications that refer to it receive it.'
+          | t
+      }}</span>
+    </form>
+  }
+</div>

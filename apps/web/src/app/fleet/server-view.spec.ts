@@ -59,11 +59,11 @@ describe('server view (#264)', () => {
     expect(withDisk(20 * GIB).warnings).toEqual([
       {
         t: expect.stringContaining("{percent} % of this server's disk is used") as string,
-        values: { percent: 80, free: '20 GiB' },
+        values: { percent: 80, free: { bytes: 20 * 2 ** 30 } },
       },
     ]);
     // A full disk reports 0 free, which is not the same as an agent that reports nothing.
-    expect(withDisk(0).warnings[0]?.values).toEqual({ percent: 100, free: '0 MiB' });
+    expect(withDisk(0).warnings[0]?.values).toEqual({ percent: 100, free: { bytes: 0 } });
     expect(withDisk(undefined).warnings).toEqual([]);
   });
 
@@ -112,8 +112,8 @@ describe('server view (#264)', () => {
     expect(view.sub).toBe('edge-1.example.com · Ubuntu 24.04 · x86_64');
     expect(view.stats[0]?.value).toEqual({ t: '{n} core', count: { n: 4, other: '{n} cores' } });
     expect(view.stats.slice(1).map((s) => [s.label, s.value.values?.['v']])).toEqual([
-      ['Memory', '8 GiB'],
-      ['Disk', '90 GiB'],
+      ['Memory', { bytes: 8 * 2 ** 30 }],
+      ['Disk', { bytes: 90 * 2 ** 30 }],
       ['Replicas', '3'],
     ]);
     // 90 % of the disk used is a warning.
@@ -127,7 +127,7 @@ describe('server view (#264)', () => {
     expect(view.agent[0]?.value).toEqual({ t: '{s} s ago', values: { s: 2 } });
     expect(view.stats[2]?.sub).toEqual({
       t: 'of {total} · {percent} %',
-      values: { total: '100 GiB', percent: 90 },
+      values: { total: { bytes: 100 * 2 ** 30 }, percent: 90 },
     });
     // The worker runs alone here: no replica number.
     expect(view.rows[2]?.replicaLabel).toBeNull();
@@ -140,7 +140,7 @@ describe('server view (#264)', () => {
       replicaLabel: '#0',
       container: 'sk-web-0123456789ab-r1-0',
       cpu: 0.25,
-      memory: '256 MiB',
+      memory: { t: '{v}', values: { v: { bytes: 256 * 2 ** 20 } } },
       status: { label: 'running', color: 'oklch(0.78 0.13 155)' },
     });
   });
@@ -161,7 +161,7 @@ describe('server view (#264)', () => {
     });
     expect(view.stats[1]?.sub).toEqual({
       t: '{memory} reserved for the control plane',
-      values: { memory: '1 GiB' },
+      values: { memory: { bytes: 2 ** 30 } },
     });
   });
 
@@ -216,13 +216,16 @@ describe('server view (#264)', () => {
         NOW,
       ).stats[2];
     expect(disk({ disk_free_bytes: 0 })).toMatchObject({
-      value: { values: { v: '100 GiB' } },
-      sub: { t: 'of {total} · {percent} %', values: { total: '100 GiB', percent: 100 } },
+      value: { values: { v: { bytes: 100 * 2 ** 30 } } },
+      sub: {
+        t: 'of {total} · {percent} %',
+        values: { total: { bytes: 100 * 2 ** 30 }, percent: 100 },
+      },
       color: 'oklch(0.80 0.12 80)',
     });
     const unknown = disk({});
     expect(unknown.value).toEqual({ t: '{v}', values: { v: '—' } });
-    expect(unknown.sub).toEqual({ t: 'of {total}', values: { total: '100 GiB' } });
+    expect(unknown.sub).toEqual({ t: 'of {total}', values: { total: { bytes: 100 * 2 ** 30 } } });
     expect(unknown.color).toBeUndefined();
   });
 });

@@ -634,3 +634,20 @@ describe('where a forward read goes on (#602, #666)', () => {
     expect(forwardPage([at('.1'), null], 2).next).toBeUndefined();
   });
 });
+
+it("searches a managed database's lines by its own label, never an application's (ADR 0038)", () => {
+  const search = {
+    organizationId: '019d0000-0000-7000-8000-00000000000a',
+    text: '',
+    from: new Date('2026-12-19T10:00:00Z'),
+    to: new Date('2026-12-19T11:00:00Z'),
+    limit: 10,
+  };
+  const id = '019d0000-0000-7000-8000-0000000000d2';
+  expect(logsQuery({ ...search, databaseId: id })).toContain(
+    `{org="${search.organizationId}",db="${id}"}`,
+  );
+  expect(logsQuery({ ...search, databaseId: id })).not.toContain('app=');
+  expect(logsQuery({ ...search, applicationId: id })).not.toContain('db=');
+  expect(() => logsQuery({ ...search, databaseId: 'x",app="y' })).toThrow();
+});

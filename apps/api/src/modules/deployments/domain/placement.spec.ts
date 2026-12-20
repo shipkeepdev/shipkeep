@@ -7,6 +7,7 @@ import {
   type PlacedVolume,
   placementRequest,
   schedulableNodes,
+  unrecordedVolumes,
   withVolumes,
 } from './placement';
 
@@ -213,6 +214,48 @@ describe('withVolumes (ADR 0038, section 9)', () => {
     expect(withVolumes(new Map(), many).get('id-edge-1')?.volumes?.unusedBytes).toBe(
       Number.MAX_SAFE_INTEGER,
     );
+  });
+
+  it('promises the room of a volume that its placed release has not recorded yet', () => {
+    const config = (...volumes: { name: string; size?: string }[]) =>
+      ({
+        version: 1,
+        name: 'api',
+        volumes: volumes.map((each) => ({ path: `/${each.name}`, ...each })),
+      }) as unknown as ShipkeepConfig;
+    const placed = [
+      {
+        nodeId: 'id-edge-1',
+        applicationId: 'app-a',
+        config: config({ name: 'data', size: '8Gi' }),
+      },
+      // The release it replaces names the same one: its room is taken once.
+      {
+        nodeId: 'id-edge-1',
+        applicationId: 'app-a',
+        config: config({ name: 'data', size: '6Gi' }),
+      },
+      {
+        nodeId: 'id-edge-1',
+        applicationId: 'app-b',
+        config: config({ name: 'old' }, { name: 'new' }),
+      },
+      { nodeId: 'id-edge-2', applicationId: 'app-c', config: config() },
+      // A database's container: its volume is recorded with it.
+      { nodeId: 'id-edge-2', applicationId: null, config: null },
+    ];
+    const recorded = [{ applicationId: 'app-b', name: 'old' }];
+    const unrecorded = unrecordedVolumes(placed, recorded);
+    expect(unrecorded).toEqual([
+      volume('id-edge-1', 8 * GiB, null),
+      volume('id-edge-1', 5 * GiB, null, { applicationId: 'app-b' }),
+    ]);
+    expect(withVolumes(new Map(), unrecorded).get('id-edge-1')?.volumes).toEqual({
+      unusedBytes: 13 * GiB,
+      overSize: false,
+    });
+    // The application being placed asks for its own room itself.
+    expect(unrecordedVolumes(placed, recorded, 'app-a')).toHaveLength(1);
   });
 
   it('gives them to the scheduler: a volume is placed where its size is left', () => {

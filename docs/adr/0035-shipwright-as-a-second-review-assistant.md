@@ -20,7 +20,7 @@ CodeRabbit gives pull requests a first read (ADR 0018). Shipwright is the projec
 ## Consequences
 
 - Pull request diffs, the changed files around them and the reviewed rules (`CLAUDE.md`, `.coderabbit.yaml`) go to a second third party, the model provider. Nothing committed may be secret anyway (`CLAUDE.md`, "Never commit").
-- A review costs money, paid by the maintainer. The limits are in the reviewer's own configuration, not here.
+- A review has a cost. Its limits are in the reviewer's own configuration, not here.
 - Its comments open review threads, which the branch rules require to be resolved before merging, like any other thread.
 - Turning it off means setting the repository variable `SHIPWRIGHT_REVIEW_ENABLED` to anything but `true`. The workflow then does nothing.
-- Unset, `SHIPWRIGHT_REVIEW_AUTOMATIC` leaves only commands: no review is paid for unless a maintainer asks for it.
+- Unset, `SHIPWRIGHT_REVIEW_AUTOMATIC` leaves only commands: no review runs unless a maintainer asks for it.
