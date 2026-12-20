@@ -530,6 +530,10 @@ export const FR: Readonly<Record<string, string>> = {
   'No database yet': 'Aucune base pour le moment',
   '{n} late': '{n} en retard',
   '{n} to schedule': '{n} à planifier',
+  '{n} to come': '{n} à venir',
+  'The apps could not be read': "Les applications n'ont pas pu être lues",
+  'Their alerts are unknown. Reload the page to try again.':
+    'Leurs alertes sont inconnues. Rechargez la page pour réessayer.',
   'the last one {age}': 'la dernière {age}',
   '{name}: backup late': '{name} : sauvegarde en retard',
   '{place} · the last one {age}': '{place} · la dernière {age}',

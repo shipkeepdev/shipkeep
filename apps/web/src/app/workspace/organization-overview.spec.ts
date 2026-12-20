@@ -332,6 +332,15 @@ describe('organization overview', () => {
       expect(stat('Backups')).toMatch(/1\s*\/ 2\+/);
     });
 
+    it('never says "on time" of a first backup that has not come yet', async () => {
+      answer([base('a', 'never', null), base('b', 'never', null)]);
+      await open();
+      expect(stat('Backups')).toMatch(/0\s*\/ 2/);
+      expect(stat('Backups')).toContain('2 to come');
+      expect(stat('Backups')).not.toContain('on time');
+      expect(section('alerts-title')).not.toContain('backup late');
+    });
+
     it('says that there is no database', async () => {
       answer([]);
       await open();
@@ -343,6 +352,8 @@ describe('organization overview', () => {
       await open();
       expect(stat('Backups')).toContain('The databases could not be read');
       expect(stat('Backups')).not.toContain('on time');
+      expect(section('alerts-title')).toContain('The databases could not be read');
+      expect(section('alerts-title')).not.toContain('Nothing needs attention.');
     });
   });
 
@@ -363,6 +374,8 @@ describe('organization overview', () => {
     expect(stat('Apps live')).toMatch(/0\s*\/\s*0/);
     expect(section('activity-title')).toContain('deployment.failed');
     expect(section('recent-title')).toContain('No deployment yet.');
+    expect(section('alerts-title')).toContain('The apps could not be read');
+    expect(section('alerts-title')).not.toContain('Nothing needs attention.');
   });
 
   it('never fetches for more applications than its bound', async () => {
