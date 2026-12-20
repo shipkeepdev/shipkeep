@@ -211,6 +211,7 @@ export class DatabaseCreation {
       previousVolumeId: null,
       resumes: false,
       previousStopped: false,
+      servedAt: null,
       createdAt: now,
       updatedAt: now,
       endedAt: null,

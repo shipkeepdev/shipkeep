@@ -1,20 +1,20 @@
-# ADR 0037: Shipkeep Cloud: a public, shared control plane
+# ADR 0037: A shared control plane for many organizations
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-18
+- Amended: 2026-12-19, what concerns one installation alone is out of this record: who hosts it, its providers and its order of work
 - Issues: #618, #619, #620, #621, #622, #255
 - Amends: ADR 0033 (an organization's range of the private network, #620)
-- Decided by the maintainer on 2026-12-17 and 2026-12-18: the model, a public and free service from the start, the host, the off-site backup and the six prerequisites of the opening. The rest is proposed here, and marked so.
 
 ## Context
 
-#618 asked for a hosted offering and proposed dedicated control planes first, one per customer, then a shared one. The maintainer chose otherwise.
+Shipkeep is self-hosted software. Some people want to use it without running the control plane, and bring their servers alone. Shipkeep Cloud is such a service, and anyone may run one for others: a company for its subsidiaries, a host for its customers. Then people who do not know each other share one control plane, which was built for one team.
 
 **What Coolify Cloud does.** One shared instance serves every customer, and customers bring their own servers. The instance reaches each server over SSH with a private key it stores, root by default.
 
 **What Shipkeep's architecture changes.** Agents connect out over mTLS and the control plane holds no SSH key (ADR 0002, CLAUDE.md rule 4). The container spec cannot express privileged mode, host namespaces, devices or bind mounts. A shared control plane, compromised or misused, gets no shell on a customer's host. It is not harmless either: it can run containers on every server connected to it, and it holds the applications' secrets.
 
-**What main lacks for a public, shared service** (2026-12-18):
+**What was missing for a shared service** (2026-12-18):
 
 - No quota. One organization can fill the shared disk with images (ADR 0030) or logs (ADR 0029).
 - No limit on the organizations an account creates, and no way to suspend an account.
@@ -28,65 +28,40 @@
 
 ### 1. The model
 
-The maintainer chose these on 2026-12-17 and 2026-12-18:
-
-- **Shipkeep Cloud works like Coolify Cloud.** One shared control plane at `cloud.shipkeep.dev` serves many organizations, and users bring their own servers.
-- **Agents connect out over mTLS** and the control plane holds no SSH key. That is the difference with Coolify Cloud.
-- **A public service from the first day.** Anyone can sign up, with no private alpha first.
-- **Free at first.** Plans and billing come later and stay in #622.
-- **It opens only once six prerequisites exist:**
+- **One shared control plane serves many organizations,** and users bring their own servers.
+- **Agents connect out over mTLS,** and the control plane holds no SSH key. That is the difference with Coolify Cloud.
+- **Anyone may sign up** where the operator opens sign-up. What follows has to exist before:
   1. quotas per organization (section 6);
   2. abuse controls (section 7);
   3. export and deletion of an account and of an organization, with an announced retention (sections 3 and 8);
   4. terms of service, privacy policy and DPA accepted at sign-up (section 9);
-  5. operations: monitoring with alerts, a status page away from the control plane, the off-site backup with a tested restore, and reliable transactional email (section 11);
-  6. the WireGuard address pool (section 10).
+  5. operations: monitoring with alerts, a status page away from the control plane, an off-site backup whose restore is tested, and reliable email (section 11);
+  6. private ranges that do not run out (section 10).
 
-Dedicated control planes (#619) are no longer the first step. They stay the answer, later, for a customer who cannot accept a shared control plane (THREAT_MODEL, "The operator of a shared control plane").
+A control plane for each customer (#619) stays the answer for those who cannot accept a shared one (THREAT_MODEL, "The operator of a shared control plane").
 
-### 2. Where it runs
+### 2. What its host needs
 
-The maintainer chose these:
-
-- **One VPS from the hosting partner is\*hosting,** under a sponsorship. The maintainer confirms with the partner that it may serve a public production service.
-- **A single server at first,** with no high availability.
-- **A nightly encrypted backup off-site,** at another provider, on S3-compatible storage in an EU region, with a restore tested regularly.
-- **Hetzner Cloud was judged too expensive for now.** It is the fallback.
-
-Proposed:
-
-- **Installation.** The VPS runs the control-plane-only installation (ADR 0028) from a signed release bundle.
-  - No customer workload ever runs on it. Its agent refuses every action but `CollectFacts` and `UpgradeAgent`, and belongs to an organization of the operator's own.
-  - The single machine (ADR 0021) is not used: it would run customers' code beside the key-encryption key.
-- **Location.** A location in the EU, chosen with the partner, for GDPR and for the sovereignty segment of PRODUCT.md. The partner and the backup provider are sub-processors, listed in the privacy policy and the DPA.
-- **Size.** 4 vCPU and 8 GB of memory, and the largest disk the partner offers: the disk is what quotas share (section 6).
-- **Ports.**
-  - 80 and 443: the interface, the API and the registry;
-  - 7443: the agents;
-  - 22: from known addresses only.
-- **Names.**
-  - `cloud.shipkeep.dev` is a record at GoDaddy, which the maintainer edits.
-  - Customers' applications are never served under `shipkeep.dev`. A generated name for them, if one comes, needs a registrable domain of its own, for the reasons #619 gives.
-- **Upgrades.** Released versions only, as INSTALL.md describes, with a backup first and a notice on the status page.
-- **Until the opening, the instance runs without SMTP.**
-  - Sign-up is then closed, and accounts are created on the server (ADR 0020).
-  - Meanwhile it can host the real-server acceptance of v0.1.0 (PLAN, step 5).
-  - Setting SMTP is what opens sign-up.
-- **Exit plan.** If the partner ends the sponsorship or the VPS is lost, the newest archive is restored on a new VPS, at Hetzner Cloud by default. `cloud.shipkeep.dev` then points there, and the agents reconnect with their certificates (ADR 0026). What is lost:
+- **The control plane alone** (ADR 0028), from a signed release bundle. No customer's workload ever runs there. If an agent runs on that machine, it refuses every action but `CollectFacts` and `UpgradeAgent`, and belongs to an organization of the operator's own.
+- **Never the single machine of ADR 0021:** it would run customers' code beside the key-encryption key.
+- **Ports.** 80 and 443 for the interface, the API and the registry, 7443 for the agents, and 22 from known addresses only.
+- **Names.** Customers' applications are never served under the domain of the control plane. A generated name for them, if one comes, needs a registrable domain of its own, for the reasons #619 gives.
+- **The disk** is what quotas share (section 6), so it is the first limit to watch.
+- **A nightly encrypted backup** at another provider than the host, with a restore tested regularly.
+- **No SMTP until the opening.** Sign-up is then closed, and accounts are created on the server (ADR 0020). Setting SMTP opens it.
+- **A lost host.** The newest archive is restored on a new one, the name points there, and the agents reconnect with their certificates (ADR 0026). What is lost:
   - up to a day of changes;
-  - the images, which the next deployment builds again (ADR 0030). Until then, a rollback to a release whose image is gone is refused, and the runbook says so;
+  - the images, which the next deployment builds again (ADR 0030). Until then, a rollback to a release whose image is gone is refused;
   - the history of logs and metrics.
 
-  And one action for some customers: an agent whose certificate renewed after the archive was taken presents a serial the restored control plane does not know, so it stays disconnected until an administrator of its organization re-adopts it (ADR 0026). The runbook's restore notice tells owners how.
+  An agent whose certificate was renewed after the archive was taken presents a serial that the restored control plane does not know. It stays disconnected until an administrator of its organization adopts it again (ADR 0026).
 
 ### 3. What the control plane holds
-
-The maintainer decided where data lives:
 
 - **On the users' servers:** the applications' data (their volumes, their databases, their containers) and the applications' traffic.
 - **On the control plane:** accounts, organizations, configuration, encrypted secrets, the audit log, built images (the registry), logs and metrics.
 
-Proposed retention, which the privacy policy announces:
+Retention, which the privacy policy announces:
 
 | Data                                                                | Where                                                       | Kept                                       |
 | ------------------------------------------------------------------- | ----------------------------------------------------------- | ------------------------------------------ |
@@ -106,7 +81,7 @@ Proposed retention, which the privacy policy announces:
 
 ### 4. Self-hosted first
 
-Proposed. Shipkeep is self-hosted software first, and the cloud is one installation of it, running the same Apache-2.0 code with nothing gated (ADR 0010).
+Shipkeep is self-hosted software first. A shared service is one installation of it, running the same Apache-2.0 code with nothing gated (ADR 0010).
 
 **Hosted-only behaviors are settings.** Each is off or unlimited when unset, so a self-hosted installation behaves as it does today:
 
@@ -121,8 +96,6 @@ Proposed. Shipkeep is self-hosted software first, and the cloud is one installat
 - the operator commands (section 5).
 
 ### 5. The operator
-
-Proposed.
 
 **No privileged web role.**
 
@@ -159,14 +132,14 @@ node main.js audit system [--since <time>]
 
 ### 6. Quotas (#621)
 
-Proposed. The control plane's disk, memory and bandwidth are shared: no organization may fill them for all.
+The control plane's disk, memory and bandwidth are shared: no organization may fill them for all.
 
 **Settings.**
 
 - Each limit has an installation default, unlimited when unset, and an override per organization, which section 5's command sets and plans set later (#622).
-- The numbers below are what the cloud starts with. They are settings, not code, and the maintainer can change them.
+- The numbers below are a starting point for a public service. They are settings, not code.
 
-| Limit                                | Checked at                                                                     | Cloud default        |
+| Limit                                | Checked at                                                                     | A public service     |
 | ------------------------------------ | ------------------------------------------------------------------------------ | -------------------- |
 | Servers per organization             | Join token issue, enrollment                                                   | 3                    |
 | Registry storage per organization    | A deployment's admission, before its build is queued                           | 5 GiB                |
@@ -226,11 +199,9 @@ Proposed. The control plane's disk, memory and bandwidth are shared: no organiza
 
 ### 7. Abuse controls
 
-Proposed.
-
 **Creation limits:**
 
-- **Organizations an account owns:** 3 on the cloud.
+- **Organizations an account owns:** 3 on a public service.
   - The limit is checked when the account creates an organization and when it receives ownership (`409 quota_exceeded`, `organizations_owned`).
   - Three covers a person's own work and a few clients. More is granted on request (section 5) until plans exist.
 - **New organizations per client network:** 10 a day, counted per IPv4 address or IPv6 `/64` as sign-up is (SPEC 8.1), on top of sign-up's own limits.
@@ -257,7 +228,7 @@ Proposed.
 
 ### 8. Deletion and export
 
-Proposed. This is what GDPR asks for: an account and an organization can be exported and deleted, from the interface by their owners, or by the operator on request (section 5).
+This is what GDPR asks for: an account and an organization can be exported and deleted, from the interface by their owners, or by the operator on request (section 5).
 
 **Deleting an account:**
 
@@ -331,10 +302,10 @@ Proposed. This is what GDPR asks for: an account and an organization can be expo
 
 ### 9. Terms, privacy policy and DPA
 
-The maintainer decided that they are accepted at sign-up, versioned, and accepted again when they change. Proposed:
+They are accepted at sign-up, versioned, and accepted again when they change.
 
 - **Settings.** Each document has an address and a version: `SHIPKEEP_TERMS_URL` and `SHIPKEEP_TERMS_VERSION`, `SHIPKEEP_PRIVACY_URL` and `SHIPKEEP_PRIVACY_VERSION`, `SHIPKEEP_DPA_URL` and `SHIPKEEP_DPA_VERSION`. With none set, nothing is asked.
-- **The texts live outside the control plane,** on the project's site, at one address per version, so that what was accepted can always be read again.
+- **The texts live outside the control plane,** at one address per version, so that what was accepted can always be read again.
 - **Who accepts what:**
   - sign-up carries the versions of the terms and of the privacy policy that the person accepted. A version other than the current one is refused (`409 legal_version_changed`);
   - the DPA binds an organization: the owner who creates one accepts the current DPA for it.
@@ -354,12 +325,10 @@ The maintainer decided that they are accepted at sign-up, versioned, and accepte
 - ADR 0034 already lets container blocks repeat across organizations.
 - Uniqueness only matters to a machine that peers with servers of several organizations: the control plane. ADR 0033 lets it join the mesh later, to move the registry and observability onto it (ADR 0030).
 
-Proposed:
-
 **A setting, `SHIPKEEP_WIREGUARD_RANGES`:** `unique` (the default, as today) or `per-organization`.
 
 - **With `per-organization`, ranges repeat across organizations.**
-  - The pool no longer bounds the number of organizations: the cloud holds as many as its database does.
+  - The pool no longer bounds the number of organizations: the installation holds as many as its database does.
   - The pool becomes the set of `/24`s an organization's range is chosen from.
 - **Such a control plane never joins an organization's mesh.** Its registry and observability stay on its public name (ADR 0030). A machine on thousands of customers' private networks would be the wrong trust anyway.
 - **`unique` stays the default because it is the reversible choice.** An installation can move from `unique` to `per-organization` later. The way back is closed once two ranges repeat.
@@ -374,7 +343,7 @@ Proposed:
   - This applies in both modes, so self-hosters gain it too.
 - **A later server whose networks overlap the range** keeps its mesh down, as today: the range never changes (no renumbering, ADR 0033).
 
-**The pool stays `10.210.0.0/16` for the cloud.** No IPv4 block is free of customers' networks:
+**The default pool stays `10.210.0.0/16`.** No IPv4 block is free of customers' networks:
 
 - `10.0.0.0/8` holds most cloud networks: consoles commonly propose `10.0.0.0/16`, and Google Cloud's auto-mode subnets sit in `10.128.0.0/9`;
 - `172.16.0.0/12` holds Docker's own bridges and AWS's default VPC (`172.31.0.0/16`);
@@ -386,7 +355,7 @@ A high, uncommon block of `10.0.0.0/8` keeps a collision with the default rare. 
 **The container pool** (ADR 0034) already repeats across organizations and stays one per installation.
 
 - A server whose networks overlap it keeps its private network down, as today.
-- If that happens on the cloud, the same choice applies to it. `ConfigurePeers.container_pool` already travels per organization, so the change stays on the control plane.
+- If that proves common, the same choice applies to it. `ConfigurePeers.container_pool` already travels per organization, so the change stays on the control plane.
 
 **IPv6 is left for later.**
 
@@ -398,9 +367,7 @@ A high, uncommon block of `10.0.0.0/8` keeps a collision with the default rare. 
 
 ### 11. Operations
 
-The maintainer decided on monitoring with alerts, a status page away from the control plane, the off-site backup with a tested restore, and reliable transactional email.
-
-**What the repository automates** (proposed):
+**What the repository automates:**
 
 - **A backup timer.** Given S3 settings, the control plane's installer writes `shipkeep-backup.timer`, which runs `backup.sh create --s3` every night (ADR 0026). It writes it the way it writes the registry's collection timer. INSTALL.md's cron line stays for older installations.
 - **A restore drill, `backup.sh drill s3:NAME`** (by default, the newest archive).
@@ -422,55 +389,14 @@ The maintainer decided on monitoring with alerts, a status page away from the co
 
   Neither calls anything when its address is unset. A monitor away from the host alerts when a heartbeat stops, so a failed check and a dead host raise the same alert.
 
-**What the runbook says** (a document in `docs/`, written with the opening):
-
-- **The external monitor.**
-  - Every minute, it checks `/api/v1/health` from outside, `/api/v1/health/components` with its token, and the certificate (an alert under 14 days).
-  - It watches both heartbeats: 26 hours for the backup, 15 minutes for the host check.
-  - It alerts the maintainer by email and by a push to the phone.
-- **The status page,** fed by that monitor, on a host other than the VPS and its provider.
-- **The bucket.**
-  - It is at another provider than the partner, in an EU region.
-  - It has versioning or object lock, and a lifecycle of 30 days.
-  - Its access key is limited to its prefix (ADR 0026).
-- **The identity:** two offline copies, away from the host.
-- **The drills.**
-  - The archive drill runs monthly and after each upgrade.
-  - A full restore onto a scratch VPS, re-adopting one test server, runs before the opening and then twice a year.
-- **Transactional email.**
-  - SMTP over implicit TLS (SPEC 8.1), at a provider that offers a DPA and processes data in the EU.
-  - SPF, DKIM and DMARC on the sending domain.
-  - Bounces and complaints watched.
-- **The host.**
-  - SSH keys only, from known addresses, and automatic security updates.
-  - The control plane's process logs kept 14 days at most.
-- **Procedures:**
-  - upgrades;
-  - incidents, and what to post on the status page;
-  - abuse reports;
-  - GDPR requests: how the operator checks who is asking before an export or a deletion;
-  - the restore after a disaster, including telling users that the changes made since the archive are lost.
+**What the operator does** is in [OPERATIONS](../OPERATIONS.md): the external monitor, the status page, the bucket, the drills, email, the host, and the procedures for upgrades, incidents, abuse reports, data requests and the restore after a disaster.
 
 **Targets:**
 
-- no service level on the free tier;
 - up to 24 hours of changes lost (the nightly archive);
 - a few hours to restore, by hand.
 
 An outage of the control plane stops deployments, logs, metrics and the interface. Running applications keep running (rule 10).
-
-### 12. Order of work
-
-docs/PLAN.md, "Shipkeep Cloud", lists the work in order with its issues. The opening is the last step: SMTP is set, and sign-up opens.
-
-## Left to the maintainer
-
-- **The legal entity,** the texts of the terms, the privacy policy and the DPA, and the addresses for abuse reports and privacy requests.
-- **The transactional email provider.**
-- **The monitor and the host of the status page.**
-- **The partner's confirmation** of production use, the VPS's EU location and its disk.
-- **The provider of the off-site bucket,** for example Backblaze B2 or Scaleway in their EU regions.
-- **The quota numbers** if section 6's defaults do not suit, and the 7-day grace period of section 8.
 
 ## Consequences
 
@@ -486,16 +412,13 @@ docs/PLAN.md, "Shipkeep Cloud", lists the work in order with its issues. The ope
 - **New routes:** deletion, export, usage and acceptance. SPEC grows with each issue. SPEC 16's installation-administrator proposal is withdrawn (section 5).
 - **The agent contract** gains one additive field in the facts (section 10). The closed action list does not change.
 - **VictoriaLogs and VictoriaMetrics.** VictoriaLogs runs with `-delete.enable`, and VictoriaMetrics' delete API is used. Both stay on the internal network with no published port, and only the API reaches them (ADR 0024, ADR 0029).
-- **A single VPS.**
+- **A single host.**
   - An outage stops everything but the running applications.
   - A disaster loses up to a day of changes, the images, and the history of logs and metrics.
-  - The sponsorship is a dependency, with an exit plan (section 2).
-- **Small recurring costs,** all the maintainer's to choose: the bucket, the email provider and the monitor.
 
 ## Alternatives considered
 
-- **Dedicated control planes first (#618's proposal).** Isolation per customer, and no code change. But a VM per customer cannot be free, and the maintainer chose the shared model.
-- **A private alpha before the public service** (the order of 2026-12-17). The maintainer replaced it on 2026-12-18 with a public opening once the prerequisites exist.
+- **Dedicated control planes first (#618's proposal).** Isolation per customer, and no code change. But it needs a machine for each customer, whatever they use.
 - **An installation administrator in the web interface** (SPEC 16). One web session with power over every organization, for actions that are rare and can wait for the host.
 - **Immediate deletion.** Simpler, but a restore from the night before would bring erased data back, and a mistake could not be undone.
 - **For a deleted account's audit events:**
@@ -504,7 +427,6 @@ docs/PLAN.md, "Shipkeep Cloud", lists the work in order with its issues. The ope
 
   Pseudonymization keeps the history and drops the person.
 
-- **Retention per organization in VictoriaLogs** (several instances, or its tenants). Plans that sell a longer retention will need it. One free tier does not.
+- **Retention per organization in VictoriaLogs** (several instances, or its tenants). An installation with several retentions will need it. One with a single retention does not.
 - **A `/8` pool with unique ranges** (65,536 organizations). It collides with more customers' networks, and still caps the count.
 - **An IPv6 mesh** (section 10).
-- **Hetzner Cloud now.** Too expensive for now; it is the fallback.

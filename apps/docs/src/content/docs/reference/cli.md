@@ -400,6 +400,47 @@ shipkeep backup schedule DATABASE [flags]
       make no more backups; those it made stay
 ```
 
+## `shipkeep backup restore`
+
+Restore a backup into a new database, or in place with --in-place.
+
+```text
+shipkeep backup restore BACKUP_ID [flags]
+
+  --as string
+      name of the new database; by default that of the backup with -restore
+  --confirm string
+      with --in-place: the exact name of that database; what was written since the backup is no longer served
+  --cpu string
+      CPU limit, such as 500m or 2; by default as backed up
+  --disk string
+      what its server keeps for its data, such as 20Gi; by default as backed up
+  --env string
+      environment ID
+  --in-place
+      replace the data of the database it comes from, which --confirm names
+  --into-env string
+      environment ID of the new database; by default the backup's
+  --into-project string
+      project ID of the new database; by default the backup's
+  --leave-behind string
+      with --in-place and --server: the applications that cannot follow, as the refusal names them, separated by commas
+  --memory string
+      memory limit, such as 512Mi or 4Gi; by default as backed up
+  --no-wait
+      return once the restore is asked for
+  --org string
+      organization ID
+  --project string
+      project ID
+  --server string
+      server ID; by default Shipkeep chooses it, or the database stays where it is with --in-place
+  --timeout duration
+      how long to follow the restore (default 24h0m0s)
+  --version string
+      PostgreSQL major version; by default that of the backup
+```
+
 ## `shipkeep backup remove`
 
 Delete a backup, given the exact name of its database or volume with --confirm.
