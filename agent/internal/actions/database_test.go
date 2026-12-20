@@ -138,6 +138,10 @@ func (p *fakePsql) CloseStdin() error {
 	if left := p.engine.sessions; len(left) > 0 && strings.Contains(p.input.String(), mysqlList) {
 		p.run, p.engine.sessions = psqlRun{stdout: left[0]}, left[1:]
 	}
+	if strings.Contains(p.input.String(), "SELECT COUNT(*) FROM information_schema.tables") && p.run.code == 0 && strings.HasPrefix(p.run.stdout, "present\n") {
+		p.run = psqlRun{stdout: fmt.Sprintf("present\n%d\ndone\n", p.engine.tables[0])}
+		p.engine.tables = p.engine.tables[min(1, len(p.engine.tables)-1):]
+	}
 	// A database that is ready says so with the number of its tables, when that is what is asked.
 	if strings.Contains(p.input.String(), " AS tables ") && p.run.code == 0 && (p.run == ready || strings.HasPrefix(p.run.stdout, "login ")) {
 		p.run = psqlRun{stdout: fmt.Sprintf("tables %d\n", p.engine.tables[0])}
