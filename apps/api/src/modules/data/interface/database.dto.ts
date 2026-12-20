@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { USAGE_LEVELS, type UsageLevel, usageLevel } from '@shipkeep/domain';
 import {
+  IsBoolean,
   IsIn,
   IsInt,
   IsOptional,
@@ -89,6 +90,17 @@ export class CreateDatabaseDto {
   serverId?: string;
 }
 
+export class RotatePasswordDto {
+  @ApiPropertyOptional({
+    description:
+      'After a leak: the old password stops working at once. Applications lose their connections until they are deployed again, which starts right after.',
+    default: false,
+  })
+  @IsOptional()
+  @IsBoolean()
+  immediately?: boolean;
+}
+
 export class DatabaseServerDto {
   @ApiProperty({ format: 'uuid' }) id!: string;
   @ApiProperty() name!: string;
@@ -139,7 +151,7 @@ export class DatabaseDto {
   @ApiProperty({
     enum: DATABASE_STATES,
     description:
-      'creating, starting, restarting, stopping and updating are under way. After failed, start tries again.',
+      'creating, starting, restarting, stopping, updating and rotating are under way; the database keeps running while it rotates. After failed, start tries again.',
   })
   state!: string;
   @ApiProperty({
@@ -160,6 +172,13 @@ export class DatabaseDto {
     description: 'Why the last update was undone: the database runs the image it had before.',
   })
   updateFailure!: string | null;
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description:
+      'Why the last rotation of its password did not finish, with the applications concerned.',
+  })
+  rotationFailure!: string | null;
   @ApiProperty({ description: 'Its name on the private network of its environment, for life.' })
   address!: string;
   @ApiProperty({ type: 'integer' }) port!: number;
@@ -189,6 +208,7 @@ export function databaseDto(view: DatabaseView): DatabaseDto {
     failure: database.failure,
     update: image === null ? null : { version: imageVersion(image) ?? database.major, image },
     updateFailure: database.updateFailure,
+    rotationFailure: database.rotationFailure,
     address,
     port: DATABASE_PORT,
     server: { id: place.nodeId, name: place.nodeName },

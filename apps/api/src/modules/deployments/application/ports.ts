@@ -43,6 +43,17 @@ export interface Leftovers {
   readonly routes: readonly { readonly nodeId: string; readonly deploymentId: string }[];
 }
 
+/** An application with containers that use a managed database, or that are about to (ADR 0038). */
+export interface ApplicationOfDatabase {
+  readonly id: string;
+  readonly name: string;
+  /** When the oldest of its placed replicas that refer to the database was placed. */
+  readonly replicasSince: Date | null;
+  readonly deploying: boolean;
+  /** Its last deployment asked by a rotation, and why it did not succeed. */
+  readonly rotation: { readonly startedAt: Date; readonly error: string | null } | null;
+}
+
 export const DEPLOYMENT_STORE = Symbol('DeploymentStore');
 /** Every method runs inside `runTenant` for the application's organization. */
 export interface DeploymentStore {
@@ -66,8 +77,11 @@ export interface DeploymentStore {
     now: Date,
     commitSha?: string | null,
   ): Promise<Release | undefined>;
-  /** Copies an earlier release as the next number (rollback); undefined on a concurrent insert. */
-  copyRelease(source: Release, actorId: string, now: Date): Promise<Release | undefined>;
+  /**
+   * Copies an earlier release as the next number; undefined on a concurrent insert. `actorId` is
+   * null for the system.
+   */
+  copyRelease(source: Release, actorId: string | null, now: Date): Promise<Release | undefined>;
   release(applicationId: string, releaseId: string): Promise<Release | undefined>;
   /** The application's newest release, undefined before its first. */
   latestRelease(applicationId: string): Promise<Release | undefined>;
@@ -76,6 +90,8 @@ export interface DeploymentStore {
    * that deployment was a stop, since nothing serves after it.
    */
   serving(applicationId: string): Promise<DeploymentRecord | undefined>;
+  /** Those of the environment that use this database, by name. */
+  usingDatabase(environmentId: string, database: string): Promise<ApplicationOfDatabase[]>;
   /** Succeeded deployments of these releases, which a successful rollback supersedes. */
   succeededOf(applicationId: string, releaseIds: readonly string[]): Promise<DeploymentRecord[]>;
   /** Inserts a queued deployment; undefined when another one is active (SPEC 4 invariant). */

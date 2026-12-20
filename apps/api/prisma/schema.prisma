@@ -755,33 +755,37 @@ model BackupTarget {
 /// A managed database of an environment (ADR 0038): one container, one volume, on one server. Row
 /// security. Its name is no application's of the environment either: triggers in the migration.
 model Database {
-  id             String          @id @db.Uuid
-  organizationId String          @map("organization_id") @db.Uuid
-  projectId      String          @map("project_id") @db.Uuid
-  environmentId  String          @map("environment_id") @db.Uuid
-  name           String          @db.VarChar(40)
-  engine         String          @db.VarChar(16)
-  major          String          @db.VarChar(8)
+  id              String          @id @db.Uuid
+  organizationId  String          @map("organization_id") @db.Uuid
+  projectId       String          @map("project_id") @db.Uuid
+  environmentId   String          @map("environment_id") @db.Uuid
+  name            String          @db.VarChar(40)
+  engine          String          @db.VarChar(16)
+  major           String          @db.VarChar(8)
   /// The catalogue's image it runs, by digest.
-  image          String          @db.VarChar(512)
-  cpuMillis      Int             @map("cpu_millis")
-  memoryBytes    BigInt          @map("memory_bytes")
-  diskBytes      BigInt          @map("disk_bytes")
-  state          String          @db.VarChar(16)
+  image           String          @db.VarChar(512)
+  cpuMillis       Int             @map("cpu_millis")
+  memoryBytes     BigInt          @map("memory_bytes")
+  diskBytes       BigInt          @map("disk_bytes")
+  state           String          @db.VarChar(16)
   /// Why its last operation failed; set exactly when its state is `failed`.
-  failure        String?         @db.VarChar(512)
+  failure         String?         @db.VarChar(512)
   /// Counts its operations: the actions of each one have keys of their own.
-  operation      Int
-  operationAt    DateTime        @map("operation_at") @db.Timestamptz(6)
+  operation       Int
+  operationAt     DateTime        @map("operation_at") @db.Timestamptz(6)
   /// Set while an update is under way: the image it goes back to when the newer one does not run.
-  previousImage  String?         @map("previous_image") @db.VarChar(512)
+  previousImage   String?         @map("previous_image") @db.VarChar(512)
   /// Why the last update was undone, until the next one.
-  updateFailure  String?         @map("update_failure") @db.VarChar(512)
-  createdAt      DateTime        @map("created_at") @db.Timestamptz(6)
-  updatedAt      DateTime        @map("updated_at") @db.Timestamptz(6)
-  environment    Environment     @relation(fields: [organizationId, projectId, environmentId], references: [organizationId, projectId, id], onDelete: Restrict, onUpdate: Restrict, map: "databases_environment_fkey")
-  logins         DatabaseLogin[]
-  allocations    Allocation[]
+  updateFailure   String?         @map("update_failure") @db.VarChar(512)
+  /// The rotation under way, or the last one, removes the old password before anything else.
+  rotationCuts    Boolean         @default(false) @map("rotation_cuts")
+  /// Why the last rotation did not finish, until the next one.
+  rotationFailure String?         @map("rotation_failure") @db.VarChar(512)
+  createdAt       DateTime        @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime        @map("updated_at") @db.Timestamptz(6)
+  environment     Environment     @relation(fields: [organizationId, projectId, environmentId], references: [organizationId, projectId, id], onDelete: Restrict, onUpdate: Restrict, map: "databases_environment_fkey")
+  logins          DatabaseLogin[]
+  allocations     Allocation[]
 
   @@unique([environmentId, name])
   @@unique([organizationId, id])
@@ -798,6 +802,8 @@ model DatabaseLogin {
   name           String    @db.VarChar(31)
   passwordEnc    Bytes     @map("password_enc")
   createdAt      DateTime  @map("created_at") @db.Timestamptz(6)
+  /// Since when containers are given it; null while the engine may not know it yet.
+  givenFrom      DateTime? @map("given_from") @db.Timestamptz(6)
   /// Since when a rotation replaced it; null for the one in use.
   retiredAt      DateTime? @map("retired_at") @db.Timestamptz(6)
   database       Database  @relation(fields: [organizationId, databaseId], references: [organizationId, id], onDelete: Cascade, onUpdate: Restrict, map: "database_logins_database_fkey")
