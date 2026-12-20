@@ -20,7 +20,6 @@ const exports: EnvironmentVolume = {
   project: { id: 'p1', name: 'Lumen' },
   environment: { id: 'e1', name: 'production' },
   backup: null,
-  restore: null,
 };
 const used: EnvironmentVolume = {
   ...exports,
