@@ -147,7 +147,7 @@ export const shipkeepSchema = {
       "description": "Environment variable name.",
       "type": "string",
       "pattern": "^[A-Z_][A-Z0-9_]*$",
-      "maxLength": 256
+      "maxLength": 128
     },
     "resourceName": {
       "description": "Name of a volume, database or node.",
@@ -231,10 +231,11 @@ export const shipkeepSchema = {
           ]
         },
         "context": {
+          "description": "Directory of the repository the image is built from, its root by default. At most 255 characters, in parts of letters, digits and . _ @ + -, none of which starts with a dot. No parent directory segments.",
           "$ref": "#/$defs/relativePath"
         },
         "dockerfile": {
-          "description": "Path of the Dockerfile inside build.context. No parent directory segments.",
+          "description": "Path of the Dockerfile inside build.context, with the same characters as build.context. No parent directory segments.",
           "$ref": "#/$defs/relativePath"
         },
         "args": {
@@ -323,7 +324,7 @@ export const shipkeepSchema = {
       ],
       "properties": {
         "path": {
-          "description": "HTTP GET path; 2xx and 3xx are healthy.",
+          "description": "HTTP GET path; 2xx and 3xx are healthy. No space, # or backslash.",
           "type": "string",
           "pattern": "^/",
           "maxLength": 2048
@@ -386,6 +387,7 @@ export const shipkeepSchema = {
           "$ref": "#/$defs/command"
         },
         "timeout": {
+          "description": "From 1s to 1h, 10m by default.",
           "$ref": "#/$defs/duration"
         }
       }
@@ -452,7 +454,7 @@ export const shipkeepSchema = {
     },
     "domains": {
       "type": "array",
-      "maxItems": 50,
+      "maxItems": 32,
       "uniqueItems": true,
       "items": {
         "$ref": "#/$defs/hostname"
@@ -464,7 +466,7 @@ export const shipkeepSchema = {
       "additionalProperties": false,
       "maxProperties": 200,
       "patternProperties": {
-        "^[A-Z_][A-Z0-9_]*$": {
+        "^[A-Z_][A-Z0-9_]{0,127}$": {
           "type": "string",
           "maxLength": 32768
         }
