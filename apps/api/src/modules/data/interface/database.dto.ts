@@ -141,24 +141,6 @@ export class DatabaseContainerDto {
   @ApiProperty({ type: String, nullable: true }) stopReason!: string | null;
   @ApiProperty({ type: String, format: 'date-time', nullable: true }) observedAt!: string | null;
 }
-export class DatabaseVolumeDto {
-  @ApiProperty() name!: string;
-  @ApiProperty({ description: 'Where the engine keeps its data in the container.' }) path!: string;
-  @ApiProperty({
-    type: 'integer',
-    nullable: true,
-    description: 'What it held at `measuredAt`; null before its server measured it.',
-  })
-  usedBytes!: number | null;
-  @ApiProperty({ type: String, format: 'date-time', nullable: true }) measuredAt!: string | null;
-  @ApiProperty({
-    type: String,
-    enum: USAGE_LEVELS,
-    nullable: true,
-    description: '`high` from 80 % of `diskBytes`, `over` past it.',
-  })
-  usage!: UsageLevel | null;
-}
 export class DatabaseUpdateDto {
   @ApiProperty({ description: 'The minor version it brings.' }) version!: string;
   @ApiProperty({ description: 'The official image, by tag and digest.' }) image!: string;
@@ -182,6 +164,24 @@ export class RotationProblemDto {
     description: 'What its server answered, in the words of `failure`.',
   })
   detail!: string | null;
+}
+export class DatabaseVolumeDto {
+  @ApiProperty() name!: string;
+  @ApiProperty({ description: 'Where the engine keeps its data in the container.' }) path!: string;
+  @ApiProperty({
+    type: 'integer',
+    nullable: true,
+    description: 'What it held at `measuredAt`; null before its server measured it.',
+  })
+  usedBytes!: number | null;
+  @ApiProperty({ type: String, format: 'date-time', nullable: true }) measuredAt!: string | null;
+  @ApiProperty({
+    type: String,
+    enum: USAGE_LEVELS,
+    nullable: true,
+    description: '`high` from 80 % of `diskBytes`, `over` past it.',
+  })
+  usage!: UsageLevel | null;
 }
 export class DatabaseDto {
   @ApiProperty({ format: 'uuid' }) id!: string;
