@@ -15,6 +15,7 @@ export const DATABASE: Database = {
   failure: null,
   update: null,
   updateFailure: null,
+  resizeFailure: null,
   rotationImmediate: false,
   rotationFailure: null,
   rotationProblem: null,
