@@ -12,9 +12,9 @@ Two ways were weighed:
 - **A container that serves the page.** It needs no new input: `PullImage`, `CreateContainer` and `UpsertRoute` already exist. But every server would run one more container, which placement must reserve room for (ADR 0021). Caddy would also relay to that container instead of answering itself.
 - **Caddy answers itself.** The route carries a flag, and the agent writes a `static_response` instead of a `reverse_proxy`. Nothing more runs on the server. It changes the input of an existing action.
 
-The maintainer chose the second on 2026-11-23.
-
 ## Decision
+
+Caddy answers itself.
 
 **Agent contract.**
 

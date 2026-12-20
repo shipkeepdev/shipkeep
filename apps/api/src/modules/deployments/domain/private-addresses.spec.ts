@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { lowestFree, serverNetwork } from './private-addresses';
+import {
+  lowestFree,
+  serverNetwork,
+  type ServerNetwork,
+  withAddressesTaken,
+} from './private-addresses';
 
 describe('the lowest free value (ADR 0034)', () => {
   it('takes the lowest value of the range that nothing holds', () => {
@@ -26,6 +31,35 @@ describe('the lowest free value (ADR 0034)', () => {
         30,
       ),
     ).toBeUndefined();
+  });
+});
+
+describe('the addresses that others take first (ADR 0034)', () => {
+  it('are gone from the routed network of their server alone', () => {
+    const routed = { kind: 'routed', block: '10.216.8.0/21', freeAddresses: 2 } as const;
+    const networks = new Map<string, ServerNetwork>([
+      ['a', routed],
+      ['b', routed],
+      ['c', { kind: 'plain' }],
+    ]);
+    expect(withAddressesTaken(networks, new Map())).toBe(networks);
+    expect([
+      ...withAddressesTaken(
+        networks,
+        new Map([
+          ['a', 1],
+          ['c', 4],
+        ]),
+      ),
+    ]).toEqual([
+      ['a', { ...routed, freeAddresses: 1 }],
+      ['b', routed],
+      ['c', { kind: 'plain' }],
+    ]);
+    expect(withAddressesTaken(networks, new Map([['b', 3]])).get('b')).toEqual({
+      ...routed,
+      freeAddresses: 0,
+    });
   });
 });
 
