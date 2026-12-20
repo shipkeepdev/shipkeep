@@ -6,7 +6,10 @@ import { describe, expect, it } from 'vitest';
 
 import { GithubApiClient, type GithubFetch } from './github-api.client';
 
-const token = new Secret('ghs_fakeInstallationToken0123');
+/** As GitHub mints them since October 2026: `ghs_APPID_JWT`, about 520 characters. */
+const token = new Secret(
+  `ghs_929292_${'fakeHeader'.repeat(4)}.${'fake-Claims_'.repeat(30)}.${'f'.repeat(86)}`,
+);
 const NOW = new Date('2026-11-25T12:00:00Z');
 
 function github(answer: (url: string, init: RequestInit) => Response | Promise<Response>) {

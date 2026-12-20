@@ -210,6 +210,21 @@ func TestBuildImageRefusesMaliciousInput(t *testing.T) {
 	}
 }
 
+// GitHub's installation tokens are about 520 characters since October 2026, with a JWT inside
+// (ghs_APPID_JWT): the build takes one whole.
+func TestBuildImageTakesAStatelessInstallationToken(t *testing.T) {
+	token := "ghs_929292_" + strings.Repeat("fakeHeader", 4) + "." + strings.Repeat("fake-Claims_", 32) + "." + strings.Repeat("f", 86)
+	builder := &fakeBuilder{digest: "sha256:" + strings.Repeat("d", 64)}
+	action := validBuild()
+	action.GitToken = token
+	if update := runBuild(t, builder, &lineRecorder{}, action); !succeeded(update) || len(builder.requests) != 1 {
+		t.Fatalf("build: %v", update)
+	}
+	if got := builder.requests[0].Token.Expose(); got != token {
+		t.Fatalf("a token of %d characters reached the build as %d", len(token), len(got))
+	}
+}
+
 func manyArgs(n int) map[string]string {
 	args := map[string]string{}
 	for i := range n {
