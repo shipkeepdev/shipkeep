@@ -16,6 +16,7 @@ import { SecretsModule } from '../secrets/secrets.module';
 
 import { AllocationObservations } from './application/allocation-observations';
 import { ApplicationVolumes } from './application/application-volumes';
+import { OrganizationVolumes } from './application/organization-volumes';
 import { VolumeCommands } from './application/volume-commands';
 import { VolumeRestoring } from './application/volume-restoring';
 import { VOLUME_USAGE_STORE, VolumeUsage } from './application/volume-usage';
@@ -127,6 +128,7 @@ import { LegalModule } from '../legal/legal.module';
     ApplicationVolumes,
     DatabaseApplications,
     VolumeCommands,
+    OrganizationVolumes,
     { provide: VOLUME_COPIES, useExisting: AgentActions },
     VolumeRestoring,
     DeploymentPipeline,

@@ -504,6 +504,22 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/v1/organizations/{organizationId}/application-volumes": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get: operations["listApplicationVolumes"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/v1/organizations/{organizationId}/audit-events": {
         readonly parameters: {
             readonly query?: never;
@@ -2631,6 +2647,12 @@ export type components = {
         readonly ApplicationRestoreListDto: {
             /** @description The last 50, the latest first. */
             readonly items: readonly components["schemas"]["ApplicationRestoreDto"][];
+        };
+        readonly ApplicationVolumeListDto: {
+            /** @description Those this account may read, the ones whose backups are late first, at most 200. */
+            readonly items: readonly components["schemas"]["OrganizationVolumeDto"][];
+            /** @description True when there are more than listed. */
+            readonly truncated: boolean;
         };
         readonly AssignBindingDto: {
             /**
@@ -5604,6 +5626,27 @@ export interface operations {
                 };
                 content: {
                     readonly "application/json": components["schemas"]["AgentUpgradeDto"];
+                };
+            };
+        };
+    };
+    readonly listApplicationVolumes: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly organizationId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ApplicationVolumeListDto"];
                 };
             };
         };

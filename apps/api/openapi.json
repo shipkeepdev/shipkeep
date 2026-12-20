@@ -4956,6 +4956,42 @@
         ]
       }
     },
+    "/api/v1/organizations/{organizationId}/application-volumes": {
+      "get": {
+        "operationId": "listApplicationVolumes",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationVolumeListDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
     "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/volumes": {
       "get": {
         "operationId": "listEnvironmentVolumes",
@@ -14386,6 +14422,26 @@
         "properties": {
           "items": {
             "description": "The fullest first, at most 200, or 1,000 of one server.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrganizationVolumeDto"
+            }
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "True when there are more than listed."
+          }
+        },
+        "required": [
+          "items",
+          "truncated"
+        ]
+      },
+      "ApplicationVolumeListDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "description": "Those this account may read, the ones whose backups are late first, at most 200.",
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/OrganizationVolumeDto"

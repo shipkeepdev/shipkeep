@@ -1,6 +1,6 @@
 import { Injectable } from '@angular/core';
 
-import { type EnvironmentRef } from '../delivery/delivery-api';
+import { type EnvironmentRef, type EnvironmentVolume } from '../delivery/delivery-api';
 import { type Schema, WorkspaceApi } from '../workspace/workspace-api';
 
 /** A backup of a volume of an application: it has no engine, nor a database's name. */
@@ -19,6 +19,19 @@ const ofVolume = (backup: Schema<'BackupDto'>): backup is VolumeBackup =>
 /** Backups of the volumes of applications, and their restores (ADR 0038, sections 6 and 7). */
 @Injectable({ providedIn: 'root' })
 export class VolumeApi extends WorkspaceApi {
+  /**
+   * The volumes applications mount, in every environment this account may read, those whose backups
+   * are late first.
+   */
+  async ofApplications(
+    organizationId: string,
+  ): Promise<{ readonly items: readonly EnvironmentVolume[]; readonly truncated: boolean }> {
+    return this.required(() =>
+      this.client.GET('/api/v1/organizations/{organizationId}/application-volumes', {
+        params: { path: { organizationId } },
+      }),
+    );
+  }
   /** Its last 100 backups, the latest first. */
   async backups(environment: EnvironmentRef, volumeId: string): Promise<readonly VolumeBackup[]> {
     return (

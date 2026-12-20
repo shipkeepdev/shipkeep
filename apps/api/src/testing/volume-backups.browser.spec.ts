@@ -27,13 +27,13 @@ const GIB = 2 ** 30;
 describe('backups of volumes in Chromium', () => {
   let fixture: Awaited<ReturnType<typeof browserApp>>;
   let close: (() => Promise<void>) | undefined;
-  let disconnect: (() => void) | undefined;
+  const disconnect: (() => void)[] = [];
   beforeAll(async () => {
     fixture = await browserApp([{ token: BACKUP_STORAGE, value: new MemoryBackupStorage() }]);
     close = fixture.close;
   });
   afterAll(async () => {
-    disconnect?.();
+    for (const stop of disconnect) stop();
     await close?.();
   });
   const database = () => fixture.app.get(PrismaUnitOfWork);
@@ -49,10 +49,10 @@ describe('backups of volumes in Chromium', () => {
   }
 
   /** An organization with two servers, a backup storage and an application that runs on the first. */
-  async function application(page: Page) {
+  async function application(page: Page, slug = 'atelier-volumes') {
     await page.goto('/orgs');
     await page.locator('#organization-name').fill('Atelier Nord');
-    await page.locator('#organization-slug').fill('atelier-volumes');
+    await page.locator('#organization-slug').fill(slug);
     await fillPrivate(page.locator('#organization-password'), FIXTURE_PASSWORD);
     await submit(page, 'Create organization', '/api/v1/organizations', 201);
     await page.getByRole('heading', { name: 'Overview', exact: true, level: 1 }).waitFor();
@@ -73,7 +73,7 @@ describe('backups of volumes in Chromium', () => {
         },
       );
     const nodeId = await enroll('edge-1');
-    disconnect = keepConnected(fixture.app, organizationId, [nodeId, await enroll('edge-2')]);
+    disconnect.push(keepConnected(fixture.app, organizationId, [nodeId, await enroll('edge-2')]));
     const scope = { organizationId, projectId: uuidv7(), environmentId: uuidv7() };
     const [applicationId, releaseId, now] = [uuidv7(), uuidv7(), new Date()];
     const times = { createdAt: now, updatedAt: now };
@@ -316,6 +316,156 @@ describe('backups of volumes in Chromium', () => {
         .waitFor();
       await enter('Backups of files · uploads');
       await page.getByText('can take one of them back', { exact: false }).waitFor();
+      await readable(page);
+    } finally {
+      await context.close();
+    }
+  });
+
+  // ADR 0038, sections 6 to 8, make no difference between a database and a volume.
+  it('says everywhere how late its backups are, and offers one before its data goes', async () => {
+    const context = await fixture.newContext();
+    const page = await context.newPage();
+    try {
+      await createAccount(page, fixture.messages, 'warned-of-volumes@example.com');
+      const { organizationId, projectId, environmentId, applicationId, volumes, targetId } =
+        await application(page, 'atelier-warned');
+      const scope = { organizationId, projectId, environmentId };
+      const before = (hours: number) => new Date(Date.now() - hours * 3_600_000);
+      const enter = async (name: string | RegExp) => {
+        await page.getByRole('button', { name, exact: true }).first().focus();
+        await page.keyboard.press('Enter');
+      };
+      const ended = () =>
+        database().runTenant(organizationId, () =>
+          database().client.backup.updateMany({
+            where: { endedAt: null },
+            data: {
+              state: 'succeeded',
+              uploadId: 'upload-fixture',
+              sizeBytes: BigInt(GIB),
+              sha256: 'a'.repeat(64),
+              parts: 64,
+              endedAt: new Date(),
+            },
+          }),
+        );
+      await database().runTenant(organizationId, async () => {
+        const { client } = database();
+        await client.backupSchedule.create({
+          data: {
+            id: uuidv7(),
+            ...scope,
+            volumeId: volumes.uploads,
+            cron: '0 2 * * *',
+            keep: 14,
+            createdAt: before(200),
+            setAt: before(200),
+          },
+        });
+        await client.backup.create({
+          data: {
+            id: uuidv7(),
+            ...scope,
+            subject: 'volume',
+            applicationId,
+            applicationName: 'files',
+            volumeId: volumes.uploads,
+            volumeName: 'uploads',
+            diskBytes: BigInt(5 * GIB),
+            targetId,
+            endpoint: 'https://s3.example.com',
+            bucket: 'atelier-nord-backups',
+            objectKey: `volumes/${volumes.uploads}/fixture.tar.age`,
+            state: 'succeeded',
+            attempt: 1,
+            uploadId: 'upload-fixture',
+            secretEnc: Buffer.from('fake ciphertext'),
+            partSizeBytes: 16 * 2 ** 20,
+            sizeBytes: BigInt(GIB),
+            sha256: 'a'.repeat(64),
+            parts: 64,
+            createdAt: before(80),
+            updatedAt: before(80),
+            endedAt: before(80),
+          },
+        });
+      });
+
+      await page.goto(`/orgs/${organizationId}`);
+      const alerts = page.getByRole('region', { name: 'Open alerts', exact: true });
+      await alerts.getByText('files · uploads: backup late', { exact: true }).waitFor();
+      await alerts.getByText('Client Lumen · production · the last one 3 d ago').waitFor();
+      await page.getByRole('listitem').filter({ hasText: 'Backups' }).getByText('1 late').waitFor();
+      await readable(page);
+
+      await page.goto(`/orgs/${organizationId}/servers`);
+      await enter('Remove edge-1');
+      const dialog = page.getByRole('alertdialog');
+      await dialog.getByText('Last good backup: 3 d ago.', { exact: true }).waitFor();
+      await dialog.getByText('1 good backup stays in the bucket atelier-nord-backups.').waitFor();
+      await dialog
+        .getByText('It is not backed up: its data is lost with the server.', { exact: true })
+        .waitFor();
+      await readable(page);
+      await page.keyboard.press('Escape');
+
+      const home = `/orgs/${organizationId}/projects/${projectId}/environments/${environmentId}`;
+      await page.goto(`${home}/applications/${applicationId}?tab=config&section=storage`);
+      await enter(/^Restore the backup of /);
+      const panel = page.getByRole('region', { name: 'Restoring', exact: true });
+      await panel.getByText('Last good backup of uploads: 3 d ago.', { exact: true }).waitFor();
+      await panel.getByRole('textbox', { name: /^Type this name to confirm/ }).fill('files');
+      await readable(page);
+      await panel.getByRole('button', { name: 'Back it up first', exact: true }).focus();
+      await page.keyboard.press('Enter');
+      await panel
+        .getByText('The restore can be asked once it has ended.', { exact: false })
+        .waitFor();
+      expect(await panel.getByRole('button', { name: 'Restore in place' }).isEnabled()).toBe(false);
+      await ended();
+      await panel
+        .getByText('Last good backup of uploads: just now.', { exact: true })
+        .waitFor({ timeout: 15_000 });
+      expect(await panel.getByRole('button', { name: 'Restore in place' }).isEnabled()).toBe(true);
+
+      // Its entry left the configuration: the files wait for someone to delete them.
+      await database().runTenant(organizationId, () =>
+        database().client.volume.update({
+          where: { id: volumes.cache },
+          data: { detachedAt: new Date() },
+        }),
+      );
+      await page.goto(home);
+      await enter('Delete files · cache');
+      await dialog.getByText('and nothing can bring them back', { exact: false }).waitFor();
+      await dialog.getByRole('textbox', { name: 'Volume name' }).fill('cache');
+      await readable(page);
+      await dialog.getByRole('button', { name: 'Back it up first', exact: true }).focus();
+      await page.keyboard.press('Enter');
+      await dialog
+        .getByText('The files can be deleted once it has ended.', { exact: false })
+        .waitFor();
+      expect(await dialog.locator('button[type=submit]').isEnabled()).toBe(false);
+      await readable(page);
+      await ended();
+      await dialog
+        .getByText('Its last good backup is from just now', { exact: false })
+        .waitFor({ timeout: 15_000 });
+      await dialog.getByText('1 good backup stays in the bucket atelier-nord-backups.').waitFor();
+      await readable(page);
+      await dialog.locator('button[type=submit]:enabled').waitFor();
+
+      // What outlives the organization is said before the password is asked.
+      await page.goto(`/orgs/${organizationId}/organization?section=danger`);
+      await expect
+        .poll(() => page.getByRole('button', { name: 'Delete', exact: true }).isEnabled())
+        .toBe(true);
+      await enter('Delete');
+      await dialog.getByText('only the recovery key of each storage', { exact: false }).waitFor();
+      await dialog.getByRole('listitem').getByText('atelier-nord-backups').waitFor();
+      expect(await dialog.getByRole('listitem').innerText()).toContain('backups-par');
+      expect(await page.locator('input[type=password]').count()).toBe(0);
       await readable(page);
     } finally {
       await context.close();
