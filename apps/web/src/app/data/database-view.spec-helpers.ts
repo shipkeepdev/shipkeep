@@ -60,6 +60,8 @@ const engine = (
   license,
   port,
   minMemoryBytes,
+  dataMemoryPercent: null,
+  leastDiskPercent: null,
   versions: majors.map((major) => ({ major, version: `${major}.1` })),
 });
 /** What the control plane offers, as the API answers it. */
