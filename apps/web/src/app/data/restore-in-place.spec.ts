@@ -19,16 +19,17 @@ describe('restoring a backup in place of its database (ADR 0038, section 7)', ()
   let sent: unknown[][];
   let refuse: RequestProblem | null;
   let administers: boolean;
-  let nodes: { id: string; name: string; status: string }[];
+  let nodes: { id: string; name: string; status: string; facts: object }[];
 
   beforeEach(() => {
     sent = [];
     refuse = null;
     administers = true;
     nodes = [
-      { ...here, status: 'ready' },
-      { id: 's2', name: 'srv-fra-1', status: 'ready' },
-      { id: 's3', name: 'srv-old', status: 'removed' },
+      { ...here, status: 'ready', facts: {} },
+      { id: 's2', name: 'srv-fra-1', status: 'ready', facts: {} },
+      { id: 's3', name: 'srv-old', status: 'removed', facts: {} },
+      { id: 's0', name: 'panel', status: 'ready', facts: { role: 'control-plane-only' } },
     ];
   });
   afterEach(() => {
@@ -199,7 +200,7 @@ describe('restoring a backup in place of its database (ADR 0038, section 7)', ()
   });
 
   it('goes to another server when its own does not answer, and says what that risks', async () => {
-    nodes[0] = { ...here, status: 'down' };
+    nodes[0] = { ...here, status: 'down', facts: {} };
     const panel = await open();
     await panel.press('In place');
     await panel.type('pg-factures');

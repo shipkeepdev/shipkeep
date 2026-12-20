@@ -77,7 +77,6 @@ export class DashboardLayout {
   protected readonly platform: readonly NavEntry[] = [
     { view: 'overview', label: 'Overview', icon: 'layout-dashboard' },
     { view: 'app', label: 'Applications', icon: 'apps' },
-    { view: 'previews', label: 'Previews', icon: 'git-pull-request' },
     {
       view: 'servers',
       label: 'Servers',
@@ -85,23 +84,21 @@ export class DashboardLayout {
       count: () => this.shell.nodes()?.length ?? null,
     },
     { view: 'data', label: 'Databases', icon: 'database' },
-    { view: 'obs', label: 'Observability', icon: 'activity' },
     { view: 'audit', label: 'Audit log', icon: 'file-certificate' },
     { view: 'access', label: 'Members & access', icon: 'users', count: () => this.shell.members() },
-  ];
-  protected readonly infrastructure: readonly NavEntry[] = [
-    { view: 'integrations', label: 'Integrations', icon: 'plug' },
-    { view: 'sharedvars', label: 'Shared variables', icon: 'variable' },
-    { view: 'terminal', label: 'Terminal', icon: 'terminal-2' },
-    { view: 'vulns', label: 'Vulnerabilities', icon: 'bug' },
   ];
   protected readonly manage: readonly NavEntry[] = [
     { view: 'projects', label: 'Projects', icon: 'folders' },
     { view: 'org', label: 'Organization', icon: 'building' },
-    { view: 'notifs', label: 'Notifications', icon: 'bell' },
-    { view: 'tags', label: 'Tags', icon: 'tags' },
-    { view: 'settings', label: 'Settings', icon: 'settings' },
+    { view: 'integrations', label: 'Integrations', icon: 'plug' },
     { view: 'onboarding', label: 'First start', icon: 'flag' },
+  ];
+  /** Planned, and said so: each page tells in words what it will do. */
+  protected readonly soon: readonly NavEntry[] = [
+    { view: 'obs', label: 'Observability', icon: 'activity' },
+    { view: 'previews', label: 'Previews', icon: 'git-pull-request' },
+    { view: 'sharedvars', label: 'Shared variables', icon: 'variable' },
+    { view: 'notifs', label: 'Notifications', icon: 'bell' },
   ];
 
   protected readonly organizationId = computed(() => this.shell.organizationId() ?? '');
@@ -125,7 +122,7 @@ export class DashboardLayout {
   protected readonly paletteEntries = computed<readonly PaletteEntry[]>(() => {
     const id = this.organizationId();
     return [
-      ...[...this.platform, ...this.infrastructure, ...this.manage].map((entry) => ({
+      ...[...this.platform, ...this.manage].map((entry) => ({
         label: entry.label,
         icon: entry.icon,
         link: this.link(entry.view),

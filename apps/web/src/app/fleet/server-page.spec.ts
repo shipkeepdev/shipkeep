@@ -105,9 +105,10 @@ describe('server page (#264)', () => {
     expect(text).toContain('8 GiB');
     expect(text).toContain('region=par');
     expect(text).toContain('None declared');
-    // Not built yet: said, never pretended.
-    expect(text).toContain('Terminal');
-    expect(text).not.toContain('Preview · sample data');
+    // What is not built yet has no button.
+    const buttons = [...element().querySelectorAll('button')].map((one) => one.textContent.trim());
+    expect(buttons).not.toContain('Terminal');
+    expect(buttons).not.toContain('Drain');
 
     await open(`/orgs/${ORG}/servers/${NODE}?section=resources`);
     const row = [...element().querySelectorAll('a')].find((a) => a.textContent === 'shop-web');

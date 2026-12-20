@@ -42,7 +42,10 @@ describe('first start facts (#269)', () => {
             deployments,
           },
         },
-        { provide: FleetApi, useValue: { nodes: () => Promise.resolve([{ status: 'ready' }]) } },
+        {
+          provide: FleetApi,
+          useValue: { nodes: () => Promise.resolve([{ status: 'ready', facts: {} }]) },
+        },
       ],
     });
     return { store: TestBed.inject(FirstStartStore), deployments, registries };
