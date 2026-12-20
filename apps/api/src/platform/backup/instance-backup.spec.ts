@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 
-import { Encrypter } from 'age-encryption';
+import { Encrypter, generateX25519Identity } from 'age-encryption';
 
 import { BackupUsageError, parseBackupCommand, runBackup } from './backup-commands';
 import {
@@ -12,6 +12,7 @@ import {
   type BackupKey,
   backupKeyFor,
   createArchive,
+  isOutdated,
   newIdentity,
   openArchive,
   readBackupKey,
@@ -73,6 +74,12 @@ async function pair(): Promise<{ identity: string; key: BackupKey }> {
   return { identity, key: await backupKeyFor(identity) };
 }
 
+/** The same, as `keygen` made them until 0.1.0-beta.3 (#749). */
+async function outdatedPair(): Promise<{ identity: string; key: BackupKey }> {
+  const identity = await generateX25519Identity();
+  return { identity, key: await backupKeyFor(identity) };
+}
+
 describe('instance backup archive (ADR 0026)', () => {
   it('carries the dump and the key-encryption key, readable with the identity only', async () => {
     const { identity, key } = await pair();
@@ -108,6 +115,43 @@ describe('instance backup archive (ADR 0026)', () => {
         migrations: [MIGRATION],
       }),
     ).rejects.toThrow(BackupRefusal);
+  });
+
+  // #749: an archive copied from a bucket today must stay closed to a quantum computer later.
+  it('makes hybrid keys, and still backs up and restores with the earlier kind', async () => {
+    const hybrid = await pair();
+    expect(hybrid.identity).toMatch(/^AGE-SECRET-KEY-PQ-1[02-9AC-HJ-NP-Z]{58}$/);
+    expect(hybrid.key.recipient).toMatch(/^age1pq1[02-9ac-hj-np-z]{1952}$/);
+    const outdated = await outdatedPair();
+    for (const [{ identity, key }, header, old] of [
+      [hybrid, '-> mlkem768x25519 ', false],
+      [outdated, '-> X25519 ', true],
+    ] as const) {
+      expect(isOutdated(key), header).toBe(old);
+      const sealed = await archive(key);
+      expect(Buffer.from(sealed.subarray(0, 64)).toString('latin1')).toContain(header);
+      const opened = await openArchive({
+        identity,
+        archive: stream(sealed),
+        name: NAME,
+        migrations: [MIGRATION],
+      });
+      expect(opened.kek, header).toEqual(kek);
+      expect(await collect(opened.dump), header).toEqual(dump());
+    }
+    // One kind never opens what the other was sent.
+    for (const [sender, reader] of [
+      [hybrid, outdated],
+      [outdated, hybrid],
+    ])
+      await expect(
+        openArchive({
+          identity: reader.identity,
+          archive: stream(await archive(sender.key)),
+          name: NAME,
+          migrations: [MIGRATION],
+        }),
+      ).rejects.toThrow('cannot be opened with this identity');
   });
 
   it('refuses an archive written by anyone but the server that holds the backup key', async () => {
@@ -296,8 +340,9 @@ describe('instance backup archive (ADR 0026)', () => {
       ...key,
       authentication: Buffer.from(key.authentication).toString('base64'),
     });
-    expect(text).not.toContain(identity.slice('AGE-SECRET-KEY-1'.length));
-    await expect(backupKeyFor('age1notanidentity')).rejects.toThrow(BackupRefusal);
+    expect(text).not.toContain(identity.slice('AGE-SECRET-KEY-PQ-1'.length));
+    for (const bad of ['age1notanidentity', identity.slice(0, -1), `${identity}Q`, `${identity}\n`])
+      await expect(backupKeyFor(bad), bad).rejects.toThrow(BackupRefusal);
   });
 
   it('reads an identity file, comments included, followed by the archive', async () => {
@@ -440,7 +485,7 @@ describe('backup commands', () => {
     expect(generated.err).toContain('keep it off this server');
     // The server keeps the public key and the authentication key, read-only, not the identity.
     const identity =
-      /^(AGE-SECRET-KEY-1\S+)$/m.exec(Buffer.from(identityFile).toString())?.[1] ?? '';
+      /^(AGE-SECRET-KEY-PQ-1\S+)$/m.exec(Buffer.from(identityFile).toString())?.[1] ?? '';
     expect(await readBackupKey(at.backupKeyFile)).toEqual(await backupKeyFor(identity));
     const written = await open(at.backupKeyFile, 'r');
     try {
@@ -472,6 +517,33 @@ describe('backup commands', () => {
     expect(key.err).toContain(
       'Key-encryption key restored from the backup of 2026-11-23T10:00:00.000Z',
     );
+  });
+
+  // #749: an upgrade changes nothing for a server that has the earlier kind of key, but says so.
+  it('backs up to a key of the earlier kind, says to replace it, and restores from it', async () => {
+    const at = await server();
+    const { identity, key } = await outdatedPair();
+    await writeFile(
+      at.backupKeyFile,
+      `${JSON.stringify({
+        recipient: key.recipient,
+        authentication: Buffer.from(key.authentication).toString('base64'),
+      })}\n`,
+      { mode: 0o400 },
+    );
+    const created = await run('backup-create', dump(), at.env);
+    expect(created.err).toContain('Replace it with ./backup.sh keygen NEW_FILE');
+    const input = new Uint8Array(Buffer.concat([Buffer.from(`${identity}\n`), created.out]));
+    expect((await run('backup-restore-database', input, at.env)).out).toEqual(dump());
+    await reinstall(at);
+    await run('backup-restore-key', input, at.env);
+    expect(new Uint8Array(await readFile(at.kekFile))).toEqual(kek);
+
+    // Once replaced, nothing is said, and the earlier archive opens with its own identity.
+    const replaced = await run('backup-keygen', new Uint8Array(0), at.env);
+    expect(Buffer.from(replaced.out).toString()).toContain('AGE-SECRET-KEY-PQ-1');
+    expect((await run('backup-create', dump(), at.env)).err).toBe('');
+    expect((await run('backup-restore-database', input, at.env)).out).toEqual(dump());
   });
 
   // #568: the manifest names the migration the dumped database is at, which the restored database
