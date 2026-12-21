@@ -22,6 +22,7 @@ export class SessionStore {
   );
   private revision = 0;
   private rechecking = false;
+  private recheckAgain = false;
   readonly profile = this.current.asReadonly();
   readonly state = this.status.asReadonly();
 
@@ -53,21 +54,37 @@ export class SessionStore {
     });
   }
 
+  /**
+   * One check at a time. A refusal that arrives while one runs asks for one more, which runs once it
+   * settles: a check of an earlier session (a sign-in happened meanwhile) says nothing of the
+   * current one, whose refusal must still be checked.
+   */
   private async recheck(): Promise<void> {
-    if (this.rechecking) return;
+    if (this.rechecking) {
+      this.recheckAgain = true;
+      return;
+    }
     this.rechecking = true;
-    const revision = this.revision;
     try {
-      await this.api.session();
-    } catch (error: unknown) {
-      if (
-        revision === this.revision &&
-        error instanceof IdentityRequestError &&
-        error.status === 401
-      )
-        this.clear();
+      do {
+        this.recheckAgain = false;
+        const revision = this.revision;
+        try {
+          await this.api.session();
+        } catch (error: unknown) {
+          if (
+            revision === this.revision &&
+            error instanceof IdentityRequestError &&
+            error.status === 401
+          ) {
+            this.clear();
+            return;
+          }
+        }
+      } while (this.recheckAgain && this.status() === 'authenticated');
     } finally {
       this.rechecking = false;
+      this.recheckAgain = false;
     }
   }
 
