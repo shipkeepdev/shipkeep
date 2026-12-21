@@ -24,6 +24,8 @@ cleanup() {
     sudo journalctl --unit shipkeep-upgrade.service --no-pager --lines 200 || true
     compose ps --all || true
     compose logs --tail 60 control-plane migrate || true
+    # Who holds the ports the control plane publishes, when Docker says one is already in use.
+    sudo ss -ltnp '( sport = :80 or sport = :443 or sport = :7443 )' || true
   fi
   sudo systemctl disable --quiet --now shipkeep-upgrade.path shipkeep-upgrade.timer 2>/dev/null || true
   sudo systemctl stop shipkeep-upgrade.service 2>/dev/null || true
