@@ -1296,7 +1296,8 @@ grep -qxF "organization_id=$after" "$rejoin_root/install-state" || die 'the orga
 [[ ! -e $rejoin_root/etc/shipkeep/join-token.new && ! -e $rejoin_root/etc/shipkeep/agent.yaml.new ]] || die 'a draft was left'
 # Again: enrolled already, nothing stops.
 : >"$rejoin_root/calls"
-rejoined "$after" >"$work/output" 2>&1 && grep -q 'enrolled in this installation already' "$work/output" || die "a second rejoin did not say it was done: $(<"$work/output")"
+rejoined "$after" >"$work/output" 2>&1 || die "a second rejoin failed: $(<"$work/output")"
+grep -q 'enrolled in this installation already' "$work/output" || die "a second rejoin did not say it was done: $(<"$work/output")"
 [[ ! -s $rejoin_root/calls ]] || die 'a second rejoin stopped the agent'
 rm -rf -- "$rejoin_root"
 
