@@ -57,6 +57,94 @@ describe('session state', () => {
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
+  it('signs the page out once its requests are refused because the session expired, and only then', async () => {
+    const shown = TestBed.inject(ShownAccount);
+    const refusal = (path: string) =>
+      Object.defineProperty(new Response(null, { status: 401 }), 'url', {
+        value: `https://panel.example.com${path}`,
+      });
+    store.accept(profile);
+    TestBed.tick();
+    // A form refuses a wrong password with 401: the session is still good, and nothing changes.
+    api.session.mockResolvedValue(current);
+    await shown.observe(refusal('/api/v1/organizations/o/join-tokens'));
+    TestBed.tick();
+    await vi.waitFor(() => {
+      expect(api.session).toHaveBeenCalledTimes(1);
+    });
+    expect(store.state()).toBe('authenticated');
+    // The session expired: a page's dozen requests are refused at once, and one check signs it out.
+    api.session.mockRejectedValue(new IdentityRequestError(401));
+    for (let i = 0; i < 12; i++) await shown.observe(refusal('/api/v1/organizations/o/nodes'));
+    TestBed.tick();
+    await vi.waitFor(() => {
+      expect(store.state()).toBe('anonymous');
+    });
+    expect(api.session).toHaveBeenCalledTimes(2);
+    // The routes of signing in and of the session itself say nothing new.
+    store.accept(profile);
+    TestBed.tick();
+    await shown.observe(refusal('/api/v1/auth/mfa'));
+    TestBed.tick();
+    expect(api.session).toHaveBeenCalledTimes(2);
+    expect(store.state()).toBe('authenticated');
+  });
+
+  it('checks one at a time, and once more for a refusal that came meanwhile, of the session then current', async () => {
+    const shown = TestBed.inject(ShownAccount);
+    const refusal = () =>
+      Object.defineProperty(new Response(null, { status: 401 }), 'url', {
+        value: 'https://panel.example.com/api/v1/organizations/o/nodes',
+      });
+    let settle: (value: Awaited<ReturnType<IdentityApi['session']>>) => void = () => undefined;
+    let fail: (error: unknown) => void = () => undefined;
+    const pending = () =>
+      new Promise<Awaited<ReturnType<IdentityApi['session']>>>((resolve, reject) => {
+        settle = resolve;
+        fail = reject;
+      });
+    store.accept(profile);
+    TestBed.tick();
+    api.session.mockImplementation(pending);
+    await shown.observe(refusal());
+    TestBed.tick();
+    expect(api.session).toHaveBeenCalledTimes(1);
+    // More refusals while the check runs start none of their own...
+    for (let i = 0; i < 5; i++) {
+      await shown.observe(refusal());
+      TestBed.tick();
+    }
+    expect(api.session).toHaveBeenCalledTimes(1);
+    // ...and one more check once it settles.
+    settle(current);
+    await vi.waitFor(() => {
+      expect(api.session).toHaveBeenCalledTimes(2);
+    });
+    settle(current);
+    await Promise.resolve();
+    expect(store.state()).toBe('authenticated');
+
+    // A sign-in while a check runs: that check's 401 is the earlier session's, and is ignored;
+    // the new session's refusal, which came meanwhile, is checked once it settles.
+    api.session.mockClear();
+    api.session.mockImplementation(pending);
+    await shown.observe(refusal());
+    TestBed.tick();
+    expect(api.session).toHaveBeenCalledTimes(1);
+    store.accept({ ...profile, userId: 'fixture' });
+    await shown.observe(refusal());
+    TestBed.tick();
+    fail(new IdentityRequestError(401));
+    await vi.waitFor(() => {
+      expect(api.session).toHaveBeenCalledTimes(2);
+    });
+    expect(store.state()).toBe('authenticated');
+    fail(new IdentityRequestError(401));
+    await vi.waitFor(() => {
+      expect(store.state()).toBe('anonymous');
+    });
+  });
+
   it('distinguishes expired credentials from an unavailable service', async () => {
     api.session.mockRejectedValue(new IdentityRequestError(401));
     await store.refresh();

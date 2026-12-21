@@ -32,6 +32,20 @@ describe('App', () => {
     expect(compiled.querySelector('main')?.id).toBe('main-content');
   });
 
+  it('takes a signed-out visitor from a page of an organization to the sign-in screen', async () => {
+    const fixture = TestBed.createComponent(App);
+    const router = TestBed.inject(Router);
+    await router.navigateByUrl('/orgs/01a292cc-da07-784b-9b8b-d453ea777f4f/servers');
+    await fixture.whenStable();
+    await vi.waitFor(() => {
+      expect(router.url).toBe('/auth/login');
+    });
+    // The welcome page and the screens of signing in stay where they are.
+    await router.navigateByUrl('/auth/forgot-password');
+    await fixture.whenStable();
+    expect(router.url).toBe('/auth/forgot-password');
+  });
+
   it('shows the acceptance of the current terms instead of any page until they are accepted (#711)', async () => {
     const terms = { document: 'terms', url: 'https://legal.example.com/terms/2', version: '2' };
     TestBed.overrideProvider(IdentityApi, {

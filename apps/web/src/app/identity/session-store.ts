@@ -21,6 +21,9 @@ export class SessionStore {
     'loading',
   );
   private revision = 0;
+  private rechecking = false;
+  /** Refusals that asked for a check while one ran. */
+  private recheckRequests = 0;
   readonly profile = this.current.asReadonly();
   readonly state = this.status.asReadonly();
 
@@ -41,6 +44,49 @@ export class SessionStore {
           this.document.location.reload();
         });
     });
+    // A request refused for want of a session while this page counts itself signed in: the session
+    // may have expired. Asking settles it without a loading state: still valid (a wrong password in
+    // a form) changes nothing; gone signs the page out, and the app opens the sign-in screen.
+    effect(() => {
+      if (this.shown.refused() > 0)
+        untracked(() => {
+          if (this.status() === 'authenticated') void this.recheck();
+        });
+    });
+  }
+
+  /**
+   * One check at a time. A refusal that arrives while one runs asks for one more, which runs once it
+   * settles: a check of an earlier session (a sign-in happened meanwhile) says nothing of the
+   * current one, whose refusal must still be checked.
+   */
+  private async recheck(): Promise<void> {
+    if (this.rechecking) {
+      this.recheckRequests += 1;
+      return;
+    }
+    this.rechecking = true;
+    try {
+      let seen: number;
+      do {
+        seen = this.recheckRequests;
+        const revision = this.revision;
+        try {
+          await this.api.session();
+        } catch (error: unknown) {
+          if (
+            revision === this.revision &&
+            error instanceof IdentityRequestError &&
+            error.status === 401
+          ) {
+            this.clear();
+            return;
+          }
+        }
+      } while (this.recheckRequests !== seen && this.status() === 'authenticated');
+    } finally {
+      this.rechecking = false;
+    }
   }
 
   async refresh(): Promise<void> {

@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import { type CanActivate, type ExecutionContext, Inject, Injectable } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import {
@@ -112,7 +114,14 @@ export class IdentityGuard implements CanActivate {
     const { user, session } = await this.sessions
       .authenticate(token, csrf)
       .catch((error: unknown) => {
-        if (error instanceof AuthenticationError) this.failedSessions.record(ip, Date.now());
+        // A digest of the cookie, never the cookie: the same dead one counts once (an expired
+        // session's page sends it with a dozen requests at once).
+        if (error instanceof AuthenticationError)
+          this.failedSessions.record(
+            ip,
+            createHash('sha256').update(token.expose()).digest('base64url'),
+            Date.now(),
+          );
         throw error;
       });
     // The page that sends a request names the account it shows (#692). The session cookie is the
