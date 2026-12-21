@@ -1,6 +1,6 @@
 # Node installer acceptance (M8.3a)
 
-Build with `pnpm nx build web` and deploy its complete `dist/apps/web/browser` directory alongside the API on the configured HTTPS origin. Go is required at build time; installer artifacts are public and must not be edited after building. Independent release signing is tracked by M8.2.
+The control plane serves this installer to servers: install the control plane from a signed release bundle as [docs/INSTALL.md](../docs/INSTALL.md) says, then use the command its **Servers** page shows. Installer artifacts are public and must not be edited after the release is built.
 
 Use a disposable Ubuntu 24.04 amd64/arm64 VM with systemd, sudo, iproute2, outbound HTTPS and gateway access, and free ports 80/443. No SSH credentials are needed by the control plane.
 
