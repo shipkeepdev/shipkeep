@@ -1210,10 +1210,19 @@ describe('delivery screens', () => {
         applications = [application];
         return json(application, 201);
       },
+      [`POST ${BASE}/applications/${APP}/deployments`]: () =>
+        json({ release: {}, deployment: deployment('queued') }, 201),
+      [`GET ${BASE}/applications/${APP}`]: () => json(application),
+      [`GET ${BASE}/applications/${APP}/deployments`]: () =>
+        json({ items: [deployment('queued')] }),
     };
     await harness.navigateByUrl(`/orgs/${ORG}/projects/${PROJECT}/environments/${ENV}`);
     await settle();
+    // The Resources tab lists; creating is the New resource page's form, opened alone.
     expect(element().textContent).toContain('No application yet.');
+    expect(element().querySelector('#application-config')).toBeNull();
+    await harness.navigateByUrl(`/orgs/${ORG}/projects/${PROJECT}/environments/${ENV}?create=file`);
+    await settle();
 
     fill('application-config', 'version: 1\nname: Bad Name\nbuild: { type: image }\n');
     await submit(0);
@@ -1230,7 +1239,14 @@ describe('delivery screens', () => {
       path: `${BASE}/applications`,
       body: { config: application.config },
     });
-    expect(element().querySelector('#panel-applications')?.textContent).toContain('billing-api');
+    // Created, then deployed at once, and its page opens on that deployment.
+    expect(requests.filter((r) => r.method === 'POST').map((r) => r.path)).toEqual([
+      `${BASE}/applications`,
+      `${BASE}/applications/${APP}/deployments`,
+    ]);
+    expect(TestBed.inject(Router).url).toBe(
+      `/orgs/${ORG}/projects/${PROJECT}/environments/${ENV}/applications/${APP}`,
+    );
   });
 
   it('sets write-only secrets and never shows their values', async () => {
@@ -1252,7 +1268,7 @@ describe('delivery screens', () => {
     await settle();
     fill('secret-name', 'DATABASE_URL');
     fill('secret-value', 'postgres://fixture:private@db/app');
-    await submit(1);
+    await submit(0);
     expect(requests.find((r) => r.method === 'POST')?.body).toEqual({
       name: 'DATABASE_URL',
       value: 'postgres://fixture:private@db/app',

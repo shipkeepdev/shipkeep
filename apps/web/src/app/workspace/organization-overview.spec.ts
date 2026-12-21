@@ -140,7 +140,9 @@ describe('organization overview', () => {
       (link) =>
         [link.textContent.replace(/\d+/g, '').trim(), link.getAttribute('href') ?? ''] as const,
     );
+    // No server yet: First start comes first, for someone who arrives.
     expect(pages.map(([label]) => label)).toEqual([
+      'First start',
       'Overview',
       'Applications',
       'Servers',
@@ -150,7 +152,6 @@ describe('organization overview', () => {
       'Projects',
       'Organization',
       'Integrations',
-      'First start',
       'Observability',
       'Previews',
       'Shared variables',

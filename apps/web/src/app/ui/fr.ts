@@ -777,6 +777,12 @@ export const FR: Readonly<Record<string, string>> = {
   'Create an account': 'Créer un compte',
   'Create an organization': 'Créer une organisation',
   'Create application': "Créer l'application",
+  'Create and deploy': 'Créer et déployer',
+  'Back to the resources': 'Retour aux ressources',
+  '{name} is created: its first deployment is starting…':
+    '{name} est créée : son premier déploiement démarre…',
+  '{name} is created, but its first deployment could not start: {reason}':
+    "{name} est créée, mais son premier déploiement n'a pas pu démarrer : {reason}",
   'Create environment': "Créer l'environnement",
   'Create environments': 'Créer des environnements',
   'Create organization': "Créer l'organisation",

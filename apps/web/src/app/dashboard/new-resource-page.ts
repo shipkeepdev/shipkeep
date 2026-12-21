@@ -239,8 +239,8 @@ export class NewResourcePage {
   }
 
   /**
-   * Image applications, shipkeep.yml files and GitHub repositories are created from the
-   * environment's Resources tab, each by its own form.
+   * Image applications, shipkeep.yml files and GitHub repositories are created on the
+   * environment's Resources tab, which then shows that one form alone (`create`).
    */
   protected openForm(form = 'applications-create-title'): void {
     const [project, environment] = this.targetKey().split('/');
@@ -250,10 +250,7 @@ export class NewResourcePage {
     }
     void this.router.navigate(
       ['/orgs', this.organizationId(), 'projects', project, 'environments', environment],
-      {
-        queryParams: { tab: 'applications' },
-        fragment: form,
-      },
+      { queryParams: { create: form === 'github-create-title' ? 'github' : 'file' } },
     );
   }
 }

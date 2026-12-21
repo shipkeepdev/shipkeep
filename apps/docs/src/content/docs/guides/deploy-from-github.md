@@ -54,15 +54,13 @@ The [reference](/reference/shipkeep-yml/) lists every field.
 
 ## 3. Create the application
 
-1. Open **Applications**, then **New application**. Choose the environment in the list at the top, then **GitHub repository** and **Configure**. The environment's **Resources** tab opens, at **From a GitHub repository**.
+1. Open **Applications**, then **New application**. Choose the environment in the list at the top, then **GitHub repository** and **Configure**. The form **From a GitHub repository** opens alone.
 2. Choose the **Repository**. The **Branch** is its default branch, and **Path of shipkeep.yml** is `shipkeep.yml`: change them if your file is elsewhere.
-3. Select **Create application**. Shipkeep reads the file at the head of the branch and checks it.
-
-The application now exists, as **never deployed**. Creating it does not deploy it.
+3. Select **Create and deploy**. Shipkeep reads the file at the head of the branch and checks it.
 
 ## 4. Deploy it
 
-Open the application, then select **Deploy**. It deploys the commit the file was read at:
+Creating the application deploys it at once, and its page opens on that deployment. It deploys the commit the file was read at; later, **Deploy** on the same page does it again:
 
 1. **Build**: the replicas are placed on servers with room for them, then the server of the first one fetches the repository at that commit, builds the image in a rootless BuildKit, and pushes it to the installation's registry. On the **Deployments** tab, **Details** shows the build's output as it runs.
 2. The replicas start, are checked, and take the traffic, as in [First deployment](/start/first-deployment/#3-deploy-it).

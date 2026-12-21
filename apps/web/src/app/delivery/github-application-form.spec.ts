@@ -82,7 +82,7 @@ function setup(options: { app?: GithubApp | null; repositories?: GithubRepositor
     text: () => root().textContent.replace(/\s+/g, ' ').trim(),
     submit: () =>
       [...root().querySelectorAll<HTMLButtonElement>('button')]
-        .find((button) => button.textContent.includes('Create application'))
+        .find((button) => button.textContent.includes('Create and deploy'))
         ?.click(),
   };
 }

@@ -1,7 +1,9 @@
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { provideRouter, Router } from '@angular/router';
 
+import { IdentityRequestError } from '../identity/identity-api';
 import { I18n } from '../ui/i18n';
+import { Notice } from '../ui/notice';
 
 import { ApplicationsPanel } from './applications-panel';
 import { type Application, DeliveryApi, type EnvironmentRef } from './delivery-api';
@@ -88,37 +90,129 @@ describe('applications panel', () => {
     expect(api.deployments).not.toHaveBeenCalledWith(staging, 'a1');
   });
 
-  it('owns the list again once a refresh after a creation succeeds', async () => {
+  it('creates from the file alone when the New resource page opens it, deploys at once and opens the application', async () => {
     const staging = env('01900000-0000-7000-8000-00000000000b');
-    let calls = 0;
     const api = {
-      applications: vi.fn(() => {
-        calls++;
-        return calls === 1
-          ? Promise.reject(new Error('down'))
-          : Promise.resolve([app('b1', 'shop')]);
-      }),
+      applications: vi.fn(() => Promise.resolve([])),
       deployments: vi.fn(() => Promise.resolve([])),
       createApplication: vi.fn(() => Promise.resolve(app('b1', 'shop'))),
+      deploy: vi.fn(() => Promise.resolve({})),
     };
     TestBed.configureTestingModule({
       imports: [ApplicationsPanel],
       providers: [provideRouter([]), { provide: DeliveryApi, useValue: api }],
     });
     TestBed.inject(I18n).use('en');
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
     const fixture = TestBed.createComponent(ApplicationsPanel);
     fixture.componentRef.setInput('environment', staging);
     await fixture.whenStable();
     fixture.detectChanges();
-    expect(api.deployments).not.toHaveBeenCalled();
+    const root = fixture.nativeElement as HTMLElement;
+    // The list alone, without a creation form...
+    expect(root.querySelector('#application-config')).toBeNull();
+    // ...and the file's form alone when it is opened.
+    fixture.componentRef.setInput('opened', 'file');
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(root.querySelector('#application-config')).not.toBeNull();
+    expect(root.querySelector('sk-github-application-form')).toBeNull();
+    expect(root.textContent).toContain('Create and deploy');
+    root.querySelector('form')?.dispatchEvent(new Event('submit', { cancelable: true }));
+    await vi.waitFor(() => {
+      expect(navigate).toHaveBeenCalledWith([
+        '/orgs',
+        staging.organizationId,
+        'projects',
+        staging.projectId,
+        'environments',
+        staging.environmentId,
+        'applications',
+        'b1',
+      ]);
+    });
+    expect(api.createApplication).toHaveBeenCalled();
+    expect(api.deploy).toHaveBeenCalledWith(staging, 'b1');
+  });
+
+  it('still opens a new application whose first deployment cannot start, and says why', async () => {
+    const staging = env('01900000-0000-7000-8000-00000000000b');
+    const api = {
+      applications: vi.fn(() => Promise.resolve([])),
+      deployments: vi.fn(() => Promise.resolve([])),
+      createApplication: vi.fn(() => Promise.resolve(app('b1', 'shop'))),
+      deploy: vi.fn(() => Promise.reject(new IdentityRequestError(409))),
+    };
+    TestBed.configureTestingModule({
+      imports: [ApplicationsPanel],
+      providers: [provideRouter([]), { provide: DeliveryApi, useValue: api }],
+    });
+    TestBed.inject(I18n).use('en');
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    const show = vi.spyOn(TestBed.inject(Notice), 'show');
+    const fixture = TestBed.createComponent(ApplicationsPanel);
+    fixture.componentRef.setInput('environment', staging);
+    fixture.componentRef.setInput('opened', 'file');
+    await fixture.whenStable();
+    fixture.detectChanges();
     (fixture.nativeElement as HTMLElement)
       .querySelector('form')
       ?.dispatchEvent(new Event('submit', { cancelable: true }));
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    await fixture.whenStable();
-    fixture.detectChanges();
-    expect(api.createApplication).toHaveBeenCalled();
-    expect(api.deployments).toHaveBeenCalledWith(staging, 'b1');
+    await vi.waitFor(() => {
+      expect(navigate).toHaveBeenCalled();
+    });
+    expect(show).toHaveBeenCalledWith(
+      '{name} is created, but its first deployment could not start: {reason}',
+      '',
+      expect.objectContaining({ name: 'shop' }),
+    );
+  });
+
+  it('follows a running deployment until it ends', async () => {
+    vi.useFakeTimers();
+    try {
+      const staging = env('01900000-0000-7000-8000-00000000000b');
+      let state = 'starting';
+      const api = {
+        applications: vi.fn(() => Promise.resolve([app('b1', 'shop')])),
+        deployments: vi.fn(() =>
+          Promise.resolve([
+            {
+              id: 'd1',
+              state,
+              stop: false,
+              maintenance: null,
+              startedAt: '2026-12-21T15:00:00Z',
+              finishedAt: null,
+            },
+          ]),
+        ),
+      };
+      TestBed.configureTestingModule({
+        imports: [ApplicationsPanel],
+        providers: [provideRouter([]), { provide: DeliveryApi, useValue: api }],
+      });
+      TestBed.inject(I18n).use('en');
+      const fixture = TestBed.createComponent(ApplicationsPanel);
+      fixture.componentRef.setInput('environment', staging);
+      await vi.advanceTimersByTimeAsync(0);
+      TestBed.tick();
+      await vi.advanceTimersByTimeAsync(0);
+      TestBed.tick();
+      const before = api.applications.mock.calls.length;
+      state = 'succeeded';
+      await vi.advanceTimersByTimeAsync(4000);
+      TestBed.tick();
+      await vi.advanceTimersByTimeAsync(0);
+      TestBed.tick();
+      expect(api.applications.mock.calls.length).toBe(before + 1);
+      // Finished: nothing more is asked.
+      await vi.advanceTimersByTimeAsync(12000);
+      TestBed.tick();
+      expect(api.applications.mock.calls.length).toBe(before + 1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('drops a deployment answer that arrives after the environment changed', async () => {

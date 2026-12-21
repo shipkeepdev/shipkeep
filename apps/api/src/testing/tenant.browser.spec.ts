@@ -330,33 +330,45 @@ describe('organizations and roles in Chromium', () => {
     expect(await status(outsider, organization)).toBe(404);
   });
 
-  it('validates and creates an application in the browser, then follows it live', async () => {
+  it('validates and creates an application in the browser, deploys it at once, then follows it live', async () => {
     const environment = `/orgs/${organizationId}/projects/${projectId}/environments/${environmentId}`;
     const collection = `${API}/${organizationId}/projects/${projectId}/environments/${environmentId}/applications`;
-    await owner.goto(environment);
+    // The New resource page opens the form of a shipkeep.yml alone.
+    await owner.goto(`${environment}?create=file`);
     const config = owner.getByLabel('shipkeep.yml', { exact: true });
     await config.fill('version: 1\nname: "../etc"\n');
-    await owner.getByRole('button', { name: 'Create application', exact: true }).click();
+    await owner.getByRole('button', { name: 'Create and deploy', exact: true }).click();
     await owner.getByRole('alert').first().waitFor();
     await config.fill(APPLICATION);
-    const id = await created(owner, 'Create application', collection);
+    const id = await created(owner, 'Create and deploy', collection);
     applicationId = id;
-    await owner.getByRole('link', { name: 'storefront', exact: true }).click();
+    // Created, then deployed at once: its page opens, and the deployment is there.
     await owner.getByRole('heading', { name: 'storefront', exact: true, level: 1 }).waitFor();
+    expect(new URL(owner.url()).pathname).toBe(`${environment}/applications/${id}`);
     await owner.getByRole('tab', { name: 'Deployments' }).click();
     await owner.getByRole('heading', { name: 'Deployments', exact: true }).waitFor();
+    const listed = owner.locator('section[aria-labelledby="deployments-title"]');
+    await listed.getByText('queued', { exact: true }).waitFor();
     await accessible(owner);
 
-    // Another tab deploys. This one has nothing running to poll for, so only the stream can tell it.
+    // Another tab cancels it, then deploys again. Once nothing runs here, there is nothing to poll
+    // for, so only the stream can tell this tab of the new deployment.
     const other = await owner.context().newPage();
     watchProblems(other);
     try {
       await other.goto(`${environment}/applications/${id}`);
+      const [cancelled] = await Promise.all([
+        other.waitForResponse(
+          (candidate) =>
+            new URL(candidate.url()).pathname.endsWith('/cancel') &&
+            candidate.request().method() === 'POST',
+        ),
+        other.getByRole('button', { name: 'Cancel deployment', exact: true }).click(),
+      ]);
+      expect(cancelled.status()).toBe(200);
+      await listed.getByText('cancelled', { exact: true }).waitFor();
       await submit(other, 'Deploy', `${collection}/${id}/deployments`, 201);
-      await owner
-        .locator('section[aria-labelledby="deployments-title"]')
-        .getByText('queued', { exact: true })
-        .waitFor();
+      await listed.getByText('queued', { exact: true }).waitFor();
     } finally {
       await other.close();
     }

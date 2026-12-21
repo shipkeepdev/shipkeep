@@ -146,7 +146,7 @@ const REFUSALS: Readonly<Record<string, string>> = {
             </div>
             <div>
               <button class="btn btn-primary" type="submit" [disabled]="busy()">
-                {{ (busy() ? 'Reading the repository…' : 'Create application') | t
+                {{ (busy() ? 'Reading the repository…' : 'Create and deploy') | t
                 }}<sk-icon name="arrow-right" />
               </button>
             </div>

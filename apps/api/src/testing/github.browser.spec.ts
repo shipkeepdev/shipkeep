@@ -6,13 +6,7 @@ import { GithubManifestClient } from '../modules/git/infrastructure/github-manif
 import { LOGS_STORE, type LogsStore } from '../modules/observability/application/ports';
 
 import { browserApp } from './browser-app';
-import {
-  accessible,
-  createAccount,
-  fillPrivate,
-  FIXTURE_PASSWORD,
-  submit,
-} from './browser-identity';
+import { accessible, createAccount, fillPrivate, FIXTURE_PASSWORD } from './browser-identity';
 import { enrollTestNode } from './enroll-test-node';
 import { GithubStandIn, type StandInDelivery } from './github-stand-in';
 
@@ -74,8 +68,6 @@ describe('GitHub in Chromium', () => {
   const problems: string[] = [];
   let owner: Page;
   let application = '';
-  /** The application's deployments in the API. */
-  let deployments = '';
   let integrations = '';
   /** The build lines the log store answers, stamped from its first build read. */
   let builtFrom: number | undefined;
@@ -229,26 +221,8 @@ describe('GitHub in Chromium', () => {
       'Create environment',
       `${API}/${organizationId}/projects/${projectId}/environments`,
     );
-    await owner.goto(
-      `/orgs/${organizationId}/projects/${projectId}/environments/${environmentId}?tab=applications`,
-    );
-    await owner.locator('#github-repository').waitFor();
-    expect(await owner.locator('#github-branch').inputValue()).toBe('main');
-    const form = owner.locator('section[aria-labelledby="github-create-title"]');
-    const [response] = await Promise.all([
-      owner.waitForResponse(
-        (candidate) =>
-          new URL(candidate.url()).pathname.endsWith('/applications/github') &&
-          candidate.request().method() === 'POST',
-      ),
-      form.getByRole('button', { name: 'Create application', exact: true }).click(),
-    ]);
-    expect(response.status()).toBe(201);
-    await owner.getByText('acme-corp/billing · main', { exact: true }).waitFor();
-    const applicationId = ((await response.json()) as { id: string }).id;
-    application = `/orgs/${organizationId}/projects/${projectId}/environments/${environmentId}/applications/${applicationId}`;
-    deployments = `${API}/${organizationId}/projects/${projectId}/environments/${environmentId}/applications/${applicationId}/deployments`;
-    // A server to build on: the deployment places its replica there, then builds.
+    // A server to build on, first: the deployment that follows the creation places its replica
+    // there, then builds.
     const session = (await (await owner.context().request.get('/api/v1/auth/session')).json()) as {
       userId: string;
     };
@@ -264,12 +238,32 @@ describe('GitHub in Chromium', () => {
         heartbeatAt: new Date(),
       },
     );
+    // The New resource page opens the form of a GitHub repository alone.
+    await owner.goto(
+      `/orgs/${organizationId}/projects/${projectId}/environments/${environmentId}?create=github`,
+    );
+    await owner.locator('#github-repository').waitFor();
+    expect(await owner.locator('#github-branch').inputValue()).toBe('main');
+    const form = owner.locator('section[aria-labelledby="github-create-title"]');
+    const [response] = await Promise.all([
+      owner.waitForResponse(
+        (candidate) =>
+          new URL(candidate.url()).pathname.endsWith('/applications/github') &&
+          candidate.request().method() === 'POST',
+      ),
+      form.getByRole('button', { name: 'Create and deploy', exact: true }).click(),
+    ]);
+    expect(response.status()).toBe(201);
+    const applicationId = ((await response.json()) as { id: string }).id;
+    application = `/orgs/${organizationId}/projects/${projectId}/environments/${environmentId}/applications/${applicationId}`;
+    // Deployed at once: its page opens.
+    await owner.getByRole('heading', { name: 'billing', exact: true, level: 1 }).waitFor();
+    expect(new URL(owner.url()).pathname).toBe(application);
     expect(problems).toEqual([]);
   });
 
   it('shows the build output of a deployment as it runs, under the production CSP (#265)', async () => {
-    await owner.goto(application);
-    await submit(owner, 'Deploy', deployments, 201);
+    // The deployment the creation started.
     await owner.goto(`${application}?tab=deployments`);
     await owner
       .getByRole('link', { name: /^Open deployment / })

@@ -24,7 +24,7 @@ Applications live in an environment, inside a project. Shipkeep creates neither 
 ## 2. Create the application
 
 1. Open **Applications**, then **New application**. Choose the environment in the list at the top, then **From a shipkeep.yml** and **Paste the file**.
-2. The environment's **Resources** tab opens, with a `shipkeep.yml` to start from:
+2. The form opens alone, with a `shipkeep.yml` to start from:
 
    ```yaml
    version: 1
@@ -44,13 +44,11 @@ Applications live in an environment, inside a project. Shipkeep creates neither 
    - `run.port` is the port the container listens on.
    - `run.healthcheck.path` is checked on each replica before traffic switches to it.
 
-3. Select **Create application**. The file is checked first, and the reasons appear under **The configuration is invalid** if it is not valid.
-
-The application now exists, as **never deployed**. Creating it does not deploy it.
+3. Select **Create and deploy**. The file is checked first, and the reasons appear under **The configuration is invalid** if it is not valid.
 
 ## 3. Deploy it
 
-Open the application, then select **Deploy**. Each step shows as it happens. On the **Deployments** tab, **Details** opens the deployment's timeline, with the action each server ran:
+Creating the application deploys it at once, and its page opens on that deployment. Each step shows as it happens. Later deployments start from **Deploy** on the same page. On the **Deployments** tab, **Details** opens the deployment's timeline, with the action each server ran:
 
 1. **Queued**: the image tag is resolved to a digest.
 2. **Placement**: the replicas are placed on servers with room for them.

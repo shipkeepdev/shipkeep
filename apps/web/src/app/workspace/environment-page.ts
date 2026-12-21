@@ -100,7 +100,7 @@ import { type Environment, WorkspaceApi } from './workspace-api';
           aria-labelledby="tab-applications"
           [hidden]="tab() !== 'applications'"
         >
-          <sk-applications-panel [environment]="ref()" />
+          <sk-applications-panel [environment]="ref()" [opened]="create()" />
         </div>
         <div
           id="panel-secrets"
@@ -158,6 +158,8 @@ export class EnvironmentPage {
   readonly organizationId = input.required<string>();
   readonly projectId = input.required<string>();
   readonly environmentId = input.required<string>();
+  /** `?create=github` or `?create=file`: the Resources tab shows that creation form alone. */
+  readonly create = input<string | undefined>();
   protected readonly environment = signal<Environment | null>(null);
   protected readonly ref = computed(() => ({
     organizationId: this.organizationId(),

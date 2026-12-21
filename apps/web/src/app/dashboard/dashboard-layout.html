@@ -90,8 +90,8 @@
 
     @for (
       group of [
-        { title: 'Platform', entries: platform },
-        { title: 'Manage', entries: manage },
+        { title: 'Platform', entries: platformEntries() },
+        { title: 'Manage', entries: manageEntries() },
         { title: 'Coming soon', entries: soon },
       ];
       track group.title
