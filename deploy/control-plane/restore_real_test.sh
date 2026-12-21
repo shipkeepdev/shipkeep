@@ -259,6 +259,23 @@ deploy
 eventually 30 'the new release does not answer' says two
 replaced() { [[ $(containers) != "$container" && $(containers | wc -l) == 1 ]]; }
 eventually 60 "the new release did not replace the former one, $container" replaced
+printf "The new machine's agent, in the restored installation...\n"
+# The restored installation still names the lost machine as its own (#892).
+lost=$(api GET "$organization/control-plane" | jq -er '.machine.nodeId')
+on after bash /root/shipkeep-control-plane/install.sh --rejoin "${organization#/organizations/}" >"$work/output" 2>&1 ||
+  die "the agent of the new machine did not join: $(<"$work/output")"
+rejoined() { api GET "$organization/control-plane" | jq -e --arg lost "$lost" '.machine.nodeId != $lost and .machine.obstacle == null'; }
+eventually 120 'the restored installation does not take the new machine as its own' rejoined
+on after bash /root/shipkeep-control-plane/install.sh --rejoin "${organization#/organizations/}" >"$work/output" 2>&1 ||
+  die 'a second --rejoin failed'
+grep -q 'enrolled in this installation already' "$work/output" || die "a second --rejoin did something: $(<"$work/output")"
+# The lost machine goes once its agent has been silent past its lease, on its name typed.
+silent() { api GET "$organization/nodes/$lost" | jq -e '.status == "down"'; }
+eventually 120 'the lost machine is not seen down' silent
+api POST "$organization/confirmations" "{\"action\": \"node.remove\", \"target\": \"$lost\", \"name\": \"before\"}" >"$work/output" ||
+  die 'no confirmation for the removal of the lost machine'
+api POST "$organization/nodes/$lost/remove" "{\"confirmation\": \"$(jq -er .token "$work/output")\"}" >/dev/null || die 'the lost machine could not be removed'
+
 kill "$visitor"
 if grep -vE '^[0-9:]+ (one|two)$' "$work/answers" >"$work/output"; then die 'the application stopped answering'; fi
 printf 'Real restore checks passed: the application answered %s times, and never failed to.\n' "$(wc -l <"$work/answers")"

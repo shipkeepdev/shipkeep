@@ -694,6 +694,64 @@ add_this_server() {
 # everything before its first change, accepts only the layout an installer wrote, and can run
 # again. Run once the control plane runs the new image (docs/INSTALL.md, Upgrade). Nothing is
 # enrolled: no token is asked for.
+# agent_file SOURCE TARGET: a file of the agent's, which only its account reads.
+agent_file() { install -m 0600 -o shipkeep -g shipkeep -- "$1" "$2"; }
+# After a restore on this machine (#892): its agent was enrolled in the installation this machine had
+# first, whose certificate authority the restore replaced, so it can never connect. It enrolls again,
+# in the organization $1 of the restored installation, as the agent of this machine: its settings name
+# the new authority, its credentials of before go, and a join token of that organization waits for it.
+# Nothing else of the machine changes. $agent_root stands for / in the tests.
+# rejoin_fail MESSAGE: a rejoin that stops leaves no draft behind.
+rejoin_fail() {
+  rm -rf -- "${drafts:?}"
+  fail "$1"
+}
+rejoin_this_machine() {
+  local target=$1 etc=${agent_root:-}/etc/shipkeep state=${agent_root:-}/var/lib/shipkeep line fingerprint token enrolled deadline drafts
+  local config=$etc/agent.yaml credentials=$state/credentials.json
+  [[ -f $config && ! -L $config ]] || fail 'This machine has no agent to enroll again: an installation without one is upgraded by hand.'
+  fingerprint=$(compose run --rm --no-deps -T control-plane node main.js server ca-fingerprint) || fail 'The control plane does not answer: start it with docker compose up -d first.'
+  [[ $fingerprint =~ ^sha256:[a-f0-9]{64}$ ]] || fail 'The control plane gave no fingerprint of its certificate authority.'
+  if grep -qxF "  ca_fingerprint: '$fingerprint'" "$config" && [[ -f $credentials && ! -L $credentials ]]; then
+    enrolled=$(grep -Eo '"organization_id": *"[0-9a-f-]{36}"' "$credentials" | grep -Eo '[0-9a-f-]{36}') || enrolled=''
+    if [[ $enrolled == "$target" ]]; then
+      printf 'The agent of this machine is enrolled in this installation already.\n'
+      return 0
+    fi
+    fail 'The agent of this machine is enrolled in this installation, in another organization: nothing was changed.'
+  fi
+  # The token first: an organization the installation does not know leaves the machine as it was.
+  token=$(compose run --rm --no-deps -T control-plane node main.js server join-token --organization "$target") || token=''
+  [[ $token =~ ^[A-Za-z0-9_-]{43}$ ]] || fail 'No join token for that organization: its identifier follows /orgs/ in the address of its pages. Nothing was changed.'
+  printf 'Enrolling the agent of this machine in the restored installation...\n'
+  # Drafts in a folder of root's: the agent's account writes in its own, where a link could stand in
+  # for a draft.
+  drafts=$(mktemp -d "${agent_root:-}/var/lib/shipkeep-cp-rejoin.XXXXXX") || fail 'Cannot make a private folder: nothing was changed.'
+  systemctl stop shipkeep-agent || rejoin_fail 'The agent of this machine did not stop: nothing was changed.'
+  # Its credentials first: a run stopped after this one finds no enrollment, and goes on from here.
+  # Only credentials of this very authority and of another organization are refused above.
+  rm -f -- "$credentials" || rejoin_fail "Cannot remove $credentials."
+  # Only the fingerprint of the authority changes in its settings, read without following a link.
+  dd if="$config" iflag=nofollow status=none 2>/dev/null | while IFS= read -r line; do
+    [[ $line != '  ca_fingerprint: '* ]] || line="  ca_fingerprint: '$fingerprint'"
+    printf '%s\n' "$line"
+  done >"$drafts/agent.yaml"
+  grep -qxF "  ca_fingerprint: '$fingerprint'" "$drafts/agent.yaml" || rejoin_fail "Cannot read $config."
+  agent_file "$drafts/agent.yaml" "$config" || rejoin_fail "Cannot write $config."
+  printf '%s' "$token" >"$drafts/join-token"
+  unset token
+  agent_file "$drafts/join-token" "$etc/join-token" || rejoin_fail "Cannot write $etc/join-token."
+  rm -rf -- "${drafts:?}"
+  record "organization_id=$target"
+  systemctl start shipkeep-agent || fail 'The agent of this machine did not start: journalctl -u shipkeep-agent says why.'
+  # It enrolls at its start, then removes the token it spent.
+  deadline=$((SECONDS + ${rejoin_seconds:-120}))
+  until [[ -f $credentials && ! -e $etc/join-token ]]; do
+    ((SECONDS < deadline)) || fail 'The agent of this machine did not enroll: journalctl -u shipkeep-agent says why.'
+    sleep 2
+  done
+  printf 'The agent of this machine is enrolled. On the Servers page, remove the machine this one replaces once it shows as down.\n'
+}
 migrate_this_server() {
   local fingerprint amd64 arm64 work status
   local -a size=()
@@ -893,7 +951,7 @@ main() {
   domain='' owner_email='' owner_password=''
   smtp_host='' smtp_port='' smtp_from='' smtp_user='' smtp_password=''
   single_answer='' single=0 agent=0 organization='' compose_files='-f compose.yml'
-  resume='' migrate='' started=0 account_done=0 organization_done=0 server_done=0 organization_id='' sends_email=0
+  resume='' migrate='' rejoin='' started=0 account_done=0 organization_done=0 server_done=0 organization_id='' sends_email=0
   build_disk='' recorded_build_disk=''
   backup_bucket='' backup_endpoint='' backup_region='' backup_prefix='' backup_key_id='' backup_secret='' backup_given=0
   heartbeat_backup='' heartbeat_watch='' backup_s3=0 watch=0
@@ -907,6 +965,7 @@ main() {
       --organization) organization=$2 ;;
       --resume) resume=$2 ;;
       --migrate) migrate=$2 ;;
+      --rejoin) rejoin=$2 ;;
       --build-disk) build_disk=$2 ;;
       --smtp-host) smtp_host=$2 ;;
       --smtp-port) smtp_port=$2 ;;
@@ -919,7 +978,7 @@ main() {
       --backup-s3-access-key-id) backup_key_id=$2 backup_given=1 ;;
       --heartbeat-backup-url) heartbeat_backup=$2 ;;
       --heartbeat-watch-url) heartbeat_watch=$2 ;;
-      *) fail 'Unknown option. Options: --dir, --domain, --email, --single-machine yes|no, --organization, --build-disk, --resume yes, --migrate yes; for an installation that sends email --smtp-host, --smtp-port, --smtp-from, --smtp-user; for nightly backups to S3 --backup-s3-bucket, --backup-s3-access-key-id, --backup-s3-endpoint, --backup-s3-region, --backup-s3-prefix; for an external monitor --heartbeat-backup-url, --heartbeat-watch-url.' ;;
+      *) fail 'Unknown option. Options: --dir, --domain, --email, --single-machine yes|no, --organization, --build-disk, --resume yes, --migrate yes, --rejoin ORGANIZATION_ID; for an installation that sends email --smtp-host, --smtp-port, --smtp-from, --smtp-user; for nightly backups to S3 --backup-s3-bucket, --backup-s3-access-key-id, --backup-s3-endpoint, --backup-s3-region, --backup-s3-prefix; for an external monitor --heartbeat-backup-url, --heartbeat-watch-url.' ;;
     esac
     shift 2
   done
@@ -929,6 +988,7 @@ main() {
   [[ -z $single_answer ]] || valid_yes_no "$single_answer" || fail 'Invalid --single-machine: yes or no.'
   [[ -z $resume || $resume == yes ]] || fail 'Invalid --resume: yes.'
   [[ -z $migrate || $migrate == yes ]] || fail 'Invalid --migrate: yes.'
+  [[ -z $rejoin || $rejoin =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] || fail 'Invalid --rejoin: the identifier of an organization, which follows /orgs/ in the address of its pages.'
   # The settings of the nightly backup and the heartbeats (ADR 0037), all given together.
   local operations=$backup_bucket$backup_endpoint$backup_region$backup_prefix$backup_key_id$heartbeat_backup$heartbeat_watch
   # A migration takes its settings from the installation; options would contradict them (#569).
@@ -958,13 +1018,23 @@ main() {
   [[ -n $backup_bucket || ($backup_given == 0 && -z $heartbeat_backup) ]] || fail 'Give --backup-s3-bucket with the other backup options, and with --heartbeat-backup-url.'
   [[ -z $backup_bucket || -n $backup_key_id ]] || fail 'Give --backup-s3-access-key-id with --backup-s3-bucket: the secret of that key is read from standard input.'
   # The answers every installation needs, refused before anything else when they cannot be asked.
-  [[ -n $resume$migrate || (-n $single_answer && -n $domain && -n $owner_email) ]] || on_terminal '--single-machine yes or no, --domain and --email'
+  # After a restore, only the agent of this machine changes: everything else is the installation's (#892).
+  [[ -z $rejoin || (-z $resume$migrate$domain$owner_email$single_answer$organization$smtp_host$smtp_port$smtp_from$operations$build_disk && $user_given == 0 && $backup_given == 0) ]] || fail 'Give --rejoin with --dir only.'
+  [[ -n $resume$migrate$rejoin || (-n $single_answer && -n $domain && -n $owner_email) ]] || on_terminal '--single-machine yes or no, --domain and --email'
 
   # Everything up to the questions only reads: a refusal leaves the machine as it was.
   ((EUID == 0)) || fail 'Run with sudo.'
   [[ $(uname -s) == Linux ]] || fail 'A Linux machine is required.'
   case $(uname -m) in x86_64 | aarch64) ;; *) fail 'Unsupported architecture: the image is built for amd64 and arm64.' ;; esac
   here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+  if [[ -n $rejoin ]]; then
+    assert_root_directory "$directory"
+    [[ -f $directory/.env && ! -L $directory/.env ]] || fail "No installation in $directory: restore one there first."
+    read_state "$directory/install-state"
+    cd -- "$directory"
+    rejoin_this_machine "$rejoin"
+    return 0
+  fi
   if [[ -n $migrate ]]; then
     assert_root_directory "$directory"
     [[ -f $directory/.env && ! -L $directory/.env ]] || fail "No installation in $directory: there is nothing to migrate."
