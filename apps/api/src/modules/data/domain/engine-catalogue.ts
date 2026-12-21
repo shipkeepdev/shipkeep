@@ -62,17 +62,17 @@ export const ENGINES: readonly DatabaseEngine[] = [
       {
         major: '18',
         image:
-          'postgres:18.7-trixie@sha256:d1c808ec33bc29f4c3cc461e6fb551b6c3573efa740e807b65834d349df1959d',
+          'postgres:18.7-trixie@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579',
       },
       {
         major: '17',
         image:
-          'postgres:17.12-trixie@sha256:aeac2e34763ea1a47606d94ebee87f87da534d7d0620b29590d63b1754877101',
+          'postgres:17.12-trixie@sha256:1b1eb5b6a5814539681da4115da7c68dba070af277f94e0a771b05d3b2ff4b3a',
       },
       {
         major: '16',
         image:
-          'postgres:16.16-trixie@sha256:46c592b0bb6e4fe0b4278f2263ce1fe1e82354d143ffb55469e17a07a0fe0a2f',
+          'postgres:16.16-trixie@sha256:ecbbbb0453093dc78b6b392958709fe7a7c631c1e860f0123ef4938c2c5246ea',
       },
     ],
   },
