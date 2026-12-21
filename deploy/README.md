@@ -1,6 +1,6 @@
 # Node installer acceptance (M8.3a)
 
-Build with `pnpm nx build web` and deploy its complete `dist/apps/web/browser` directory alongside the API on the configured HTTPS origin. Go is required at build time; installer artifacts are public and must not be edited after building. Independent release signing is tracked by M8.2.
+The control plane serves this installer to servers: install the control plane from a signed release bundle as [docs/INSTALL.md](../docs/INSTALL.md) says, then use the command its **Servers** page shows. Installer artifacts are public and must not be edited after the release is built.
 
 Use a disposable Ubuntu 24.04 amd64/arm64 VM with systemd, sudo, iproute2, outbound HTTPS and gateway access, and free ports 80/443. No SSH credentials are needed by the control plane.
 
@@ -9,7 +9,7 @@ Use a disposable Ubuntu 24.04 amd64/arm64 VM with systemd, sudo, iproute2, outbo
 3. Check `/etc/shipkeep` is owned by `shipkeep:shipkeep` with mode 0700, `agent.yaml` is 0600, and successful enrollment has removed `join-token` (0600 while pending).
 4. Check the admin socket is `shipkeep-caddy:shipkeep` mode 0660, with no TCP admin listener. Through the agent, deploy a route, then update it a second time: every update reloads Caddy, and the socket must stay at 0660. Restart `shipkeep-caddy`, then `kill -9` it, and verify after each that it comes back and the route still serves. Reboot and repeat.
 5. Running the command again must refuse the existing installation. Record OS, architecture, commit, service status and routing results without credentials.
-6. Migration (#490), on a VM set up with the `v0.1.0-alpha.3` installer and enrolled, with an application deployed and its route serving:
+6. Migration (#490), on a VM set up with the `v0.1.0-alpha.3` installer and enrolled, with an application deployed and its route serving. It ran in the lab ([What has been tested](../docs/INSTALL.md#what-has-been-tested)); the real-server acceptance of v0.1.0 does not repeat it, since no real server runs `v0.1.0-alpha.3` (the maintainer's decision of 2026-12-21):
    - Upgrade the control plane, then run the command from Servers with `--migrate yes`. Check that the node keeps its id and `ready` state, that `/var/lib/shipkeep/credentials.json` and the journal are unchanged, and that `systemctl cat shipkeep-agent` shows the `upgrade-guard` step.
    - Check that Docker reports the egress proxy, and that the route serves its own application after Docker's restart.
    - Run the migration a second time: Docker does not restart.
