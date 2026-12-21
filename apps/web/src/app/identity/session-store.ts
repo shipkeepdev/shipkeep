@@ -21,6 +21,7 @@ export class SessionStore {
     'loading',
   );
   private revision = 0;
+  private rechecking = false;
   readonly profile = this.current.asReadonly();
   readonly state = this.status.asReadonly();
 
@@ -41,6 +42,33 @@ export class SessionStore {
           this.document.location.reload();
         });
     });
+    // A request refused for want of a session while this page counts itself signed in: the session
+    // may have expired. Asking settles it without a loading state: still valid (a wrong password in
+    // a form) changes nothing; gone signs the page out, and the app opens the sign-in screen.
+    effect(() => {
+      if (this.shown.refused() > 0)
+        untracked(() => {
+          if (this.status() === 'authenticated') void this.recheck();
+        });
+    });
+  }
+
+  private async recheck(): Promise<void> {
+    if (this.rechecking) return;
+    this.rechecking = true;
+    const revision = this.revision;
+    try {
+      await this.api.session();
+    } catch (error: unknown) {
+      if (
+        revision === this.revision &&
+        error instanceof IdentityRequestError &&
+        error.status === 401
+      )
+        this.clear();
+    } finally {
+      this.rechecking = false;
+    }
   }
 
   async refresh(): Promise<void> {
