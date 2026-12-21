@@ -12,7 +12,7 @@ import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { type ConfigIssue, parseShipkeepConfig } from '@shipkeep/config-schema';
 
-import { deploymentStatus } from '../dashboard/format';
+import { applicationStatus, type ApplicationStatus } from '../dashboard/format';
 import { IdentityRequestError } from '../identity/identity-api';
 import { MutationRunner } from '../identity/mutation-runner';
 
@@ -114,7 +114,7 @@ const UNFINISHED = (state: Deployment['state']): boolean =>
                 @default {
                   @for (application of list.items(); track application.id) {
                     @let last = latest().get(application.id);
-                    @let s = last ? status(last.state, last.stop, last.maintenance) : null;
+                    @let s = shown().get(application.id) ?? null;
                     <div
                       [class]="
                         columns +
@@ -131,10 +131,17 @@ const UNFINISHED = (state: Deployment['state']): boolean =>
                       <span class="text-fg2">{{ 'Application' | t }}</span>
                       <span class="truncate font-mono text-fg2">{{ image(application) }}</span>
                       @if (s) {
-                        <span class="flex items-center gap-[7px]" [style.color]="s.color"
-                          ><span class="dot" [style.background]="s.color"></span
-                          >{{ s.label | t }}</span
-                        >
+                        <span class="flex min-w-0 flex-col">
+                          <span class="flex items-center gap-[7px]" [style.color]="s.color"
+                            ><span class="dot" [style.background]="s.color"></span
+                            >{{ s.label | t }}</span
+                          >
+                          @if (s.last; as outcome) {
+                            <span class="truncate pl-[14px] text-[11.5px] text-mute">{{
+                              'last deployment: {state}' | t: { state: (outcome | t) }
+                            }}</span>
+                          }
+                        </span>
                       } @else {
                         <span class="text-dim">{{ 'never deployed' | t }}</span>
                       }
@@ -244,11 +251,12 @@ export class ApplicationsPanel {
     config: new FormControl(EXAMPLE_CONFIG, { nonNullable: true }),
   });
   protected readonly issues = signal<readonly ConfigIssue[]>([]);
-  protected readonly status = deploymentStatus;
   protected readonly columns =
     'grid-cols-[minmax(0,1.5fr)_minmax(0,0.9fr)_minmax(0,1.3fr)_minmax(0,0.9fr)_minmax(0,0.9fr)]';
-  /** The latest deployment of each application, for the state column. */
+  /** The latest deployment of each application, for the date and to follow one under way. */
   protected readonly latest = signal<ReadonlyMap<string, Deployment>>(new Map());
+  /** What each application does now, for the state column: not only how its last deployment ended. */
+  protected readonly shown = signal<ReadonlyMap<string, ApplicationStatus>>(new Map());
   /** Moves after each attempt to follow a running deployment, failed ones included. */
   private readonly followed = signal(0);
   /** The environment the listed items belong to; null while another one's list is replaced. */
@@ -273,6 +281,7 @@ export class ApplicationsPanel {
       untracked(() => {
         this.loadedFor.set(null);
         this.latest.set(new Map());
+        this.shown.set(new Map());
         // A deployment batch still pending for the previous environment must not land here.
         ++this.#revision;
       });
@@ -305,14 +314,22 @@ export class ApplicationsPanel {
       void Promise.all(
         apps.map(async (app) => {
           const deployments = await this.api.deployments(ref, app.id).catch(() => null);
-          // A failed read keeps the deployment known so far, and a running one is asked again.
-          const known = untracked(() => this.latest().get(app.id));
-          return [app.id, deployments ? deployments.at(0) : known] as const;
+          // A failed read keeps what was known so far, and a running deployment is asked again.
+          if (!deployments)
+            return {
+              id: app.id,
+              latest: untracked(() => this.latest().get(app.id)),
+              shown: untracked(() => this.shown().get(app.id)),
+            };
+          return { id: app.id, latest: deployments.at(0), shown: applicationStatus(deployments) };
         }),
-      ).then((pairs) => {
+      ).then((rows) => {
         if (revision !== this.#revision) return;
         this.latest.set(
-          new Map(pairs.filter((pair): pair is readonly [string, Deployment] => !!pair[1])),
+          new Map(rows.flatMap(({ id, latest }) => (latest ? [[id, latest] as const] : []))),
+        );
+        this.shown.set(
+          new Map(rows.flatMap(({ id, shown }) => (shown ? [[id, shown] as const] : []))),
         );
       });
     });

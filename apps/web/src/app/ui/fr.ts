@@ -2858,4 +2858,5 @@ export const FR: Readonly<Record<string, string>> = {
   'These apps use this database:': 'Ces apps utilisent cette base :',
   'Remove it from their configuration and deploy them, or stop them, then delete it.':
     'Retirez-la de leur configuration et déployez-les, ou arrêtez-les, puis supprimez-la.',
+  'last deployment: {state}': 'dernier déploiement : {state}',
 };

@@ -5,7 +5,7 @@ import { Icon } from '../shell/icon';
 import { ShellContext } from '../shell/shell-context';
 import { Count, T } from '../ui/i18n';
 import { OverviewStore } from '../workspace/overview-store';
-import { deploymentStatus, duration, shortDate } from './format';
+import { applicationStatus, duration, shortDate } from './format';
 
 const COLUMNS =
   'grid-cols-[minmax(0,1.5fr)_minmax(0,1.1fr)_minmax(0,1.4fr)_minmax(0,0.9fr)_minmax(0,0.9fr)]';
@@ -56,7 +56,7 @@ const COLUMNS =
           } @else {
             @for (a of store.applications(); track a.id) {
               @let last = a.deployments.at(0);
-              @let s = last ? status(last.state, last.stop, last.maintenance) : null;
+              @let s = status(a.deployments);
               <div
                 [class]="
                   columns +
@@ -75,9 +75,16 @@ const COLUMNS =
                 >
                 <span class="truncate font-mono text-[11.5px] text-fg2">{{ a.image ?? '—' }}</span>
                 @if (s) {
-                  <span class="flex items-center gap-[7px] text-[12.5px]" [style.color]="s.color"
-                    ><span class="dot" [style.background]="s.color"></span>{{ s.label | t }}</span
-                  >
+                  <span class="flex min-w-0 flex-col text-[12.5px]">
+                    <span class="flex items-center gap-[7px]" [style.color]="s.color"
+                      ><span class="dot" [style.background]="s.color"></span>{{ s.label | t }}</span
+                    >
+                    @if (s.last; as outcome) {
+                      <span class="truncate pl-[14px] text-[11.5px] text-mute">{{
+                        'last deployment: {state}' | t: { state: (outcome | t) }
+                      }}</span>
+                    }
+                  </span>
                 } @else {
                   <span class="text-[12.5px] text-dim">{{ 'never deployed' | t }}</span>
                 }
@@ -106,7 +113,7 @@ export class ApplicationsPage {
   private readonly shell = inject(ShellContext);
   protected readonly organizationId = computed(() => this.shell.organizationId() ?? '');
   protected readonly columns = COLUMNS;
-  protected readonly status = deploymentStatus;
+  protected readonly status = applicationStatus;
   protected readonly duration = duration;
   protected readonly shortDate = shortDate;
 

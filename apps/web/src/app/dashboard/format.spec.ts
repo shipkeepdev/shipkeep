@@ -1,4 +1,11 @@
-import { deploymentStatus, diskUse, duration, leftLive, servingStatus } from './format';
+import {
+  applicationStatus,
+  deploymentStatus,
+  diskUse,
+  duration,
+  leftLive,
+  servingStatus,
+} from './format';
 
 describe('the disk of a server', () => {
   it('reads a free space of 0 as full, and an absent one as unknown', () => {
@@ -56,6 +63,52 @@ describe('deployment status', () => {
     expect(leftLive({ state: 'succeeded', stop: false, maintenance: 'leave' })).toBe(true);
     expect(leftLive({ state: 'failed', stop: false })).toBe(false);
     expect(leftLive(undefined)).toBe(false);
+  });
+});
+
+describe('what an application does now', () => {
+  const live = { state: 'succeeded' as const, stop: false, maintenance: null };
+
+  it('is live while a deployment cancelled after its release changed nothing', () => {
+    // The case met on a real server: the list said "cancelled" for an application that served.
+    expect(applicationStatus([{ ...live, state: 'cancelled' }, live])).toMatchObject({
+      label: 'live',
+      last: 'cancelled',
+    });
+    expect(applicationStatus([{ ...live, state: 'failed' }, live])).toMatchObject({
+      label: 'live',
+      last: 'failed',
+    });
+    expect(applicationStatus([{ ...live, state: 'rolled_back' }, live])).toMatchObject({
+      label: 'live',
+      last: 'rolled back',
+    });
+  });
+
+  it('says what a deployment under way does, and what the serving release left', () => {
+    expect(applicationStatus([{ ...live, state: 'starting' }, live])).toMatchObject({
+      label: 'starting',
+      last: null,
+    });
+    expect(applicationStatus([live])).toMatchObject({ label: 'live', last: null });
+    expect(applicationStatus([{ ...live, stop: true }, live])).toMatchObject({
+      label: 'stopped',
+      last: null,
+    });
+    expect(
+      applicationStatus([
+        { ...live, state: 'failed' },
+        { ...live, maintenance: 'enter' },
+      ]),
+    ).toMatchObject({ label: 'in maintenance', last: 'failed' });
+  });
+
+  it('says how the only deployments ended when none succeeded, and nothing without any', () => {
+    expect(applicationStatus([{ ...live, state: 'failed' }])).toMatchObject({
+      label: 'failed',
+      last: null,
+    });
+    expect(applicationStatus([])).toBeNull();
   });
 });
 

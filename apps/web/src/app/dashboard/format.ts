@@ -28,6 +28,36 @@ export function leftLive(
   );
 }
 
+/** What an application does now, with how its last deployment ended when that tells another story. */
+export interface ApplicationStatus extends Status {
+  /** The label of the last deployment's outcome, when the release that serves comes from before it. */
+  readonly last: string | null;
+}
+
+/**
+ * What an application does now, from its deployments, newest first. One under way says what it
+ * does. Otherwise the release that serves, the latest success, says whether the application is
+ * live, stopped or in maintenance: a deployment cancelled, failed or rolled back after it changed
+ * nothing, and only shows as the last outcome. With no success yet, the latest outcome is all.
+ */
+export function applicationStatus(
+  deployments: readonly (Pick<Deployment, 'state'> & {
+    readonly stop?: boolean;
+    readonly maintenance?: Deployment['maintenance'];
+  })[],
+): ApplicationStatus | null {
+  const latest = deployments.at(0);
+  if (!latest) return null;
+  const outcome = deploymentStatus(latest.state, latest.stop, latest.maintenance);
+  const finished = ['succeeded', 'failed', 'cancelled', 'rolled_back'].includes(latest.state);
+  const serving = deployments.find((deployment) => deployment.state === 'succeeded');
+  if (!finished || !serving) return { ...outcome, last: null };
+  return {
+    ...deploymentStatus(serving.state, serving.stop, serving.maintenance),
+    last: serving === latest ? null : outcome.label,
+  };
+}
+
 /**
  * The label of a deployment. A stop is a deployment too (it removes the replicas instead of
  * starting some): once it succeeded, the application is stopped, not live. So is a maintenance
