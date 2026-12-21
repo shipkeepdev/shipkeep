@@ -48,7 +48,7 @@ Applications live in an environment, inside a project. Shipkeep creates neither 
 
 ## 3. Deploy it
 
-Creating the application deploys it at once, and its page opens on that deployment. Each step shows as it happens. Later deployments start from **Deploy** on the same page. On the **Deployments** tab, **Details** opens the deployment's timeline, with the action each server ran:
+Creating the application deploys it at once, and that deployment's page opens. Each step shows as it happens. To deploy again later, select **Application** on that page, then **Deploy** on the application's page. Its **Deployments** tab lists every deployment, and **Details** opens one's timeline, with the action each server ran:
 
 1. **Queued**: the image tag is resolved to a digest.
 2. **Placement**: the replicas are placed on servers with room for them.

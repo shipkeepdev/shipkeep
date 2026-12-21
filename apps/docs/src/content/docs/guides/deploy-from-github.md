@@ -60,9 +60,9 @@ The [reference](/reference/shipkeep-yml/) lists every field.
 
 ## 4. Deploy it
 
-Creating the application deploys it at once, and its page opens on that deployment. It deploys the commit the file was read at; later, **Deploy** on the same page does it again:
+Creating the application deploys it at once, and that deployment's page opens. It deploys the commit the file was read at. To deploy again later, select **Application** on that page, then **Deploy** on the application's page:
 
-1. **Build**: the replicas are placed on servers with room for them, then the server of the first one fetches the repository at that commit, builds the image in a rootless BuildKit, and pushes it to the installation's registry. On the **Deployments** tab, **Details** shows the build's output as it runs.
+1. **Build**: the replicas are placed on servers with room for them, then the server of the first one fetches the repository at that commit, builds the image in a rootless BuildKit, and pushes it to the installation's registry. The deployment's page shows the build's output as it runs; later, **Details** on the application's **Deployments** tab opens it again.
 2. The replicas start, are checked, and take the traffic, as in [First deployment](/start/first-deployment/#3-deploy-it).
 
 A build reaches public addresses only. When it fails, the deployment says why, and the release before it keeps serving.
