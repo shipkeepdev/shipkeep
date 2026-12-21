@@ -58,6 +58,9 @@ export class ShellContext {
   readonly role = signal<OrganizationRole | null>(null);
   /** The organization `role` was read for: it lags the URL until the member list arrives. */
   private readonly roleOrganization = signal<string | null>(null);
+  /** The organization `nodes` and `projects` were read for, each only after a read that succeeded. */
+  private readonly nodesOrganization = signal<string | null>(null);
+  private readonly projectsOrganization = signal<string | null>(null);
   readonly mfa = signal<boolean | null>(null);
   readonly version = signal<string | null>(null);
   /** Agents with a live connection: their server is ready or draining. */
@@ -96,6 +99,8 @@ export class ShellContext {
     this.names.set(new Map());
     this.role.set(null);
     this.roleOrganization.set(null);
+    this.nodesOrganization.set(null);
+    this.projectsOrganization.set(null);
     this.mfa.set(null);
   }
 
@@ -113,6 +118,8 @@ export class ShellContext {
       this.members.set(null);
       this.role.set(null);
       this.roleOrganization.set(null);
+      this.nodesOrganization.set(null);
+      this.projectsOrganization.set(null);
       return;
     }
     const current = () => revision === this.revision;
@@ -127,15 +134,19 @@ export class ShellContext {
             );
           throw error;
         }),
-        this.api.projects(id).catch(() => []),
+        this.api.projects(id).catch(() => null),
       ]);
       if (!current()) return;
       this.refused.set(false);
       this.organization.set(organization);
       const known = new Map(this.projects().map((project) => [project.id, project.environments]));
-      this.projects.set(projects.map((p) => ({ ...p, environments: known.get(p.id) ?? null })));
+      // A failed read shows no project, but says nothing of whether the organization has any.
+      this.projects.set(
+        (projects ?? []).map((p) => ({ ...p, environments: known.get(p.id) ?? null })),
+      );
+      this.projectsOrganization.set(projects ? id : null);
       void Promise.all(
-        projects.map(async (project) => {
+        (projects ?? []).map(async (project) => {
           const environments = await this.api.environments(id, project.id).catch(() => null);
           if (!current()) return;
           this.projects.update((all) =>
@@ -150,6 +161,7 @@ export class ShellContext {
       if (!current()) return;
       this.organization.set(null);
       this.projects.set([]);
+      this.projectsOrganization.set(null);
     }
     const [nodes, members] = await Promise.all([
       this.fleet.nodes(id).catch(() => null),
@@ -157,10 +169,26 @@ export class ShellContext {
     ]);
     if (!current()) return;
     this.nodes.set(nodes);
+    this.nodesOrganization.set(nodes ? id : null);
     this.members.set(members ? members.length : null);
     this.names.set(new Map((members ?? []).map((m) => [m.userId, m.displayName ?? m.email])));
     this.role.set(members?.find((m) => m.userId === profile?.userId)?.orgRole ?? null);
     this.roleOrganization.set(id);
+  }
+
+  /**
+   * Whether this organization has no server or no project yet, or null until both lists were read
+   * for it: another organization's lists, or a read that failed, say nothing about this one.
+   */
+  newIn(organizationId: string): boolean | null {
+    const nodes = this.nodes();
+    if (
+      nodes === null ||
+      this.nodesOrganization() !== organizationId ||
+      this.projectsOrganization() !== organizationId
+    )
+      return null;
+    return nodes.length === 0 || this.projects().length === 0;
   }
 
   /** The user's role in this organization, or null until the role read is for that one. */

@@ -1,6 +1,7 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  DestroyRef,
   effect,
   inject,
   input,
@@ -17,7 +18,7 @@ import { MutationRunner } from '../identity/mutation-runner';
 
 import { Icon } from '../shell/icon';
 import { IssueText } from '../ui/config-issue';
-import { T } from '../ui/i18n';
+import { I18n, T } from '../ui/i18n';
 import { Notice } from '../ui/notice';
 import { Collection } from '../workspace/collection';
 import { recoverOnEdit } from '../workspace/form-recovery';
@@ -229,6 +230,7 @@ export class ApplicationsPanel {
   private readonly api = inject(DeliveryApi);
   private readonly router = inject(Router);
   private readonly notice = inject(Notice);
+  private readonly i18n = inject(I18n);
   protected readonly runner = inject(MutationRunner);
   readonly environment = input.required<EnvironmentRef>();
   /** One creation form alone, from the New resource page: `github` or `file`; else the list. */
@@ -247,13 +249,24 @@ export class ApplicationsPanel {
     'grid-cols-[minmax(0,1.5fr)_minmax(0,0.9fr)_minmax(0,1.3fr)_minmax(0,0.9fr)_minmax(0,0.9fr)]';
   /** The latest deployment of each application, for the state column. */
   protected readonly latest = signal<ReadonlyMap<string, Deployment>>(new Map());
+  /** Moves after each attempt to follow a running deployment, failed ones included. */
+  private readonly followed = signal(0);
   /** The environment the listed items belong to; null while another one's list is replaced. */
   private readonly loadedFor = signal<EnvironmentRef | null>(null);
   #revision = 0;
   #loads = 0;
+  /** Moves when the creation flow closes: a first deployment asked before then opens nothing. */
+  #flow = 0;
 
   constructor() {
     recoverOnEdit(this.form, this.runner);
+    inject(DestroyRef).onDestroy(() => {
+      this.#flow++;
+    });
+    effect(() => {
+      this.opened();
+      this.#flow++;
+    });
     effect(() => {
       const ref = this.environment();
       // Until the new list arrives, the items are another environment's: ask nothing about them.
@@ -267,14 +280,18 @@ export class ApplicationsPanel {
     });
     // While a deployment of one of them runs, the list follows it: its state changes by itself.
     effect((onCleanup) => {
+      this.followed();
       if (this.opened()) return;
       const running = [...this.latest().values()].some((deployment) =>
         UNFINISHED(deployment.state),
       );
       if (!running) return;
       const ref = this.environment();
+      // The next attempt comes after this one settles, even when it failed and changed nothing.
       const timer = setTimeout(() => {
-        void this.reload(ref, true);
+        void this.reload(ref, true).finally(() => {
+          this.followed.update((n) => n + 1);
+        });
       }, FOLLOW_MS);
       onCleanup(() => {
         clearTimeout(timer);
@@ -287,8 +304,10 @@ export class ApplicationsPanel {
       const revision = ++this.#revision;
       void Promise.all(
         apps.map(async (app) => {
-          const deployments = await this.api.deployments(ref, app.id).catch(() => []);
-          return [app.id, deployments.at(0)] as const;
+          const deployments = await this.api.deployments(ref, app.id).catch(() => null);
+          // A failed read keeps the deployment known so far, and a running one is asked again.
+          const known = untracked(() => this.latest().get(app.id));
+          return [app.id, deployments ? deployments.at(0) : known] as const;
         }),
       ).then((pairs) => {
         if (revision !== this.#revision) return;
@@ -325,6 +344,7 @@ export class ApplicationsPanel {
    */
   protected async launch(application: Application): Promise<void> {
     const ref = this.environment();
+    const flow = this.#flow;
     this.launching.set(application.name);
     let reason: string | null = null;
     let deploymentId: string | null = null;
@@ -344,9 +364,11 @@ export class ApplicationsPanel {
         '',
         {
           name: application.name,
-          reason,
+          reason: this.i18n.t(reason),
         },
       );
+    // Left in the meantime (back to the list, or another page): stay where the user went.
+    if (flow !== this.#flow) return;
     // The deployment's own page: its steps and its build output, as they happen.
     await this.router.navigate([
       '/orgs',

@@ -95,11 +95,12 @@ export class DashboardLayout {
   ];
   /**
    * An organization without a server or a project is new to Shipkeep: First start comes first in
-   * the menu until both exist, then goes back to Manage.
+   * the menu until both exist, then goes back to Manage. Only that organization's own lists, read
+   * without error, decide it.
    */
   protected readonly starting = computed(() => {
-    const nodes = this.shell.nodes();
-    return nodes !== null && (nodes.length === 0 || this.shell.projects().length === 0);
+    const id = this.shell.organizationId();
+    return id !== null && this.shell.newIn(id) === true;
   });
   protected readonly platformEntries = computed(() =>
     this.starting()

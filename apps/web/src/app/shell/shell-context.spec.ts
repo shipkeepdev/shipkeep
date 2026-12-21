@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import { Router } from '@angular/router';
+import { NavigationEnd, Router } from '@angular/router';
 import { Subject } from 'rxjs';
 
 import { AccessApi, type Member } from '../access/access-api';
@@ -62,6 +62,96 @@ describe('shell context', () => {
     expect(shell.members()).toBe(2);
     expect(shell.names().get('u1')).toBe('Ada Lovelace');
     expect(shell.names().get('u2')).toBe('Grace Hopper');
+  });
+});
+
+describe('whether an organization is new to Shipkeep', () => {
+  const OTHER = '01900000-0000-7000-8000-00000000000b';
+  const node = { id: 'n1', name: 'one', status: 'ready' };
+  const project = { id: 'p1', name: 'Billing' };
+
+  /** Projects and servers per organization; a function answers each read. */
+  function setup(reads: {
+    projects: (id: string) => Promise<unknown[]>;
+    nodes: (id: string) => Promise<unknown[]>;
+  }) {
+    const router = { url: `/orgs/${ORG}`, events: new Subject<unknown>() };
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: Router, useValue: router },
+        {
+          provide: WorkspaceApi,
+          useValue: {
+            organization: (id: string) => Promise.resolve({ id, name: 'Local Test' }),
+            projects: reads.projects,
+            organizations: () => Promise.resolve([]),
+            environments: () => Promise.resolve([]),
+          },
+        },
+        { provide: FleetApi, useValue: { nodes: reads.nodes } },
+        {
+          provide: AccessApi,
+          useValue: { members: () => Promise.resolve({ items: [], nextCursor: null }) },
+        },
+        {
+          provide: IdentityApi,
+          useValue: {
+            mfaStatus: () => Promise.reject(new Error('n/a')),
+            health: () => Promise.reject(new Error('n/a')),
+            session: () => Promise.reject(new Error('n/a')),
+          },
+        },
+      ],
+    });
+    const shell = TestBed.inject(ShellContext);
+    const open = (id: string) => {
+      router.url = `/orgs/${id}`;
+      router.events.next(new NavigationEnd(1, router.url, router.url));
+    };
+    return { shell, open };
+  }
+
+  it('is new without a server or a project, once both lists were read', async () => {
+    const { shell } = setup({
+      projects: () => Promise.resolve([project]),
+      nodes: () => Promise.resolve([]),
+    });
+    expect(shell.newIn(ORG)).toBeNull();
+    await shell.refresh();
+    expect(shell.newIn(ORG)).toBe(true);
+  });
+
+  it('says nothing of an organization whose projects could not be read', async () => {
+    const { shell } = setup({
+      projects: () => Promise.reject(new Error('down')),
+      nodes: () => Promise.resolve([node]),
+    });
+    await shell.refresh();
+    expect(shell.projects()).toEqual([]);
+    expect(shell.newIn(ORG)).toBeNull();
+  });
+
+  it("never judges an organization by the previous one's lists while its own load", async () => {
+    let release: (nodes: unknown[]) => void = () => undefined;
+    const { shell, open } = setup({
+      projects: (id) => Promise.resolve(id === ORG ? [] : [project]),
+      nodes: (id) =>
+        id === ORG
+          ? Promise.resolve([])
+          : new Promise((resolve) => {
+              release = resolve;
+            }),
+    });
+    await shell.refresh();
+    expect(shell.newIn(ORG)).toBe(true);
+    open(OTHER);
+    const loading = shell.refresh();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    // The first organization's empty server list is still there: it says nothing of this one.
+    expect(shell.newIn(OTHER)).toBeNull();
+    release([node]);
+    await loading;
+    expect(shell.newIn(OTHER)).toBe(false);
   });
 });
 
