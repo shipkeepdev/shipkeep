@@ -229,7 +229,7 @@ The user documentation is at [docs.shipkeep.dev](https://docs.shipkeep.dev): ins
 - [Technical specification](docs/SPEC.md)
 - [Threat model](docs/THREAT_MODEL.md)
 - [Implementation plan](docs/PLAN.md)
-- [Installation procedure](docs/INSTALL.md), run with the published prerelease on one machine, not yet on a real server
+- [Installation procedure](docs/INSTALL.md), and what has been tested so far
 - [Architecture decision records](docs/adr/)
 - [Contributing guide](CONTRIBUTING.md) and [code of conduct](CODE_OF_CONDUCT.md)
 - [Route and role matrix](docs/generated/route-role-matrix.md) (generated)
