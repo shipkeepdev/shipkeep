@@ -10,6 +10,7 @@ import {
 import { DATABASE_STORE, type DatabaseStore } from '../modules/data/application/ports';
 import { PrismaUnitOfWork } from '../platform/prisma/prisma-unit-of-work';
 
+import { choose } from './browser-select';
 import { browserApp } from './browser-app';
 import {
   accessible,
@@ -457,8 +458,8 @@ describe('managed databases in Chromium', () => {
       await readable(page);
 
       await enter('Set a schedule');
-      await page.getByLabel('How often', { exact: true }).selectOption({ label: 'Every week' });
-      await page.getByLabel('Day', { exact: true }).selectOption({ label: 'Monday' });
+      await choose(page.getByLabel('How often', { exact: true }), { label: 'Every week' });
+      await choose(page.getByLabel('Day', { exact: true }), { label: 'Monday' });
       await page.getByLabel('Time (UTC)', { exact: true }).fill('03:30');
       const tests = page.getByRole('checkbox', { name: /^Restore one into a scratch database/ });
       expect(await tests.isChecked()).toBe(false);
@@ -756,7 +757,7 @@ describe('managed databases in Chromium', () => {
       await page.getByRole('radio', { name: 'PostgreSQL' }).focus();
       await page.keyboard.press('ArrowDown');
       expect(await page.getByRole('radio', { name: 'MySQL' }).isChecked()).toBe(true);
-      await page.getByLabel('Version', { exact: true }).selectOption('8.4');
+      await choose(page.getByLabel('Version', { exact: true }), { value: '8.4' });
       await page.getByText('From 0.5 to 1024').waitFor();
       await readable(page);
       await page.getByLabel('Name', { exact: true }).fill('mysql-boutique');

@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { TOTP } from 'otpauth';
 import type { BrowserContext, Page } from 'playwright';
 
+import { choose } from './browser-select';
 import { browserApp } from './browser-app';
 import {
   accessible,
@@ -321,7 +322,7 @@ describe('account security in Chromium', () => {
   }
   async function proof(code: string): Promise<void> {
     await fillPrivate(page.getByLabel('Current password', { exact: true }), FIXTURE_PASSWORD);
-    await page.getByLabel('Code type', { exact: true }).selectOption('recovery');
+    await choose(page.getByLabel('Code type', { exact: true }), { value: 'recovery' });
     await fillPrivate(page.getByLabel('Recovery code', { exact: true }), code);
   }
   async function recoveryCodes(): Promise<string[]> {

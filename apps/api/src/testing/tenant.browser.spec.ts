@@ -1,6 +1,7 @@
 import type { Download, Page } from 'playwright';
 import { v7 as uuidv7 } from 'uuid';
 
+import { choose } from './browser-select';
 import { browserApp } from './browser-app';
 import {
   accessible,
@@ -431,7 +432,7 @@ describe('organizations and roles in Chromium', () => {
     await accessible(owner);
     await owner.goto('/account?section=tokens');
     await owner.getByRole('button', { name: 'Create API token', exact: true }).click();
-    await owner.locator('#token-organization').selectOption(organizationId);
+    await choose(owner.locator('#token-organization'), { value: organizationId });
     await accessible(owner);
     expect(problems).toEqual([]);
   });
@@ -499,7 +500,7 @@ describe('organizations and roles in Chromium', () => {
 
     const organization = `${API}/${organizationId}`;
     const audit = await createToken('Audit reader', async () => {
-      await owner.locator('#token-organization').selectOption(organizationId);
+      await choose(owner.locator('#token-organization'), { value: organizationId });
       await owner.getByLabel('Read and export the audit log').check();
     });
     expect(await bearer(`${organization}/audit-events`, audit)).toBe(200);
@@ -508,9 +509,9 @@ describe('organizations and roles in Chromium', () => {
     const project = `${organization}/projects/${projectId}`;
     const environment = `${project}/environments/${environmentId}`;
     const reader = await createToken('Environment reader', async () => {
-      await owner.locator('#token-organization').selectOption(organizationId);
-      await owner.locator('#token-project').selectOption(projectId);
-      await owner.locator('#token-environment').selectOption(environmentId);
+      await choose(owner.locator('#token-organization'), { value: organizationId });
+      await choose(owner.locator('#token-project'), { value: projectId });
+      await choose(owner.locator('#token-environment'), { value: environmentId });
       await owner.getByLabel('Read environments, applications and deployments').check();
       await owner.getByLabel('Change applications and deploy them').check();
     });
@@ -518,8 +519,8 @@ describe('organizations and roles in Chromium', () => {
     expect(await bearer(project, reader)).toBe(403);
 
     const bound = await createToken('Project reader', async () => {
-      await owner.locator('#token-organization').selectOption(organizationId);
-      await owner.locator('#token-project').selectOption(projectId);
+      await choose(owner.locator('#token-organization'), { value: organizationId });
+      await choose(owner.locator('#token-project'), { value: projectId });
       await owner.getByLabel('Read projects').check();
       await owner.getByLabel('Tie this token to the project').check();
     });
