@@ -701,8 +701,13 @@ agent_file() { install -m 0600 -o shipkeep -g shipkeep -- "$1" "$2"; }
 # in the organization $1 of the restored installation, as the agent of this machine: its settings name
 # the new authority, its credentials of before go, and a join token of that organization waits for it.
 # Nothing else of the machine changes. $agent_root stands for / in the tests.
+# rejoin_fail MESSAGE: a rejoin that stops leaves no draft behind.
+rejoin_fail() {
+  rm -rf -- "${drafts:?}"
+  fail "$1"
+}
 rejoin_this_machine() {
-  local target=$1 etc=${agent_root:-}/etc/shipkeep state=${agent_root:-}/var/lib/shipkeep line fingerprint token enrolled deadline
+  local target=$1 etc=${agent_root:-}/etc/shipkeep state=${agent_root:-}/var/lib/shipkeep line fingerprint token enrolled deadline drafts
   local config=$etc/agent.yaml credentials=$state/credentials.json
   [[ -f $config && ! -L $config ]] || fail 'This machine has no agent to enroll again: an installation without one is upgraded by hand.'
   fingerprint=$(compose run --rm --no-deps -T control-plane node main.js server ca-fingerprint) || fail 'The control plane does not answer: start it with docker compose up -d first.'
@@ -719,19 +724,24 @@ rejoin_this_machine() {
   token=$(compose run --rm --no-deps -T control-plane node main.js server join-token --organization "$target") || token=''
   [[ $token =~ ^[A-Za-z0-9_-]{43}$ ]] || fail 'No join token for that organization: its identifier follows /orgs/ in the address of its pages. Nothing was changed.'
   printf 'Enrolling the agent of this machine in the restored installation...\n'
-  systemctl stop shipkeep-agent || fail 'The agent of this machine did not stop: nothing was changed.'
-  # Only the fingerprint of the authority changes in its settings.
-  while IFS= read -r line; do
+  # Drafts in a folder of root's: the agent's account writes in its own, where a link could stand in
+  # for a draft.
+  drafts=$(mktemp -d "${agent_root:-}/var/lib/shipkeep-cp-rejoin.XXXXXX") || fail 'Cannot make a private folder: nothing was changed.'
+  systemctl stop shipkeep-agent || rejoin_fail 'The agent of this machine did not stop: nothing was changed.'
+  # Its credentials first: a run stopped after this one finds no enrollment, and goes on from here.
+  # Only credentials of this very authority and of another organization are refused above.
+  rm -f -- "$credentials" || rejoin_fail "Cannot remove $credentials."
+  # Only the fingerprint of the authority changes in its settings, read without following a link.
+  dd if="$config" iflag=nofollow status=none 2>/dev/null | while IFS= read -r line; do
     [[ $line != '  ca_fingerprint: '* ]] || line="  ca_fingerprint: '$fingerprint'"
     printf '%s\n' "$line"
-  done <"$config" >"$config.new"
-  agent_file "$config.new" "$config" || fail "Cannot write $config."
-  rm -f -- "$config.new"
-  rm -f -- "$credentials" || fail "Cannot remove $credentials."
-  printf '%s' "$token" >"$etc/join-token.new"
+  done >"$drafts/agent.yaml"
+  grep -qxF "  ca_fingerprint: '$fingerprint'" "$drafts/agent.yaml" || rejoin_fail "Cannot read $config."
+  agent_file "$drafts/agent.yaml" "$config" || rejoin_fail "Cannot write $config."
+  printf '%s' "$token" >"$drafts/join-token"
   unset token
-  agent_file "$etc/join-token.new" "$etc/join-token" || fail "Cannot write $etc/join-token."
-  rm -f -- "$etc/join-token.new"
+  agent_file "$drafts/join-token" "$etc/join-token" || rejoin_fail "Cannot write $etc/join-token."
+  rm -rf -- "${drafts:?}"
   record "organization_id=$target"
   systemctl start shipkeep-agent || fail 'The agent of this machine did not start: journalctl -u shipkeep-agent says why.'
   # It enrolls at its start, then removes the token it spent.
