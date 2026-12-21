@@ -1249,4 +1249,66 @@ appended=$(docker exec "$caddy_test" sh -c "printf 'PATCH /v2/acme/app/blobs/upl
 [[ $(answer /v2/acme/app/blobs/uploads/x --header "Authorization: $ours") == 502 ]] || die 'an upload was not read'
 docker rm -f "$caddy_test" >/dev/null 2>&1 || true
 
+# --rejoin (#892): the agent of a machine restored onto enrolls again in the restored installation.
+refuse 'Invalid --rejoin' --rejoin not-an-organization
+refuse 'Give --rejoin with --dir only' --rejoin 0190f5a8-7b1c-7e2d-8f3a-00000000aa01 --domain shipkeep.example.com
+rejoin_root=$work/rejoin before=0190f5a8-7b1c-7e2d-8f3a-00000000aa01 after=0190f5a8-7b1c-7e2d-8f3a-00000000aa02
+old_pin=sha256:$(printf 'a%.0s' {1..64}) new_pin=sha256:$(printf 'b%.0s' {1..64})
+rejoined() (
+  # shellcheck disable=SC2034 # read by the installer's functions
+  agent_root=$rejoin_root rejoin_seconds=4 directory=$rejoin_root
+  # shellcheck disable=SC2329 # stand-ins of the installer's commands
+  compose() {
+    case "$*" in
+      *'server ca-fingerprint') printf '%s\n' "$new_pin" ;;
+      *"join-token --organization $after") printf '%s\n' "$(printf 'T%.0s' {1..43})" ;;
+      *) return 1 ;;
+    esac
+  }
+  # shellcheck disable=SC2329
+  systemctl() {
+    printf '%s\n' "$*" >>"$rejoin_root/calls"
+    # The agent spends its token at its start.
+    if [[ $1 == start && -f $rejoin_root/etc/shipkeep/join-token ]]; then
+      printf '{"organization_id": "%s"}\n' "$after" >"$rejoin_root/var/lib/shipkeep/credentials.json"
+      rm -f -- "$rejoin_root/etc/shipkeep/join-token"
+    fi
+  }
+  # shellcheck disable=SC2329
+  agent_file() { install -m 0600 -- "$1" "$2"; }
+  rejoin_this_machine "$1"
+)
+rm -rf -- "$rejoin_root"
+mkdir -p "$rejoin_root/etc/shipkeep" "$rejoin_root/var/lib/shipkeep"
+printf "control_plane:\n  address: 'shipkeep.example.com:7443'\n  ca_fingerprint: '%s'\n  join_token_file: /etc/shipkeep/join-token\nnode:\n  role: control-plane-only\n" "$old_pin" >"$rejoin_root/etc/shipkeep/agent.yaml"
+printf '{"organization_id": "%s"}\n' "$before" >"$rejoin_root/var/lib/shipkeep/credentials.json"
+cp "$rejoin_root/etc/shipkeep/agent.yaml" "$work/agent-before.yaml"
+# An organization the installation does not know: nothing changes, nothing stops.
+refused rejoined 0190f5a8-7b1c-7e2d-8f3a-00000000aa09 || die 'an unknown organization was joined'
+grep -q 'No join token for that organization' "$work/output" || die "the unknown organization was not said: $(<"$work/output")"
+cmp -s "$work/agent-before.yaml" "$rejoin_root/etc/shipkeep/agent.yaml" && [[ ! -e $rejoin_root/calls ]] || die 'a refused rejoin changed something'
+# Stopped once its credentials of before are gone: the next run goes on, and nothing is refused.
+(
+  # shellcheck disable=SC2329 # the stop of a run cut short there
+  dd() { exit 1; }
+  # shellcheck disable=SC2030,SC2031 # the stand-in stays in this subshell
+  if rejoined "$after" >"$work/output" 2>&1; then exit 1; fi
+) || die 'a rejoin cut short said it had joined'
+[[ ! -e $rejoin_root/var/lib/shipkeep/credentials.json ]] || die 'the credentials of before were kept'
+: >"$rejoin_root/calls"
+rejoined "$after" >"$work/output" 2>&1 || die "the agent did not join: $(<"$work/output")"
+[[ ! -e $(echo "$rejoin_root"/var/lib/shipkeep-cp-rejoin.*) ]] || die 'a draft folder was left'
+[[ $(<"$rejoin_root/calls") == $'stop shipkeep-agent\nstart shipkeep-agent' ]] || die "unexpected service calls: $(<"$rejoin_root/calls")"
+grep -qxF "  ca_fingerprint: '$new_pin'" "$rejoin_root/etc/shipkeep/agent.yaml" || die 'the new authority is not pinned'
+diff <(grep -v ca_fingerprint "$work/agent-before.yaml") <(grep -v ca_fingerprint "$rejoin_root/etc/shipkeep/agent.yaml") >/dev/null || die 'another setting of the agent changed'
+[[ $(stat -c %a "$rejoin_root/etc/shipkeep/agent.yaml") == 600 ]] || die 'the settings are readable by others'
+grep -qxF "organization_id=$after" "$rejoin_root/install-state" || die 'the organization was not recorded'
+[[ ! -e $rejoin_root/etc/shipkeep/join-token.new && ! -e $rejoin_root/etc/shipkeep/agent.yaml.new ]] || die 'a draft was left in the folder of the agent'
+# Again: enrolled already, nothing stops.
+: >"$rejoin_root/calls"
+rejoined "$after" >"$work/output" 2>&1 || die "a second rejoin failed: $(<"$work/output")"
+grep -q 'enrolled in this installation already' "$work/output" || die "a second rejoin did not say it was done: $(<"$work/output")"
+[[ ! -s $rejoin_root/calls ]] || die 'a second rejoin stopped the agent'
+rm -rf -- "$rejoin_root"
+
 printf 'Control plane installer checks passed.\n'
