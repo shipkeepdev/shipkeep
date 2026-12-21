@@ -6,6 +6,7 @@ import { AccessApi } from '../access/access-api';
 import { IdentityRequestError, type RequestProblem } from '../identity/identity-api';
 import { ShellContext } from '../shell/shell-context';
 import { I18n } from '../ui/i18n';
+import { fill, offered, shown as shownIn } from '../ui/select-testing';
 
 import { type Database, DatabaseApi } from './database-api';
 import { BACKUP, DATABASE, RESTORE } from './database-view.spec-helpers';
@@ -90,10 +91,9 @@ describe('restoring a backup in place of its database (ADR 0038, section 7)', ()
       await settle();
     };
     const write = async (selector: string, value: string) => {
-      const field = root.querySelector<HTMLInputElement | HTMLSelectElement>(selector);
+      const field = root.querySelector<HTMLElement>(selector);
       if (!field) throw new Error(`no field ${selector}`);
-      field.value = value;
-      field.dispatchEvent(new Event(field instanceof HTMLSelectElement ? 'change' : 'input'));
+      await fill(field, value);
       await settle();
     };
     const changed = vi.fn();
@@ -112,7 +112,7 @@ describe('restoring a backup in place of its database (ADR 0038, section 7)', ()
         shown.set(nodes);
         await settle();
       },
-      value: () => root.querySelector<HTMLSelectElement>('#restore-server')?.value,
+      value: () => shownIn('restore-server'),
       type: (name: string) => write('#restore-name', name),
       server: (id: string) => write('#restore-server', id),
       text: () => root.textContent.replace(/\s+/g, ' ').trim(),
@@ -211,13 +211,12 @@ describe('restoring a backup in place of its database (ADR 0038, section 7)', ()
     expect(panel.find('Back it up first')).toBeUndefined();
     // A server has to be chosen, and the lost one is not among them.
     expect(panel.find('Restore in place')?.disabled).toBe(true);
-    const options = [...panel.root.querySelectorAll('#restore-server option')];
-    expect(options.map((one) => one.textContent.trim())).toEqual(['Choose a server', 'srv-fra-1']);
+    expect(offered('restore-server')).toEqual(['Choose a server', 'srv-fra-1']);
     await panel.server('s2');
     expect(panel.text()).toContain('srv-fra-1 needs room for it');
     expect(panel.text()).toContain('Apps that no longer reach it are deployed again');
     await panel.reread();
-    expect(panel.value()).toBe('s2');
+    expect(panel.value()).toBe('srv-fra-1');
     await panel.press('Restore in place');
     expect(sent[0]?.[4]).toEqual({ serverId: 's2' });
   });
@@ -227,9 +226,7 @@ describe('restoring a backup in place of its database (ADR 0038, section 7)', ()
     const panel = await open();
     await panel.press('In place');
     expect(panel.text()).toContain('srv-par-1 was removed from Shipkeep');
-    expect(panel.root.querySelector('#restore-server option')?.textContent.trim()).toBe(
-      'Chosen automatically',
-    );
+    expect(offered('restore-server')[0]).toBe('Chosen automatically');
     await panel.type('pg-factures');
     await panel.press('Restore in place');
     expect(sent[0]?.[4]).toEqual({});

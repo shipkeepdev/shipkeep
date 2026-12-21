@@ -20,6 +20,7 @@ import { Icon } from '../shell/icon';
 import { runsApplications } from '../fleet/fleet-api';
 import { ShellContext } from '../shell/shell-context';
 import { I18n, T } from '../ui/i18n';
+import { SELECT_PARTS } from '../ui/select';
 
 import { ago } from './backup-view';
 import { type Backup, type Database, DatabaseApi } from './database-api';
@@ -35,7 +36,7 @@ import { apartText, isUnrestored } from './restore-view';
  */
 @Component({
   selector: 'sk-restore-in-place',
-  imports: [DatabaseRefusal, Icon, T],
+  imports: [DatabaseRefusal, Icon, T, ...SELECT_PARTS],
   providers: [MutationRunner],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -102,16 +103,12 @@ import { apartText, isUnrestored } from './restore-view';
         @if (servers().length) {
           <div class="flex flex-col gap-1.5">
             <label for="restore-server" class="text-[12px] text-fg3">{{ 'Server' | t }}</label>
-            <select id="restore-server" class="input" (change)="choose($any($event.target).value)">
-              <option value="" [selected]="!serverId()" [disabled]="source() === 'away'">
-                {{ first() }}
-              </option>
+            <sk-select id="restore-server" [value]="serverId()" (valueChange)="choose($event)">
+              <sk-option value="" [disabled]="source() === 'away'" [label]="first()" />
               @for (server of servers(); track server.id) {
-                <option [value]="server.id" [selected]="server.id === serverId()">
-                  {{ server.name }}
-                </option>
+                <sk-option [value]="server.id" [label]="server.name" />
               }
-            </select>
+            </sk-select>
           </div>
         }
         <div class="flex flex-col gap-1.5">
@@ -313,8 +310,8 @@ export class RestoreInPlace {
   }
 
   /** Who can follow depends on the server. */
-  protected choose(serverId: string): void {
-    this.serverId.set(serverId);
+  protected choose(serverId: unknown): void {
+    this.serverId.set(String(serverId));
     this.forget();
   }
 

@@ -19,6 +19,7 @@ import { ActivatedRoute } from '@angular/router';
 
 import { TokenScopePicker } from '../access/token-scope-picker';
 import { I18n, LocalDate, T } from '../ui/i18n';
+import { SELECT_PARTS } from '../ui/select';
 
 import { PrivateClipboard } from './private-clipboard';
 import { SessionStore } from './session-store';
@@ -26,7 +27,7 @@ import { TOKEN_LIFETIMES, TokenFormStore } from './token-form-store';
 
 @Component({
   selector: 'sk-token-panel',
-  imports: [LocalDate, TitleCasePipe, ReactiveFormsModule, TokenScopePicker, T],
+  imports: [LocalDate, TitleCasePipe, ReactiveFormsModule, TokenScopePicker, T, ...SELECT_PARTS],
   providers: [TokenFormStore, PrivateClipboard],
   templateUrl: './token-panel.html',
   changeDetection: ChangeDetectionStrategy.OnPush,

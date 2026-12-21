@@ -2,6 +2,7 @@ import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap } from '@angular/router';
 
 import { IDENTITY_FETCH } from '../identity/identity-api';
+import { choose as pick, shown } from '../ui/select-testing';
 
 import { PROFILE_ONLY, type TokenGrant, TokenScopePicker } from './token-scope-picker';
 
@@ -67,10 +68,7 @@ describe('token scope picker', () => {
     return fixture.nativeElement as HTMLElement;
   }
   async function choose(id: string, value: string): Promise<void> {
-    const select = element().querySelector<HTMLSelectElement>(`#${id}`);
-    if (!select) throw new Error(`missing ${id}`);
-    select.value = value;
-    select.dispatchEvent(new Event('change'));
+    await pick(id, { value });
     await settle();
   }
   async function tick(id: string): Promise<void> {
@@ -180,9 +178,9 @@ describe('token scope picker', () => {
 
   it('preselects organization, project and environment from query parameters', async () => {
     await create({ organizationId: ORG, projectId: PROJECT, environmentId: ENV });
-    expect(element().querySelector<HTMLSelectElement>('#token-organization')?.value).toBe(ORG);
-    expect(element().querySelector<HTMLSelectElement>('#token-project')?.value).toBe(PROJECT);
-    expect(element().querySelector<HTMLSelectElement>('#token-environment')?.value).toBe(ENV);
+    expect(shown('token-organization')).toBe('Acme');
+    expect(shown('token-project')).toBe('Billing');
+    expect(shown('token-environment')).toBe('production');
     await tick('token-permission-deploy.run');
     expect(grant()).toEqual({
       scopes: [
@@ -194,7 +192,7 @@ describe('token scope picker', () => {
   it('clears a missing query environment, keeps permissions unticked and shows a notice', async () => {
     const missing = '0190f5a8-7b1c-7e2d-8f3a-0000000000dd';
     await create({ organizationId: ORG, projectId: PROJECT, environmentId: missing });
-    expect(element().querySelector<HTMLSelectElement>('#token-environment')?.value).toBe('');
+    expect(shown('token-environment')).toBe('All environments');
     expect(element().textContent).toContain('The linked environment is no longer available.');
     expect(offered()).toEqual(['project.read', 'project.update', 'environment.create']);
     await tick('token-permission-project.read');
@@ -221,7 +219,7 @@ describe('token scope picker', () => {
     expect(grant()).toEqual({ scopes: [] });
     resolveEnvs(page([{ id: ENV, organizationId: ORG, projectId: PROJECT, name: 'production' }]));
     await settle();
-    expect(element().querySelector<HTMLSelectElement>('#token-environment')?.value).toBe(ENV);
+    expect(shown('token-environment')).toBe('production');
     expect(offered()).toEqual([
       'environment.read',
       'environment.update',

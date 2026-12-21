@@ -95,16 +95,19 @@
           </div>
           <div>
             <label for="token-lifetime">{{ 'Expires after' | t }}</label>
-            <select
+            <sk-select
               id="token-lifetime"
               formControlName="lifetimeDays"
-              aria-describedby="token-expiry token-lifetime-error"
-              [attr.aria-invalid]="!!store.errorFor('lifetimeDays')"
+              ariaDescribedby="token-expiry token-lifetime-error"
+              [ariaInvalid]="!!store.errorFor('lifetimeDays')"
             >
               @for (days of lifetimes; track days) {
-                <option [ngValue]="days">{{ days }} {{ (days === 1 ? 'day' : 'days') | t }}</option>
+                <sk-option
+                  [value]="days"
+                  [label]="days + ' ' + ((days === 1 ? 'day' : 'days') | t)"
+                />
               }
-            </select>
+            </sk-select>
             <p id="token-expiry" class="hint">
               {{ 'Expires {date}.' | t: { date: store.expiresAt() | localDate } }}
             </p>
@@ -131,10 +134,10 @@
         @if (store.mfaRequired()) {
           <div>
             <label for="token-factor-kind">{{ 'Code type' | t }}</label
-            ><select id="token-factor-kind" formControlName="factorKind">
-              <option value="totp">{{ 'Authenticator code' | t }}</option>
-              <option value="recovery">{{ 'Recovery code' | t }}</option>
-            </select>
+            ><sk-select id="token-factor-kind" formControlName="factorKind">
+              <sk-option value="totp" [label]="'Authenticator code' | t" />
+              <sk-option value="recovery" [label]="'Recovery code' | t" />
+            </sk-select>
           </div>
           <div>
             <label for="token-factor">{{

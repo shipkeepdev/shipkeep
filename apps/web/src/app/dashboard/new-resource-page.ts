@@ -16,6 +16,7 @@ import { ShellContext } from '../shell/shell-context';
 import { Brand } from '../ui/brand';
 import { T } from '../ui/i18n';
 import { Notice } from '../ui/notice';
+import { SELECT_PARTS } from '../ui/select';
 import { type Environment, WorkspaceApi } from '../workspace/workspace-api';
 
 interface Item {
@@ -68,7 +69,7 @@ const DATABASES: readonly Item[] = (
 /** 08 New resource: what can be deployed into an environment. */
 @Component({
   selector: 'sk-new-resource-page',
-  imports: [Brand, Icon, RouterLink, T],
+  imports: [Brand, Icon, RouterLink, T, ...SELECT_PARTS],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="flex flex-col gap-[18px]">
@@ -79,18 +80,18 @@ const DATABASES: readonly Item[] = (
           </div>
           <div class="mt-1.5 flex flex-wrap items-center gap-2 text-[13px] text-mute2">
             <label for="target" class="sr-only">{{ 'Environment' | t }}</label>
-            <select
+            <sk-select
               id="target"
-              class="rounded-lg border border-ctl bg-black px-2 py-1 text-[12.5px] text-fg2"
+              compact
+              [placeholder]="'No environment yet' | t"
+              [disabled]="!targets().length"
               [value]="targetKey()"
-              (change)="choose($any($event.target).value)"
+              (valueChange)="choose($event)"
             >
               @for (t of targets(); track t.key) {
-                <option [value]="t.key">{{ t.label }}</option>
-              } @empty {
-                <option value="">{{ 'No environment yet' | t }}</option>
+                <sk-option [value]="t.key" [label]="t.label" />
               }
-            </select>
+            </sk-select>
             <span>{{ 'is where it will run.' | t }}</span>
           </div>
         </div>
@@ -225,8 +226,8 @@ export class NewResourcePage {
     });
   }
 
-  protected choose(key: string): void {
-    const [project, environment] = key.split('/');
+  protected choose(key: unknown): void {
+    const [project, environment] = String(key).split('/');
     void this.router.navigate([], { queryParams: { project, environment }, replaceUrl: true });
   }
 

@@ -8,6 +8,7 @@ import { DEFAULT_VOLUME } from '../delivery/volume-view.spec-helpers';
 import { IdentityRequestError } from '../identity/identity-api';
 import { ShellContext } from '../shell/shell-context';
 import { I18n } from '../ui/i18n';
+import { fill, offered, valueOf } from '../ui/select-testing';
 
 import { type VolumeBackup, VolumeApi } from './volume-api';
 import { VOLUME_BACKUP } from './volume-backup-view.spec-helpers';
@@ -114,10 +115,9 @@ describe('restoring the volumes of an application (ADR 0038, section 7)', () => 
     const find = (label: string) =>
       [...root.querySelectorAll('button')].find((one) => one.textContent.trim() === label);
     const write = async (id: string, value: string) => {
-      const field = root.querySelector<HTMLInputElement | HTMLSelectElement>(`#${id}`);
+      const field = root.querySelector<HTMLElement>(`#${id}`);
       if (!field) throw new Error(`no field ${id}`);
-      field.value = value;
-      field.dispatchEvent(new Event(field instanceof HTMLSelectElement ? 'change' : 'input'));
+      await fill(field, value);
       await settle();
     };
     return {
@@ -131,7 +131,7 @@ describe('restoring the volumes of an application (ADR 0038, section 7)', () => 
         find(label)?.click();
         await settle();
       },
-      value: (id: string) => root.querySelector<HTMLSelectElement>(`#${id}`)?.value,
+      value: (id: string) => valueOf(id),
       text: () => root.textContent.replace(/\s+/g, ' ').trim(),
     };
   }
@@ -141,11 +141,7 @@ describe('restoring the volumes of an application (ADR 0038, section 7)', () => 
     expect(panel.value('restore-of-uploads')).toBe('u1');
     expect(panel.value('restore-of-cache')).toBe('');
     // One that failed holds nothing; one that a deleted volume left is offered apart.
-    expect(
-      [...panel.root.querySelectorAll('#restore-of-uploads option')].map((one) =>
-        one.getAttribute('value'),
-      ),
-    ).toEqual(['', 'u2', 'u1', 'old']);
+    expect(offered('restore-of-uploads', 'value')).toEqual(['', 'u2', 'u1', 'old']);
     for (const part of [
       'What the app wrote since is no longer used',
       'visitors see its maintenance page meanwhile',
@@ -222,9 +218,7 @@ describe('restoring the volumes of an application (ADR 0038, section 7)', () => 
     expect(panel.text()).toContain('{domains}'.replace('{domains}', 'shop.example.com'));
     await panel.write('volume-restore-name', 'web');
     // Its own server is no choice here.
-    expect(panel.root.querySelector('#volume-restore-server option')?.textContent.trim()).toBe(
-      'Choose a server',
-    );
+    expect(offered('volume-restore-server')[0]).toBe('Choose a server');
     expect(panel.find('Move the app')?.disabled).toBe(true);
     await panel.write('volume-restore-server', 's2');
     await panel.press('Move the app');
@@ -277,10 +271,12 @@ describe('restoring the volumes of an application (ADR 0038, section 7)', () => 
 
   it('takes back what it filled for a move, and keeps what the person chose', async () => {
     const asked = () => sent.at(-1)?.[2];
+    stored['v2'] = [of('c2', cache), of('c1', cache)];
     const panel = await open(of('u1', uploads));
     await panel.write('volume-restore-name', 'web');
     await panel.write('volume-restore-server', 's2');
-    expect(panel.value('restore-of-cache')).toBe('c1');
+    // A move takes the latest backup of a volume nobody chose one for.
+    expect(panel.value('restore-of-cache')).toBe('c2');
     // Back to its own server: nobody chose anything for the other volume, so it stays as it is.
     await panel.write('volume-restore-server', '');
     expect(panel.value('restore-of-cache')).toBe('');
@@ -289,7 +285,6 @@ describe('restoring the volumes of an application (ADR 0038, section 7)', () => 
 
     // One picked by hand meanwhile is the person's, wherever the app goes.
     await panel.write('volume-restore-server', 's2');
-    stored['v2'] = [of('c2', cache), of('c1', cache)];
     await panel.write('restore-of-cache', 'c1');
     await panel.write('volume-restore-server', '');
     expect(panel.value('restore-of-cache')).toBe('c1');
@@ -309,7 +304,7 @@ describe('restoring the volumes of an application (ADR 0038, section 7)', () => 
     stored['v2'] = [of('c2', cache)];
     vi.advanceTimersByTime(3000);
     await panel.settle();
-    expect(panel.root.querySelectorAll('#restore-of-cache option')).toHaveLength(2);
+    expect(offered('restore-of-cache')).toHaveLength(2);
     expect(panel.value('restore-of-cache')).toBe('');
   });
 

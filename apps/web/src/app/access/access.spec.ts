@@ -4,6 +4,7 @@ import { RouterTestingHarness } from '@angular/router/testing';
 
 import { appRoutes } from '../app.routes';
 import { IDENTITY_FETCH } from '../identity/identity-api';
+import { choose as pick, valueOf } from '../ui/select-testing';
 
 const ORG = '0190f5a8-7b1c-7e2d-8f3a-0000000000aa';
 const PROJECT = '0190f5a8-7b1c-7e2d-8f3a-0000000000bb';
@@ -101,10 +102,8 @@ describe('access screens', () => {
     input.dispatchEvent(new Event('input'));
     harness.fixture.detectChanges();
   }
-  function choose(id: string, value: string): void {
-    const select = control(id);
-    select.value = value;
-    select.dispatchEvent(new Event('change'));
+  async function choose(id: string, value: string): Promise<void> {
+    await pick(id, { value });
     harness.fixture.detectChanges();
   }
   function submitButton(label: string): HTMLButtonElement {
@@ -148,7 +147,7 @@ describe('access screens', () => {
     expect(row('owner@example.com').textContent).toContain('owner');
     expect(submitButton('Add member').disabled).toBe(true);
     fill('member-add-email', 'new@example.com');
-    choose('member-add-role', 'admin');
+    await choose('member-add-role', 'admin');
     fill('member-add-password', PASSWORD);
     await submit('Add member');
     expect(posts).toEqual([
@@ -205,8 +204,8 @@ describe('access screens', () => {
     routes[`POST ${ORG_PATH}/members/${M2}/role`] = () => json({ membership: member(M2, 'x') });
     await members();
     await click(row('dev@example.com'), 'Change role');
-    expect(control('member-role-role').value).toBe('member');
-    choose('member-role-role', 'admin');
+    expect(valueOf('member-role-role')).toBe('member');
+    await choose('member-role-role', 'admin');
     fill('member-role-password', PASSWORD);
     await submit('Change role');
     expect(posts.at(-1)).toMatchObject({
@@ -338,7 +337,7 @@ describe('access screens', () => {
       routes[`POST ${PROJECT_PATH}/bindings`] = () => json({ binding: null });
       await harness.navigateByUrl(`/orgs/${ORG}/projects/${PROJECT}`);
       await settle();
-      expect(control('binding-add-role').value).toBe('viewer');
+      expect(valueOf('binding-add-role')).toBe('viewer');
       fill('binding-add-email', 'new@example.com');
       fill('binding-add-password', PASSWORD);
       await submit('Give role');

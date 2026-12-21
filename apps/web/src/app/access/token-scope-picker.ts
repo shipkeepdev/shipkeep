@@ -12,6 +12,7 @@ import { type components } from '@shipkeep/api-client';
 import { BEARER_GRANTS, type BearerPermission } from '@shipkeep/domain';
 
 import { T } from '../ui/i18n';
+import { SELECT_PARTS } from '../ui/select';
 import { Collection } from '../workspace/collection';
 import {
   type Environment,
@@ -54,28 +55,25 @@ const LABELS: Readonly<Record<BearerPermission, string>> = {
  */
 const PERMISSIONS: readonly { permission: Permission; level: Level; label: string }[] =
   BEARER_GRANTS.map((grant) => ({ ...grant, label: LABELS[grant.permission] }));
-const selected = (event: Event): string => (event.target as HTMLSelectElement).value;
 
 /** Chooses what a new API token may do. Nothing is granted until it is ticked. */
 @Component({
   selector: 'sk-token-scope-picker',
-  imports: [T],
+  imports: [T, ...SELECT_PARTS],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div>
       <label for="token-organization">{{ 'Access' | t }}</label>
-      <select
+      <sk-select
         id="token-organization"
         [value]="organizationId()"
-        (change)="chooseOrganization($event)"
+        (valueChange)="chooseOrganization($event)"
       >
-        <option value="">{{ 'Only my account profile' | t }}</option>
+        <sk-option value="" [label]="'Only my account profile' | t" />
         @for (organization of organizations.items(); track organization.id) {
-          <option [value]="organization.id" [selected]="organization.id === organizationId()">
-            {{ organization.name }}
-          </option>
+          <sk-option [value]="organization.id" [label]="organization.name" />
         }
-      </select>
+      </sk-select>
       @if (organizations.problem(); as problem) {
         <p class="field-error" role="alert">{{ problem | t }}</p>
       }
@@ -84,31 +82,27 @@ const selected = (event: Event): string => (event.target as HTMLSelectElement).v
       @if (projects.state() === 'ready') {
         <div>
           <label for="token-project">{{ 'Project' | t }}</label>
-          <select id="token-project" [value]="projectId()" (change)="chooseProject($event)">
-            <option value="">{{ 'All projects' | t }}</option>
+          <sk-select id="token-project" [value]="projectId()" (valueChange)="chooseProject($event)">
+            <sk-option value="" [label]="'All projects' | t" />
             @for (project of projects.items(); track project.id) {
-              <option [value]="project.id" [selected]="project.id === projectId()">
-                {{ project.name }}
-              </option>
+              <sk-option [value]="project.id" [label]="project.name" />
             }
-          </select>
+          </sk-select>
         </div>
       }
       @if (projectId() && environments.state() === 'ready') {
         <div>
           <label for="token-environment">{{ 'Environment' | t }}</label>
-          <select
+          <sk-select
             id="token-environment"
             [value]="environmentId()"
-            (change)="chooseEnvironment($event)"
+            (valueChange)="chooseEnvironment($event)"
           >
-            <option value="">{{ 'All environments' | t }}</option>
+            <sk-option value="" [label]="'All environments' | t" />
             @for (environment of environments.items(); track environment.id) {
-              <option [value]="environment.id" [selected]="environment.id === environmentId()">
-                {{ environment.name }}
-              </option>
+              <sk-option [value]="environment.id" [label]="environment.name" />
             }
-          </select>
+          </sk-select>
         </div>
       }
       @if (unavailableEnvironment()) {
@@ -251,26 +245,26 @@ export class TokenScopePicker {
     });
   }
 
-  protected chooseOrganization(event: Event): void {
+  protected chooseOrganization(value: unknown): void {
     ++this.selectionGeneration;
     this.unavailableEnvironment.set(false);
-    this.organizationId.set(selected(event));
+    this.organizationId.set(String(value));
     this.clearProject();
     this.ticked.set(new Set());
     if (this.organizationId()) void this.projects.refresh();
   }
-  protected chooseProject(event: Event): void {
+  protected chooseProject(value: unknown): void {
     ++this.selectionGeneration;
     this.unavailableEnvironment.set(false);
     this.clearProject();
     this.ticked.set(new Set());
-    this.projectId.set(selected(event));
+    this.projectId.set(String(value));
     if (this.projectId()) void this.environments.refresh();
   }
-  protected chooseEnvironment(event: Event): void {
+  protected chooseEnvironment(value: unknown): void {
     ++this.selectionGeneration;
     this.unavailableEnvironment.set(false);
-    this.environmentId.set(selected(event));
+    this.environmentId.set(String(value));
   }
   protected toggle(permission: Permission): void {
     this.ticked.update((current) => {

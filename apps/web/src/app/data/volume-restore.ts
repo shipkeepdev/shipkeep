@@ -25,6 +25,7 @@ import { Icon } from '../shell/icon';
 import { runsApplications } from '../fleet/fleet-api';
 import { ShellContext } from '../shell/shell-context';
 import { I18n, T } from '../ui/i18n';
+import { SELECT_PARTS } from '../ui/select';
 
 import { ago, backupState } from './backup-view';
 import { isRestorable } from './restore-view';
@@ -49,7 +50,7 @@ export interface RestoredApplication {
  */
 @Component({
   selector: 'sk-volume-restore',
-  imports: [Icon, RouterLink, T],
+  imports: [Icon, RouterLink, T, ...SELECT_PARTS],
   providers: [MutationRunner],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { '(keydown.escape)': 'close()' },
@@ -117,13 +118,15 @@ export interface RestoredApplication {
               <label [for]="'restore-of-' + c.name" class="text-[12px] text-fg3"
                 >{{ 'Volume' | t }} <span class="font-mono text-fg">{{ c.name }}</span></label
               >
-              <select
+              <sk-select
                 [id]="'restore-of-' + c.name"
-                class="input"
-                (change)="choose(c.name, $any($event.target).value)"
+                [value]="chosen().get(c.name) ?? ''"
+                (valueChange)="choose(c.name, $event)"
               >
-                <option value="" [selected]="!chosen().get(c.name)" [disabled]="moves()">
-                  {{
+                <sk-option
+                  value=""
+                  [disabled]="moves()"
+                  [label]="
                     (moves()
                       ? c.own.length || c.left.length
                         ? 'Choose a backup'
@@ -132,23 +135,19 @@ export interface RestoredApplication {
                         ? 'Leave it as it is'
                         : 'Left as it is: no backup yet'
                     ) | t
-                  }}
-                </option>
+                  "
+                />
                 @for (b of c.own; track b.id) {
-                  <option [value]="b.id" [selected]="chosen().get(c.name) === b.id">
-                    {{ b.text }}
-                  </option>
+                  <sk-option [value]="b.id" [label]="b.text" />
                 }
                 @if (c.left.length) {
-                  <optgroup [label]="'From deleted volumes' | t">
+                  <sk-optgroup [label]="'From deleted volumes' | t">
                     @for (b of c.left; track b.id) {
-                      <option [value]="b.id" [selected]="chosen().get(c.name) === b.id">
-                        {{ b.text }}
-                      </option>
+                      <sk-option [value]="b.id" [label]="b.text" />
                     }
-                  </optgroup>
+                  </sk-optgroup>
                 }
-              </select>
+              </sk-select>
             </div>
           }
           @if (others().length) {
@@ -156,23 +155,23 @@ export interface RestoredApplication {
               <label for="volume-restore-server" class="text-[12px] text-fg3">{{
                 'Server' | t
               }}</label>
-              <select
+              <sk-select
                 id="volume-restore-server"
-                class="input"
-                (change)="serverId.set($any($event.target).value)"
+                [value]="serverId()"
+                (valueChange)="pickServer($event)"
               >
-                <option value="" [selected]="!serverId()" [disabled]="leaves()">
-                  {{
+                <sk-option
+                  value=""
+                  [disabled]="leaves()"
+                  [label]="
                     (leaves() ? 'Choose a server' : '{server}, where it is now')
                       | t: { server: server().name }
-                  }}
-                </option>
+                  "
+                />
                 @for (one of others(); track one.id) {
-                  <option [value]="one.id" [selected]="serverId() === one.id">
-                    {{ one.name }}
-                  </option>
+                  <sk-option [value]="one.id" [label]="one.name" />
                 }
-              </select>
+              </sk-select>
             </div>
           }
           @if (missing(); as m) {
@@ -497,8 +496,12 @@ export class VolumeRestore {
     if (this.opener instanceof HTMLElement && this.opener.isConnected) this.opener.focus();
   }
 
-  protected choose(name: string, backupId: string): void {
-    this.picked.update((picked) => new Map(picked).set(name, backupId));
+  protected pickServer(serverId: unknown): void {
+    this.serverId.set(String(serverId));
+  }
+
+  protected choose(name: string, backupId: unknown): void {
+    this.picked.update((picked) => new Map(picked).set(name, String(backupId)));
   }
 
   /**

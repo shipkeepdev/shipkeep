@@ -8,6 +8,7 @@ import {
 } from '@angular/forms';
 
 import { T } from '../ui/i18n';
+import { SELECT_PARTS } from '../ui/select';
 import { required } from '../workspace/validators';
 
 import {
@@ -28,7 +29,7 @@ const email: ValidatorFn = (control) => Validators.email(control);
  */
 @Component({
   selector: 'sk-bindings-panel',
-  imports: [ReactiveFormsModule, ReauthForm, T],
+  imports: [ReactiveFormsModule, ReauthForm, T, ...SELECT_PARTS],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (!bindings.denied()) {
@@ -149,11 +150,11 @@ const email: ValidatorFn = (control) => Validators.email(control);
           </div>
           <div>
             <label for="binding-add-role">{{ 'Role' | t }}</label>
-            <select id="binding-add-role" [formControl]="assignForm.controls.role">
+            <sk-select id="binding-add-role" [formControl]="assignForm.controls.role">
               @for (role of roles; track role) {
-                <option [value]="role">{{ role | t }}</option>
+                <sk-option [value]="role" [label]="role | t" />
               }
-            </select>
+            </sk-select>
           </div>
         </sk-reauth-form>
       </section>

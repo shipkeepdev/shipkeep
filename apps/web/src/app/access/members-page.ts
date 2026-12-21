@@ -22,6 +22,7 @@ import { Icon } from '../shell/icon';
 import { type IconName } from '../shell/icons';
 import { ShellContext } from '../shell/shell-context';
 import { T } from '../ui/i18n';
+import { SELECT_PARTS } from '../ui/select';
 import { required } from '../workspace/validators';
 
 import {
@@ -47,7 +48,7 @@ const ROLE_CELL: Record<string, { icon: IconName; color: string }> = {
 /** Organization members: adding existing accounts, changing roles and removing (SPEC 7). */
 @Component({
   selector: 'sk-members-page',
-  imports: [Icon, ReactiveFormsModule, RouterLink, ReauthForm, T],
+  imports: [Icon, ReactiveFormsModule, RouterLink, ReauthForm, T, ...SELECT_PARTS],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="page">
@@ -99,11 +100,11 @@ const ROLE_CELL: Record<string, { icon: IconName; color: string }> = {
               </div>
               <div class="flex flex-col gap-1.5">
                 <label for="member-add-role" class="text-[12px] text-fg3">{{ 'Role' | t }}</label>
-                <select id="member-add-role" class="input" [formControl]="addForm.controls.role">
+                <sk-select id="member-add-role" [formControl]="addForm.controls.role">
                   @for (role of roles; track role) {
-                    <option [value]="role">{{ roleLabel(role) | t }}</option>
+                    <sk-option [value]="role" [label]="roleLabel(role) | t" />
                   }
-                </select>
+                </sk-select>
               </div>
             </div>
             <button secondary class="btn btn-sm" type="button" (click)="inviting.set(false)">
@@ -211,15 +212,11 @@ const ROLE_CELL: Record<string, { icon: IconName; color: string }> = {
                           <label for="member-role-role" class="text-[12px] text-fg3">{{
                             'New role' | t
                           }}</label>
-                          <select
-                            id="member-role-role"
-                            class="input"
-                            [formControl]="roleForm.controls.role"
-                          >
+                          <sk-select id="member-role-role" [formControl]="roleForm.controls.role">
                             @for (role of roles; track role) {
-                              <option [value]="role">{{ roleLabel(role) | t }}</option>
+                              <sk-option [value]="role" [label]="roleLabel(role) | t" />
                             }
-                          </select>
+                          </sk-select>
                         </div>
                         <button
                           secondary

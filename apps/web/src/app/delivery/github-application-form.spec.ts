@@ -4,6 +4,7 @@ import { provideRouter } from '@angular/router';
 import { IdentityRequestError } from '../identity/identity-api';
 import { type GithubApp, GithubApi, type GithubRepositories } from '../integrations/github-api';
 import { I18n } from '../ui/i18n';
+import { choose } from '../ui/select-testing';
 
 import { type Application, DeliveryApi } from './delivery-api';
 import { GithubApplicationForm } from './github-application-form';
@@ -69,8 +70,7 @@ function setup(options: { app?: GithubApp | null; repositories?: GithubRepositor
   };
   const field = (id: string) => {
     const element = root().querySelector(`#${id}`);
-    if (!(element instanceof HTMLInputElement || element instanceof HTMLSelectElement))
-      throw new Error(`no #${id}`);
+    if (!(element instanceof HTMLInputElement)) throw new Error(`no #${id}`);
     return element;
   };
   return {
@@ -92,9 +92,7 @@ describe('an application from a GitHub repository', () => {
     const form = setup({});
     await form.settle();
     expect(form.field('github-branch').value).toBe('main');
-    const select = form.field('github-repository');
-    select.value = '7:502';
-    select.dispatchEvent(new Event('change'));
+    await choose('github-repository', { value: '7:502' });
     await form.settle();
     // Another repository proposes its own default branch.
     expect(form.field('github-branch').value).toBe('trunk');

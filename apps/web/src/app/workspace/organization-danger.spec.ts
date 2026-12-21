@@ -7,6 +7,7 @@ import { IdentityRequestError } from '../identity/identity-api';
 import { type BackupTarget, BackupTargetsApi } from '../integrations/backup-targets-api';
 import { ShellContext } from '../shell/shell-context';
 import { I18n } from '../ui/i18n';
+import { choose, offered } from '../ui/select-testing';
 
 import { OrganizationDanger } from './organization-danger';
 
@@ -84,11 +85,8 @@ describe('organization danger zone', () => {
     ]);
     button('Transfer').click();
     await settle();
-    const options = [...element.querySelectorAll('option')].map((o) => o.textContent.trim());
-    expect(options).toEqual(['ada@example.com', 'lin@example.com']);
-    const select = element.querySelector('#transfer-ownership-target') as HTMLSelectElement;
-    select.value = 'm3';
-    select.dispatchEvent(new Event('change'));
+    expect(offered('transfer-ownership-target')).toEqual(['ada@example.com', 'lin@example.com']);
+    await choose('transfer-ownership-target', { value: 'm3' });
     const password = element.querySelector('#transfer-ownership-password') as HTMLInputElement;
     password.value = 'correct horse battery staple';
     password.dispatchEvent(new Event('input'));
@@ -139,8 +137,7 @@ describe('organization danger zone', () => {
     expect(element.querySelector('form')).toBeNull();
     button('Read more members').click();
     await flush();
-    const options = [...element.querySelectorAll('option')].map((o) => o.textContent.trim());
-    expect(options).toEqual(['p11@example.com']);
+    expect(offered('transfer-ownership-target')).toEqual(['p11@example.com']);
     expect(button('Read more members')).toBeUndefined();
   });
 

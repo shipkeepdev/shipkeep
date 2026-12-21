@@ -5,6 +5,7 @@ import { provideRouter, Router } from '@angular/router';
 import { IdentityRequestError, type RequestProblem } from '../identity/identity-api';
 import { ShellContext } from '../shell/shell-context';
 import { I18n } from '../ui/i18n';
+import { fill, offered } from '../ui/select-testing';
 
 import { type Backup, DatabaseApi } from './database-api';
 import { BACKUP, DATABASE, ENGINES } from './database-view.spec-helpers';
@@ -91,13 +92,15 @@ describe('restoring a backup (ADR 0038, section 7)', () => {
         await settle();
       },
       type: async (id: string, value: string) => {
-        const field = root.querySelector<HTMLInputElement | HTMLSelectElement>(`[id$="-${id}"]`);
+        const field = root.querySelector<HTMLElement>(`[id$="-${id}"]`);
         if (!field) throw new Error(`no field ${id}`);
-        field.value = value;
-        field.dispatchEvent(new Event(field instanceof HTMLSelectElement ? 'change' : 'input'));
+        await fill(field, value);
         await settle();
       },
-      value: (id: string) => root.querySelector<HTMLInputElement>(`[id$="-${id}"]`)?.value,
+      value: (id: string) => {
+        const field = root.querySelector<HTMLElement>(`[id$="-${id}"]`);
+        return field instanceof HTMLInputElement ? field.value : field?.dataset['value'];
+      },
       text: () => root.textContent.replace(/\s+/g, ' ').trim(),
     };
   }
@@ -144,8 +147,7 @@ describe('restoring a backup (ADR 0038, section 7)', () => {
   it('takes another name, place, server and size, and a later version but no earlier one', async () => {
     const panel = await open({ ...BACKUP, major: '17', cpuMillis: 500 });
     await panel.press('Change its name, place or size');
-    const versions = [...panel.root.querySelectorAll('[id$="-version"] option')];
-    expect(versions.map((one) => one.textContent)).toEqual(['18', '17']);
+    expect(offered(panel.root.querySelector('[id$="-version"]')?.id ?? '')).toEqual(['18', '17']);
     expect(['version', 'cores', 'memoryGib', 'diskGib'].map(panel.value)).toEqual([
       '17',
       '0.5',
@@ -170,8 +172,7 @@ describe('restoring a backup (ADR 0038, section 7)', () => {
   it('offers the versions of its own engine', async () => {
     const panel = await open({ ...BACKUP, engine: 'mysql', major: '8.4', memoryBytes: 2 ** 29 });
     await panel.press('Change its name, place or size');
-    const versions = [...panel.root.querySelectorAll('[id$="-version"] option')];
-    expect(versions.map((one) => one.textContent)).toEqual(['9.7', '8.4']);
+    expect(offered(panel.root.querySelector('[id$="-version"]')?.id ?? '')).toEqual(['9.7', '8.4']);
     expect(panel.value('version')).toBe('8.4');
     await panel.type('memoryGib', '0.25');
     await panel.press('Create pg-factures-restore');
@@ -184,8 +185,7 @@ describe('restoring a backup (ADR 0038, section 7)', () => {
   it('offers no other version than its own for a backup of MongoDB', async () => {
     const panel = await open({ ...BACKUP, engine: 'mongodb', major: '8.0' });
     await panel.press('Change its name, place or size');
-    const versions = [...panel.root.querySelectorAll('[id$="-version"] option')];
-    expect(versions.map((one) => one.textContent)).toEqual(['8.0']);
+    expect(offered(panel.root.querySelector('[id$="-version"]')?.id ?? '')).toEqual(['8.0']);
   });
 
   it('asks for nothing the control plane would refuse', async () => {

@@ -9,6 +9,7 @@ import {
 } from '@angular/core';
 
 import { I18n, T } from '../ui/i18n';
+import { SELECT_PARTS } from '../ui/select';
 
 import { cronOf, type Plan, planOf, WEEKDAYS } from './backup-view';
 
@@ -20,7 +21,7 @@ const FIRST = '0 2 * * *';
 /** Chooses when a database is backed up, in UTC as it is stored, and how many are kept. */
 @Component({
   selector: 'sk-backup-schedule-form',
-  imports: [T],
+  imports: [T, ...SELECT_PARTS],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <form
@@ -31,20 +32,20 @@ const FIRST = '0 2 * * *';
       <div class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,170px),1fr))] gap-2.5">
         <div class="flex flex-col gap-1.5">
           <label class="text-[12px] text-fg3" for="schedule-every">{{ 'How often' | t }}</label>
-          <select id="schedule-every" class="input" (change)="choose(read($event))">
+          <sk-select id="schedule-every" [value]="plan().every" (valueChange)="choose($event)">
             @for (c of choices; track c.k) {
-              <option [value]="c.k" [selected]="plan().every === c.k">{{ c.label | t }}</option>
+              <sk-option [value]="c.k" [label]="c.label | t" />
             }
-          </select>
+          </sk-select>
         </div>
         @if (week(); as w) {
           <div class="flex flex-col gap-1.5">
             <label class="text-[12px] text-fg3" for="schedule-day">{{ 'Day' | t }}</label>
-            <select id="schedule-day" class="input" (change)="set({ day: +read($event) })">
+            <sk-select id="schedule-day" [value]="w.day" (valueChange)="day($event)">
               @for (name of weekdays; track name; let i = $index) {
-                <option [value]="i" [selected]="w.day === i">{{ name | t }}</option>
+                <sk-option [value]="i" [label]="name | t" />
               }
-            </select>
+            </sk-select>
           </div>
         }
         @if (time(); as value) {
@@ -187,10 +188,15 @@ export class BackupScheduleForm {
   });
 
   protected read(event: Event): string {
-    return (event.target as HTMLInputElement | HTMLSelectElement).value;
+    return (event.target as HTMLInputElement).value;
   }
 
-  protected choose(every: string): void {
+  protected day(day: unknown): void {
+    this.set({ day: Number(day) });
+  }
+
+  protected choose(chosen: unknown): void {
+    const every = String(chosen);
     const time = this.time() ?? '02:00';
     if (every === 'week') this.plan.set({ every, day: 0, time });
     else if (every === 'day') this.plan.set({ every, time });
