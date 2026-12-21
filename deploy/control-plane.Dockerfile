@@ -16,7 +16,7 @@
 ARG NODE_IMAGE=node:22-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e
 ARG PNPM_VERSION=11.28.6
 # Toolchain for the agent binaries that the web build publishes under /install (deploy/build-installer.sh).
-ARG GO_IMAGE=golang:1.26-bookworm@sha256:3b99e9aac875be108f84977411858dff8155b1ee26f154a4c025139f7b3353ff
+ARG GO_IMAGE=golang:1.26-bookworm@sha256:d82c8c8dab5c865232fec0667bc1d1e7796800739ec1cac0c9ba88dd744adeb0
 
 FROM --platform=$BUILDPLATFORM ${GO_IMAGE} AS go
 
