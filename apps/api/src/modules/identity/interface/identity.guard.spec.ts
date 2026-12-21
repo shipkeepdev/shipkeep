@@ -677,16 +677,22 @@ describe('identity HTTP guards', () => {
 
   // Last on purpose: it leaves this test client's network held back for the rest of its window.
   it('refuses a network that keeps sending unknown session cookies before any lookup', async () => {
-    const unknown = `__Host-shipkeep_session=${'Z'.repeat(43)}`;
+    // One cookie of an expired session, sent with every request of a page, counts once.
+    const expired = `__Host-shipkeep_session=${'Y'.repeat(43)}`;
+    for (let attempt = 0; attempt < 40; attempt++)
+      await http().get('/fixture/private').set('Cookie', expired).expect(401);
+    // Guesses, each a cookie of its own, count each.
+    const unknown = (attempt: number) =>
+      `__Host-shipkeep_session=${'Z'.repeat(41)}${String(attempt).padStart(2, '0')}`;
     let refused = 0;
     for (let attempt = 0; attempt < 40 && refused === 0; attempt++) {
-      const response = await http().get('/fixture/private').set('Cookie', unknown);
+      const response = await http().get('/fixture/private').set('Cookie', unknown(attempt));
       if (response.status === 429) refused = attempt;
       else expect(response.status).toBe(401);
     }
     expect(refused).toBeGreaterThan(0);
     const lookups = authenticate.mock.calls.length;
-    const held = await http().get('/fixture/private').set('Cookie', unknown).expect(429);
+    const held = await http().get('/fixture/private').set('Cookie', unknown(99)).expect(429);
     expect(held.headers['retry-after']).toBeDefined();
     // Turned away before the session lookup.
     expect(authenticate.mock.calls.length).toBe(lookups);
