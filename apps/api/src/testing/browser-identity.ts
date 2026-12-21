@@ -178,7 +178,10 @@ async function violations(page: Page, axe: () => AxeBuilder): Promise<string[]> 
     // A real one is found again each time.
     if (!found.length) return found;
     if (still || attempt === 5) {
-      await explain(page, violations, attempts);
+      // Help for whoever reads the run, which never takes the findings' place.
+      await explain(page, violations, attempts).catch((error: unknown) => {
+        process.stderr.write(`axe's findings could not be explained: ${String(error)}\n`);
+      });
       return found;
     }
   }
@@ -187,8 +190,9 @@ async function violations(page: Page, axe: () => AxeBuilder): Promise<string[]> 
 /**
  * What axe saw when it found something, in the log of the run: each attempt, axe's own words and the
  * elements it relates, where each element is and what covers its middle, the viewport, the scroll
- * and the fonts. Never a screenshot, the page's markup or the values axe quotes, which could hold
- * private values (#894).
+ * and the fonts. Elements are named by the selectors axe makes of the app's own ids and classes,
+ * which its templates write. Never a screenshot, the page's markup or the values axe quotes, which
+ * could hold private values (#894).
  */
 async function explain(
   page: Page,
@@ -198,16 +202,20 @@ async function explain(
   const nodes = violations.flatMap(({ id, nodes }) =>
     nodes.map((node) => ({
       rule: id,
-      target: node.target.join(' '),
+      // The page's own element, or one inside a frame, which the page's document cannot reach.
+      target: String(node.target.at(-1)),
+      framed: node.target.length > 1,
       // Its numbers and words, never a value of the page: axe quotes the attributes it judges.
       summary: (node.failureSummary ?? '').replace(/"[^"]*"/g, '"…"').slice(0, 400),
       related: [...node.any, ...node.all, ...node.none]
         .flatMap((check) => check.relatedNodes ?? [])
-        .map((related) => related.target.join(' '))
+        .map((related) => String(related.target.at(-1)))
         .slice(0, 4),
     })),
   );
-  const selectors = JSON.stringify(nodes.map(({ target }) => target));
+  const selectors = JSON.stringify(
+    nodes.filter(({ framed }) => !framed).map(({ target }) => target),
+  );
   const geometry: unknown = await page.evaluate(`(() => {
     const name = (el) => el ? el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + '.' + String(el.className).split(/\\s+/).slice(0, 4).join('.') : null;
     const where = ${selectors}.map((selector) => {
