@@ -44,6 +44,17 @@ Shipkeep is a self-hosted platform to deploy applications, databases and service
   <sub>A first deployment in the web UI, recorded on 17 December 2026 from <code>main</code> (7e4016a), not released yet, on a test lab of two Ubuntu 24.04 containers: one runs the control plane, installed from v0.1.0-beta.2 and upgraded to <code>main</code>, the other is the server, enrolled with the command the Servers page shows. Everything shown is real: both machines with their agents (the control plane machine runs one of its own), a real image started, and the server's CPU, memory, disk and network as its agent measured them. The wait during the deployment plays 10 times faster.</sub>
 </p>
 
+## Sponsors
+
+<a href="https://ishosting.com/en/vps">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/sponsors/ishosting-on-dark.svg">
+    <img alt="is*hosting" src="docs/assets/sponsors/ishosting-on-light.svg" height="32">
+  </picture>
+</a>
+
+is\*hosting sponsors Shipkeep's infrastructure.
+
 ## How it works
 
 ```mermaid
@@ -251,13 +262,4 @@ developer denial for `secret.write` there does not apply to unprotected environm
 To refresh it after changing routes or policy, run `pnpm nx test api -- -u`, then
 review the diff before committing.
 
-## Sponsors
 
-<a href="https://ishosting.com/en/vps">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/sponsors/ishosting-on-dark.svg">
-    <img alt="is*hosting" src="docs/assets/sponsors/ishosting-on-light.svg" height="32">
-  </picture>
-</a>
-
-is\*hosting sponsors Shipkeep's infrastructure.
