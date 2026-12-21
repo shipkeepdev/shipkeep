@@ -16,6 +16,7 @@ import { type BrandName } from '../shell/brands';
 import { Icon } from '../shell/icon';
 import { Brand } from '../ui/brand';
 import { T } from '../ui/i18n';
+import { Reveal } from '../ui/reveal';
 import { recoverOnEdit } from './form-recovery';
 import { required } from './validators';
 import { type RegistryCredentials as Stored, WorkspaceApi } from './workspace-api';
@@ -47,7 +48,7 @@ interface Loaded {
  */
 @Component({
   selector: 'sk-registry-credentials',
-  imports: [Brand, Icon, ReactiveFormsModule, T],
+  imports: [Reveal, Brand, Icon, ReactiveFormsModule, T],
   providers: [MutationRunner],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'flex min-w-0 flex-col gap-4' },
@@ -226,13 +227,15 @@ interface Loaded {
               <label for="registry-password" class="text-[12px] text-fg3">{{
                 'Password or access token' | t
               }}</label>
-              <input
-                id="registry-password"
-                class="input"
-                type="password"
-                formControlName="password"
-                autocomplete="new-password"
-              />
+              <sk-reveal>
+                <input
+                  id="registry-password"
+                  class="input"
+                  type="password"
+                  formControlName="password"
+                  autocomplete="new-password"
+                />
+              </sk-reveal>
             </div>
           </div>
           <span class="field-hint -mt-1">{{

@@ -21,6 +21,7 @@ import { type IconName } from '../shell/icons';
 import { Logo } from '../shell/logo';
 import { Brand } from '../ui/brand';
 import { I18n, LANGUAGES, T } from '../ui/i18n';
+import { Reveal } from '../ui/reveal';
 import { Notice } from '../ui/notice';
 import {
   AuthFormStore,
@@ -158,7 +159,7 @@ const METER = ['', 'weak', 'fair', 'good', 'strong'];
 /** Sign-in, sign-up, email verification and password reset, as in the design's auth screens. */
 @Component({
   selector: 'sk-auth-page',
-  imports: [Brand, Icon, Logo, NgTemplateOutlet, ReactiveFormsModule, RouterLink, T],
+  imports: [Reveal, Brand, Icon, Logo, NgTemplateOutlet, ReactiveFormsModule, RouterLink, T],
   providers: [AuthFormStore, MutationRunner],
   templateUrl: './auth-page.html',
   changeDetection: ChangeDetectionStrategy.OnPush,

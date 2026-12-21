@@ -15,6 +15,7 @@ import { SessionStore } from '../identity/session-store';
 import { Icon } from '../shell/icon';
 import { ShellContext } from '../shell/shell-context';
 import { Count, T } from '../ui/i18n';
+import { Reveal } from '../ui/reveal';
 
 import { Collection } from './collection';
 import { recoverOnEdit } from './form-recovery';
@@ -24,7 +25,7 @@ import { type OrganizationAllowance, WorkspaceApi } from './workspace-api';
 /** Organizations of the signed-in account, and creating one (password re-authentication). */
 @Component({
   selector: 'sk-organizations-page',
-  imports: [Count, Icon, ReactiveFormsModule, RouterLink, T],
+  imports: [Reveal, Count, Icon, ReactiveFormsModule, RouterLink, T],
   providers: [MutationRunner],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -153,14 +154,16 @@ import { type OrganizationAllowance, WorkspaceApi } from './workspace-api';
               <label for="organization-password" class="text-[12px] text-fg3">{{
                 'Your password' | t
               }}</label>
-              <input
-                id="organization-password"
-                class="input"
-                formControlName="password"
-                type="password"
-                autocomplete="current-password"
-                aria-describedby="organization-password-hint"
-              />
+              <sk-reveal>
+                <input
+                  id="organization-password"
+                  class="input"
+                  formControlName="password"
+                  type="password"
+                  autocomplete="current-password"
+                  aria-describedby="organization-password-hint"
+                />
+              </sk-reveal>
               <p id="organization-password-hint" class="text-[11.5px] text-dim">
                 {{ 'Creating an organization makes you its owner, so it needs your password.' | t }}
               </p>

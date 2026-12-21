@@ -192,6 +192,16 @@
   .input[aria-invalid='true'] {
     border-color: rgb(255 92 92 / 70%);
   }
+  /* A password field with its show button (ui/reveal.ts): the text stops before the button. */
+  .sk-reveal-input {
+    padding-right: 2.75rem !important;
+  }
+  .sk-reveal-button {
+    @apply absolute top-1/2 right-1.5 grid size-8 -translate-y-1/2 place-items-center rounded-md text-[16px] text-dim transition-colors hover:text-fg;
+  }
+  .sk-reveal-button[aria-pressed='true'] {
+    @apply text-fg2;
+  }
   /* The design's select (ui/select.ts): a button, then the list it opens above the page. */
   .sk-select-field {
     @apply flex items-center gap-2 text-left;

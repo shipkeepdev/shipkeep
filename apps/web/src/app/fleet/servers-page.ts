@@ -15,6 +15,7 @@ import { ageSeconds, bytes, nodeStatus, percent } from '../dashboard/format';
 import { MutationRunner } from '../identity/mutation-runner';
 import { PrivateClipboard } from '../identity/private-clipboard';
 import { I18n, T } from '../ui/i18n';
+import { Reveal } from '../ui/reveal';
 import { Collection } from '../workspace/collection';
 import { recoverOnEdit } from '../workspace/form-recovery';
 import { required } from '../workspace/validators';
@@ -54,6 +55,7 @@ const COLUMNS =
 @Component({
   selector: 'sk-servers-page',
   imports: [
+    Reveal,
     AgentUpgrades,
     ServerRemoval,
     NodeMetricsPanel,
@@ -363,13 +365,15 @@ sudo install -m 0600 /dev/stdin /etc/shipkeep/join-token</pre>
                   <label for="join-password" class="text-[12px] text-fg3">{{
                     'Password' | t
                   }}</label>
-                  <input
-                    id="join-password"
-                    class="input"
-                    type="password"
-                    formControlName="password"
-                    autocomplete="current-password"
-                  />
+                  <sk-reveal>
+                    <input
+                      id="join-password"
+                      class="input"
+                      type="password"
+                      formControlName="password"
+                      autocomplete="current-password"
+                    />
+                  </sk-reveal>
                 </div>
                 <div class="flex flex-col gap-1.5">
                   <label for="join-totp" class="text-[12px] text-fg3">{{

@@ -4,6 +4,7 @@ import { FormControl, type FormGroup, ReactiveFormsModule, Validators } from '@a
 import { passwordValidator } from '../identity/auth-form-store';
 import { MutationRunner } from '../identity/mutation-runner';
 import { T } from '../ui/i18n';
+import { Reveal } from '../ui/reveal';
 
 import type { Proof } from './access-api';
 
@@ -30,7 +31,7 @@ export function reauthProof(password: string, code: string): Proof {
  */
 @Component({
   selector: 'sk-reauth-form',
-  imports: [ReactiveFormsModule, T],
+  imports: [Reveal, ReactiveFormsModule, T],
   providers: [MutationRunner],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -44,14 +45,16 @@ export function reauthProof(password: string, code: string): Proof {
           <label [for]="prefix() + '-password'" class="text-[12px] text-fg3">{{
             'Your password' | t
           }}</label>
-          <input
-            [id]="prefix() + '-password'"
-            class="input"
-            type="password"
-            [formControl]="controls().password"
-            autocomplete="current-password"
-            maxlength="128"
-          />
+          <sk-reveal>
+            <input
+              [id]="prefix() + '-password'"
+              class="input"
+              type="password"
+              [formControl]="controls().password"
+              autocomplete="current-password"
+              maxlength="128"
+            />
+          </sk-reveal>
         </div>
         <div class="flex flex-col gap-1.5">
           <label [for]="prefix() + '-code'" class="text-[12px] text-fg3">{{

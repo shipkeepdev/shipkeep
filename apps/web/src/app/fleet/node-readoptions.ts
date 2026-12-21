@@ -14,6 +14,7 @@ import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { MutationRunner } from '../identity/mutation-runner';
 import { PrivateClipboard } from '../identity/private-clipboard';
 import { LocalDate, T } from '../ui/i18n';
+import { Reveal } from '../ui/reveal';
 import { required } from '../workspace/validators';
 
 import { FleetApi, type FleetNode, type NodeReadoption } from './fleet-api';
@@ -35,7 +36,7 @@ const SERIAL_COMMAND =
  */
 @Component({
   selector: 'sk-node-readoptions',
-  imports: [LocalDate, ReactiveFormsModule, T],
+  imports: [Reveal, LocalDate, ReactiveFormsModule, T],
   providers: [MutationRunner, PrivateClipboard],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -163,13 +164,15 @@ const SERIAL_COMMAND =
                           <label for="readopt-password" class="text-[12px] text-fg3">{{
                             'Password' | t
                           }}</label>
-                          <input
-                            id="readopt-password"
-                            class="input"
-                            type="password"
-                            formControlName="password"
-                            autocomplete="current-password"
-                          />
+                          <sk-reveal>
+                            <input
+                              id="readopt-password"
+                              class="input"
+                              type="password"
+                              formControlName="password"
+                              autocomplete="current-password"
+                            />
+                          </sk-reveal>
                         </div>
                         <div class="flex flex-col gap-1.5">
                           <label for="readopt-totp" class="text-[12px] text-fg3">{{

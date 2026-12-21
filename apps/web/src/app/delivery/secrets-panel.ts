@@ -3,6 +3,7 @@ import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angula
 
 import { MutationRunner } from '../identity/mutation-runner';
 import { T } from '../ui/i18n';
+import { Reveal } from '../ui/reveal';
 import { Collection } from '../workspace/collection';
 import { recoverOnEdit } from '../workspace/form-recovery';
 import { required } from '../workspace/validators';
@@ -12,7 +13,7 @@ import { DeliveryApi, type EnvironmentRef, type SecretMetadata } from './deliver
 /** Write-only secrets (SPEC 9): names and versions are listed, values are never shown. */
 @Component({
   selector: 'sk-secrets-panel',
-  imports: [ReactiveFormsModule, T],
+  imports: [Reveal, ReactiveFormsModule, T],
   providers: [MutationRunner],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -79,7 +80,9 @@ import { DeliveryApi, type EnvironmentRef, type SecretMetadata } from './deliver
         </div>
         <div>
           <label for="secret-value">{{ 'Value' | t }}</label>
-          <input id="secret-value" type="password" formControlName="value" autocomplete="off" />
+          <sk-reveal>
+            <input id="secret-value" type="password" formControlName="value" autocomplete="off" />
+          </sk-reveal>
         </div>
         <div>
           <button

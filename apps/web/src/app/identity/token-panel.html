@@ -119,16 +119,18 @@
         }
         <div>
           <label for="token-password">{{ 'Current password' | t }}</label>
-          <input
-            #firstField
-            id="token-password"
-            type="password"
-            autocomplete="current-password"
-            formControlName="password"
-            aria-describedby="token-password-error"
-            [attr.aria-invalid]="!!store.errorFor('password')"
-            required
-          />
+          <sk-reveal>
+            <input
+              #firstField
+              id="token-password"
+              type="password"
+              autocomplete="current-password"
+              formControlName="password"
+              aria-describedby="token-password-error"
+              [attr.aria-invalid]="!!store.errorFor('password')"
+              required
+            />
+          </sk-reveal>
           <p id="token-password-error" class="field-error">{{ store.errorFor('password') | t }}</p>
         </div>
         @if (store.mfaRequired()) {

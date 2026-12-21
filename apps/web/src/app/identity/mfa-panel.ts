@@ -15,6 +15,7 @@ import {
 import { ReactiveFormsModule } from '@angular/forms';
 
 import { Count, LocalDate, T } from '../ui/i18n';
+import { Reveal } from '../ui/reveal';
 import { SELECT_PARTS } from '../ui/select';
 
 import { MfaFormStore } from './mfa-form-store';
@@ -22,7 +23,7 @@ import { PrivateClipboard } from './private-clipboard';
 
 @Component({
   selector: 'sk-mfa-panel',
-  imports: [Count, LocalDate, ReactiveFormsModule, T, ...SELECT_PARTS],
+  imports: [Reveal, Count, LocalDate, ReactiveFormsModule, T, ...SELECT_PARTS],
   providers: [MfaFormStore, PrivateClipboard],
   templateUrl: './mfa-panel.html',
   changeDetection: ChangeDetectionStrategy.OnPush,

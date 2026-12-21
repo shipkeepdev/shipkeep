@@ -1669,6 +1669,7 @@ export const FR: Readonly<Record<string, string>> = {
   'Show more members': 'Afficher plus de membres',
   'Show more people': 'Afficher plus de personnes',
   'Show more tokens': 'Afficher plus de jetons',
+  'Show password': 'Afficher le mot de passe',
   'Sign in': 'Se connecter',
   'Sign in to manage your account security.':
     'Connectez-vous pour gérer la sécurité de votre compte.',

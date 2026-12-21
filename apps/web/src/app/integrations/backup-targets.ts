@@ -28,6 +28,7 @@ import { type BrandName } from '../shell/brands';
 import { Icon } from '../shell/icon';
 import { Brand } from '../ui/brand';
 import { T } from '../ui/i18n';
+import { Reveal } from '../ui/reveal';
 import { ConfirmByName } from '../workspace/confirm-by-name';
 import { recoverOnEdit } from '../workspace/form-recovery';
 import { required } from '../workspace/validators';
@@ -113,7 +114,16 @@ type Opened = { readonly id: string; readonly mode: 'details' | 'edit' | 'remove
  */
 @Component({
   selector: 'sk-backup-targets',
-  imports: [Brand, ConfirmByName, Icon, NgTemplateOutlet, ReactiveFormsModule, RecoveryKey, T],
+  imports: [
+    Reveal,
+    Brand,
+    ConfirmByName,
+    Icon,
+    NgTemplateOutlet,
+    ReactiveFormsModule,
+    RecoveryKey,
+    T,
+  ],
   providers: [MutationRunner],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'flex min-w-0 flex-col gap-4' },

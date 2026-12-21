@@ -382,14 +382,16 @@
         <label for="backup-target-secret" class="text-[12px] text-fg3">{{
           'Secret key' | t
         }}</label>
-        <input
-          id="backup-target-secret"
-          class="input"
-          type="password"
-          formControlName="secretAccessKey"
-          autocomplete="new-password"
-          aria-describedby="backup-target-key-hint"
-        />
+        <sk-reveal>
+          <input
+            id="backup-target-secret"
+            class="input"
+            type="password"
+            formControlName="secretAccessKey"
+            autocomplete="new-password"
+            aria-describedby="backup-target-key-hint"
+          />
+        </sk-reveal>
       </div>
     </div>
     <span id="backup-target-key-hint" class="field-hint mt-0">{{

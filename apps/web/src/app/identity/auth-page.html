@@ -427,19 +427,23 @@
         [name]="icon"
         class="absolute top-1/2 left-3 -translate-y-1/2 text-[16px] text-dim"
       />
-      <input
-        [id]="id"
-        [type]="type"
-        [formControlName]="id"
-        [placeholder]="placeholder | t"
-        [autocomplete]="autocomplete"
-        [attr.inputmode]="type === 'email' ? 'email' : null"
-        [attr.autocapitalize]="type === 'email' || id === 'code' || id === 'factor' ? 'none' : null"
-        [attr.spellcheck]="type === 'email' || id === 'code' || id === 'factor' ? 'false' : null"
-        [attr.aria-invalid]="!!store.errorFor(id)"
-        [attr.aria-describedby]="id + '-error'"
-        class="input py-[11px] pl-[38px] text-[14px]"
-      />
+      <sk-reveal>
+        <input
+          [id]="id"
+          [type]="type"
+          [formControlName]="id"
+          [placeholder]="placeholder | t"
+          [autocomplete]="autocomplete"
+          [attr.inputmode]="type === 'email' ? 'email' : null"
+          [attr.autocapitalize]="
+            type === 'email' || id === 'code' || id === 'factor' ? 'none' : null
+          "
+          [attr.spellcheck]="type === 'email' || id === 'code' || id === 'factor' ? 'false' : null"
+          [attr.aria-invalid]="!!store.errorFor(id)"
+          [attr.aria-describedby]="id + '-error'"
+          class="input py-[11px] pl-[38px] text-[14px]"
+        />
+      </sk-reveal>
     </span>
     @if (withMeter) {
       <span class="flex items-center gap-2" aria-hidden="true">
