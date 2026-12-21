@@ -1,9 +1,11 @@
 import {
+  afterNextRender,
   ChangeDetectionStrategy,
   Component,
   computed,
   effect,
   inject,
+  Injector,
   signal,
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
@@ -78,9 +80,10 @@ const UNDERWAY_MS = 3_000;
               [class.border-[#3A3A42]]="r === chosen()"
             >
               <div class="flex items-center justify-between gap-2">
+                <!-- The whole card opens the database: its name's link covers it. -->
                 <a
                   [routerLink]="r.link"
-                  class="relative z-10 truncate font-mono text-[13px] underline decoration-[#3A3A40] underline-offset-[3px]"
+                  class="truncate font-mono text-[13px] underline decoration-[#3A3A40] underline-offset-[3px] after:absolute after:inset-0 after:rounded-[14px]"
                   >{{ r.database.name }}</a
                 >
                 <span
@@ -112,18 +115,26 @@ const UNDERWAY_MS = 3_000;
                   r.database.server.name
                 }}</span>
               </div>
-              <!-- The card shows the backups of its database below; its name opens its page. -->
+              <!-- Its own control, above the card's link: the backups show below the list. -->
               <button
                 type="button"
-                class="flex items-center justify-between gap-3 text-left text-[12px] after:absolute after:inset-0 after:rounded-[14px]"
-                [attr.aria-pressed]="r === chosen()"
+                class="relative z-10 -mx-1.5 flex items-center justify-between gap-3 rounded-md px-1.5 py-1 text-left text-[12px] hover:bg-hover"
+                [attr.aria-expanded]="r === chosen()"
+                aria-controls="database-backups"
                 [attr.aria-label]="'Backups of {name}' | t: { name: r.database.name }"
                 (click)="choose(r)"
               >
                 <span class="text-mute">{{ 'Last backup' | t }}</span>
-                <span [class.text-mute]="r.last.dim" [style.color]="r.last.color">{{
-                  r.last.t | t: r.last.values
-                }}</span>
+                <span class="flex items-center gap-1.5">
+                  <span [class.text-mute]="r.last.dim" [style.color]="r.last.color">{{
+                    r.last.t | t: r.last.values
+                  }}</span>
+                  <sk-icon
+                    name="chevron-down"
+                    class="text-[13px] text-mute transition-transform"
+                    [class.rotate-180]="r === chosen()"
+                  />
+                </span>
               </button>
             </li>
           }
@@ -136,6 +147,7 @@ const UNDERWAY_MS = 3_000;
         }
         @if (chosen(); as c) {
           <sk-backup-panel
+            id="database-backups"
             [environment]="c.environment"
             [database]="c.database"
             [link]="c.link"
@@ -185,6 +197,7 @@ export class DatabasesPage {
       };
     }),
   );
+  private readonly injector = inject(Injector);
   private readonly wanted = signal<string | null>(null);
   /** The database whose backups show below: the one chosen, or the first. */
   protected readonly chosen = computed(() => {
@@ -209,8 +222,18 @@ export class DatabasesPage {
     void this.list.refresh();
   }
 
+  /** Shows the backups of that database below the list, and brings them into view. */
   protected choose({ database }: Row): void {
     this.wanted.set(database.id);
+    afterNextRender(
+      () => {
+        const still = globalThis.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        globalThis.document
+          .getElementById('database-backups')
+          ?.scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'start' });
+      },
+      { injector: this.injector },
+    );
   }
 
   private async read(): Promise<Answer> {

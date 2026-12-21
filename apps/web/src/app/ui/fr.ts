@@ -948,8 +948,6 @@ export const FR: Readonly<Record<string, string>> = {
   'The volume {name} is {percent} % full: {used} of {size}. Raise its size in shipkeep.yml and deploy, or remove files.':
     'Le volume {name} est plein à {percent} % : {used} sur {size}. Augmentez sa taille dans shipkeep.yml et déployez, ou supprimez des fichiers.',
   'the volume is not on the server any more': "le volume n'est plus sur le serveur",
-  'These apps use this database: {apps}. Remove it from their configuration and deploy them, or stop them, then delete it.':
-    'Ces apps utilisent cette base : {apps}. Retirez-la de leur configuration et déployez-les, ou arrêtez-les, puis supprimez-la.',
   'This account already owns as many organizations as it may. Ask the operator of this installation for more.':
     "Ce compte possède déjà autant d'organisations qu'il le peut. Demandez-en davantage à l'opérateur de cette installation.",
   'This database already runs the newest version offered.':
@@ -2857,4 +2855,7 @@ export const FR: Readonly<Record<string, string>> = {
     'Votre compte a un second facteur : le code que montre votre application, ou un code de récupération.',
   'Your account has a second factor: the code your app shows.':
     'Votre compte a un second facteur : le code que montre votre application.',
+  'These apps use this database:': 'Ces apps utilisent cette base :',
+  'Remove it from their configuration and deploy them, or stop them, then delete it.':
+    'Retirez-la de leur configuration et déployez-les, ou arrêtez-les, puis supprimez-la.',
 };

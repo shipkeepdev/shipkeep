@@ -518,6 +518,10 @@ describe('the Databases pages (ADR 0038)', () => {
       const alert = element().querySelector('[role=alert]')?.textContent.replace(/\s+/g, ' ') ?? '';
       expect(alert).toContain('Ces apps utilisent cette base : api-facturation.');
       expect(alert).not.toContain('secret words');
+      // Each app opens from the message: that is where the database is taken out.
+      const link = element().querySelector<HTMLAnchorElement>('[role=alert] a');
+      expect(link?.textContent.trim()).toBe('api-facturation');
+      expect(link?.getAttribute('href')).toMatch(new RegExp(`/applications/${APP}$`));
       // Refused before anything happened: it can be asked again at once.
       expect(button('Supprimer')?.disabled).toBe(false);
     });

@@ -1,8 +1,9 @@
 import { ChangeDetectionStrategy, Component, inject, input, output, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
 
 import { type EnvironmentRef } from '../delivery/delivery-api';
 import { type Text } from '../delivery/deployment-view';
-import { IdentityRequestError } from '../identity/identity-api';
+import { IdentityRequestError, type NamedApplication } from '../identity/identity-api';
 import { MutationRunner } from '../identity/mutation-runner';
 import { I18n, T } from '../ui/i18n';
 import { ConfirmByName } from '../workspace/confirm-by-name';
@@ -18,17 +19,29 @@ import { refusalOf } from './database-view';
  */
 @Component({
   selector: 'sk-database-danger',
-  imports: [ConfirmByName, T],
+  imports: [ConfirmByName, RouterLink, T],
   providers: [MutationRunner],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'flex min-w-0 flex-col gap-3.5' },
   template: `
-    @if (refusal() ?? runner.problem(); as problem) {
+    @if (inUse(); as apps) {
+      <!-- Each app that holds the database opens from here: that is where it is changed. -->
+      <div class="alert" role="alert">
+        {{ 'These apps use this database:' | t }}
+        @for (app of apps; track app.name; let last = $last) {
+          <a class="underline underline-offset-2" [routerLink]="app.link">{{ app.name }}</a
+          >{{ last ? '.' : ',' }}
+        }
+        {{
+          'Remove it from their configuration and deploy them, or stop them, then delete it.' | t
+        }}
+      </div>
+    } @else if (refusal() ?? runner.problem(); as problem) {
       <div class="alert" role="alert">{{ problem | t }}</div>
     }
     <div class="overflow-hidden rounded-2xl border border-[rgb(255_92_92/35%)] bg-black">
       <div class="flex items-center justify-between gap-4 px-5 py-4 max-sm:flex-wrap">
-        <div>
+        <div class="min-w-0 flex-1">
           <div class="text-[13.5px]">{{ 'Stop the database' | t }}</div>
           <div class="mt-[3px] text-[12px] text-mute2">
             {{
@@ -42,7 +55,7 @@ import { refusalOf } from './database-view';
           </div>
         </div>
         @if (stopping()) {
-          <div class="flex flex-wrap gap-2.5">
+          <div class="flex shrink-0 flex-wrap gap-2.5">
             <button
               class="btn btn-danger"
               type="button"
@@ -62,7 +75,7 @@ import { refusalOf } from './database-view';
           </div>
         } @else {
           <button
-            class="btn btn-danger"
+            class="btn btn-danger shrink-0"
             type="button"
             [disabled]="busy() || !can('stop')"
             (click)="ask('stop')"
@@ -74,7 +87,7 @@ import { refusalOf } from './database-view';
       <div
         class="flex items-center justify-between gap-4 border-t border-line2 px-5 py-4 max-sm:flex-wrap"
       >
-        <div>
+        <div class="min-w-0 flex-1">
           <div class="text-[13.5px]">{{ 'Delete the database' | t }}</div>
           <div class="mt-[3px] text-[12px] text-mute2">
             {{
@@ -88,7 +101,7 @@ import { refusalOf } from './database-view';
           </div>
         </div>
         <button
-          class="btn btn-danger"
+          class="btn btn-danger shrink-0"
           type="button"
           [disabled]="busy() || deleting() || !can('delete')"
           (click)="ask('delete')"
@@ -169,6 +182,10 @@ export class DatabaseDanger {
   protected readonly stopping = signal(false);
   protected readonly deleting = signal(false);
   protected readonly refusal = signal<string | null>(null);
+  /** The apps that keep the database from being deleted, each with its page. */
+  protected readonly inUse = signal<
+    readonly { readonly name: string; readonly link: readonly string[] }[] | null
+  >(null);
 
   protected can(action: DatabaseAction): boolean {
     return this.actions().includes(action);
@@ -181,6 +198,7 @@ export class DatabaseDanger {
   protected ask(question: 'stop' | 'delete'): void {
     this.runner.reset();
     this.refusal.set(null);
+    this.inUse.set(null);
     this.stopping.set(question === 'stop');
     this.deleting.set(question === 'delete');
     if (question === 'delete') void this.count();
@@ -205,7 +223,7 @@ export class DatabaseDanger {
 
   protected async remove(name: string): Promise<void> {
     const { id } = this.database();
-    let users: readonly string[] = [];
+    let users: readonly NamedApplication[] = [];
     const outcome = await this.runner.run({ delete: id, name }, async () => {
       try {
         return await this.api.remove(this.environment(), id, name);
@@ -223,15 +241,29 @@ export class DatabaseDanger {
     this.asked.emit();
   }
 
-  private explain(users: readonly string[]): void {
+  private explain(users: readonly NamedApplication[]): void {
     const code = this.runner.problemCode();
-    const known =
-      code === 'database_in_use' && users.length
-        ? this.i18n.t(
-            'These apps use this database: {apps}. Remove it from their configuration and deploy them, or stop them, then delete it.',
-            { apps: users.join(', ') },
-          )
-        : refusalOf(code);
+    if (code === 'database_in_use' && users.length) {
+      const { organizationId, projectId, environmentId } = this.environment();
+      this.inUse.set(
+        users.map(({ id, name }) => ({
+          name,
+          link: [
+            '/orgs',
+            organizationId,
+            'projects',
+            projectId,
+            'environments',
+            environmentId,
+            'applications',
+            id,
+          ],
+        })),
+      );
+      this.runner.reset();
+      return;
+    }
+    const known = refusalOf(code);
     if (!known) return;
     this.refusal.set(known);
     this.runner.reset();

@@ -48,8 +48,8 @@ export interface RequestProblem {
   readonly quota?: QuotaName;
   /** Why each server cannot run a database (ADR 0038). */
   readonly refusals?: readonly ServerRefusal[];
-  /** The applications that keep a database from being deleted, by name. */
-  readonly applications?: readonly string[];
+  /** The applications that keep a database from being deleted: their id and name, checked. */
+  readonly applications?: readonly NamedApplication[];
 }
 
 /** Why a server cannot run a database, one of a closed list. */
@@ -98,13 +98,24 @@ function apartApplications(value: unknown): ApartApplication[] | undefined {
   return apart.length === value.length ? apart : undefined;
 }
 
-function applicationNames(value: unknown): string[] | undefined {
+/** An application a refusal names. */
+export interface NamedApplication {
+  readonly id: string;
+  readonly name: string;
+}
+
+function applicationNames(value: unknown): NamedApplication[] | undefined {
   if (!Array.isArray(value) || value.length > 1000) return undefined;
-  const names = value.flatMap((item: unknown) => {
-    const name = (item as { name?: unknown } | null)?.name;
-    return typeof name === 'string' && APPLICATION_NAME.test(name) ? [name] : [];
+  const named = value.flatMap((item: unknown) => {
+    const { id, name } = (item ?? {}) as { id?: unknown; name?: unknown };
+    return typeof id === 'string' &&
+      UUID.test(id) &&
+      typeof name === 'string' &&
+      APPLICATION_NAME.test(name)
+      ? [{ id, name }]
+      : [];
   });
-  return names.length === value.length ? names : undefined;
+  return named.length === value.length ? named : undefined;
 }
 
 /** An organization named by a refusal: its id, name and slug, checked. */
