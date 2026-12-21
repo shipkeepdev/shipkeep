@@ -61,6 +61,9 @@ describe('identity keyboard access in Chromium', () => {
       await focused(page.getByRole('link', { name: 'Forgot?' }));
       await page.keyboard.press('Tab');
       await focused(page.getByLabel('Password', { exact: true }));
+      // The password's own button, which shows what was typed, is reached from the keyboard too.
+      await page.keyboard.press('Tab');
+      await focused(page.getByRole('button', { name: 'Show password', exact: true }));
       await page.keyboard.press('Tab');
       await focused(page.getByRole('button', { name: 'Sign in', exact: true }));
       await page.keyboard.press('Enter');

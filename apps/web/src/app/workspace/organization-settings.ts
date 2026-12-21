@@ -21,7 +21,7 @@ const settingsForm = () =>
   providers: [MutationRunner],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <section aria-labelledby="organization-settings-title" class="mt-8 border-t border-line pt-6">
+    <section aria-labelledby="organization-settings-title">
       <h2 id="organization-settings-title">{{ 'Settings' | t }}</h2>
       @if (runner.problem(); as problem) {
         <div class="feedback" role="alert">

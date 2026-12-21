@@ -1,4 +1,4 @@
-<section class="border-b border-line py-8" aria-labelledby="token-title">
+<section aria-labelledby="token-title">
   <h2 #heading id="token-title" tabindex="-1">{{ 'API tokens' | t }}</h2>
   <p class="mb-5 text-sm text-muted">
     {{
@@ -197,7 +197,7 @@
   }
 
   @if (store.state() === 'loading') {
-    <p class="border-y border-line py-5 text-muted" role="status">
+    <p class="border-t border-line pt-5 text-muted" role="status">
       {{ 'Loading API tokens…' | t }}
     </p>
   } @else if (store.state() === 'unavailable') {
@@ -312,7 +312,7 @@
         </table>
       </div>
     } @else {
-      <p class="border-y border-line py-5 text-sm text-muted">
+      <p class="border-t border-line pt-5 text-sm text-muted">
         {{
           (store.page()
             ? 'There are no more tokens on this page.'

@@ -14,7 +14,7 @@ import { ReauthForm, reauthControls } from './reauth-form';
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (!tokens.denied()) {
-      <section aria-labelledby="project-tokens-title" class="mt-8 border-t border-line pt-6">
+      <section aria-labelledby="project-tokens-title">
         <h2 id="project-tokens-title">{{ 'API tokens of this project' | t }}</h2>
         @if (notice(); as text) {
           <p role="status" class="feedback">{{ text | t }}</p>

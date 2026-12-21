@@ -580,6 +580,10 @@
   .legacy-form label {
     @apply mb-2 block text-[12.5px] text-[#c9c9cc];
   }
+  /* A section's title stands apart from its first field. */
+  .legacy-form section > h2:first-child {
+    @apply mb-4;
+  }
   .legacy-form input:not([type='checkbox']),
   .legacy-form select,
   .legacy-form textarea {

@@ -33,7 +33,7 @@ const email: ValidatorFn = (control) => Validators.email(control);
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (!bindings.denied()) {
-      <section aria-labelledby="bindings-title" class="mt-8 border-t border-line pt-6">
+      <section aria-labelledby="bindings-title">
         <h2 id="bindings-title">{{ 'Access' | t }}</h2>
         @if (scope().environmentId) {
           <p class="page-intro">
