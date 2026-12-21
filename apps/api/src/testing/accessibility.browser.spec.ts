@@ -140,6 +140,49 @@ describe('identity keyboard access in Chromium', () => {
     }
   });
 
+  it("keeps a select's list inside a short screen, with the option reached in sight", async () => {
+    const context = await fixture.newContext();
+    const page: Page = await context.newPage();
+    const height = 200;
+    try {
+      await createAccount(page, fixture.messages, 'keyboard-select@example.com');
+      await page.getByRole('link', { name: 'API tokens', exact: true }).click();
+      await page.getByRole('button', { name: 'Create API token', exact: true }).click();
+      const lifetime = page.getByRole('combobox', { name: 'Expires after' });
+      await page.setViewportSize({ width: 390, height });
+      // The button in the middle of the screen: neither side has room for the four lifetimes.
+      await lifetime.evaluate((element: { scrollIntoView(options: object): void }) => {
+        element.scrollIntoView({ block: 'center' });
+      });
+      await lifetime.focus();
+      await page.keyboard.press('Enter');
+      const list = page.getByRole('listbox');
+      await list.waitFor();
+      const inside = async (locator: Locator) => {
+        const box = await locator.boundingBox();
+        return !!box && box.y >= 0 && box.y + box.height <= height;
+      };
+      // Neither side of the button has room for the whole list: the case to hold.
+      const button = await lifetime.boundingBox();
+      const whole = await list.evaluate(
+        (element: { scrollHeight: number }) => element.scrollHeight,
+      );
+      expect(button).not.toBeNull();
+      if (button) {
+        expect(button.y).toBeLessThan(whole);
+        expect(height - button.y - button.height).toBeLessThan(whole);
+      }
+      await expect.poll(() => inside(list)).toBe(true);
+      await page.keyboard.press('End');
+      await expect.poll(() => inside(list.getByRole('option', { name: '90 days' }))).toBe(true);
+      await page.keyboard.press('Escape');
+      await list.waitFor({ state: 'detached' });
+      await focused(lifetime);
+    } finally {
+      await context.close();
+    }
+  });
+
   it('reaches a screen table that a phone has to scroll, and adds no tab stop on a wide screen', async () => {
     const context = await fixture.newContext();
     const page: Page = await context.newPage();

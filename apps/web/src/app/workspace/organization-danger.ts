@@ -18,6 +18,7 @@ import { ReauthForm, reauthControls } from '../access/reauth-form';
 import { type TransferTargetPage, TransferTargets } from '../access/transfer-targets';
 import { type BackupTarget, BackupTargetsApi } from '../integrations/backup-targets-api';
 import { I18n, T } from '../ui/i18n';
+import { SELECT_PARTS } from '../ui/select';
 import { ScrollRegion } from '../ui/scroll-region';
 
 import { ShellContext } from '../shell/shell-context';
@@ -37,7 +38,15 @@ type DeletionStep = 'idle' | 'confirm' | 'delete' | 'cancel';
  */
 @Component({
   selector: 'sk-organization-danger',
-  imports: [ConfirmByName, ReactiveFormsModule, ReauthForm, RouterLink, ScrollRegion, T],
+  imports: [
+    ConfirmByName,
+    ReactiveFormsModule,
+    ReauthForm,
+    RouterLink,
+    ScrollRegion,
+    T,
+    ...SELECT_PARTS,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'flex min-w-0 flex-col gap-3.5' },
   template: `
@@ -152,19 +161,16 @@ type DeletionStep = 'idle' | 'confirm' | 'delete' | 'cancel';
                 <label for="transfer-ownership-target" class="text-[12px] text-fg3">{{
                   'New owner' | t
                 }}</label>
-                <select
-                  id="transfer-ownership-target"
-                  class="input"
-                  [formControl]="form.controls.target"
-                >
+                <sk-select id="transfer-ownership-target" [formControl]="form.controls.target">
                   @for (admin of admins(); track admin.id) {
-                    <option [value]="admin.id">
-                      {{
+                    <sk-option
+                      [value]="admin.id"
+                      [label]="
                         admin.displayName ? admin.displayName + ' · ' + admin.email : admin.email
-                      }}
-                    </option>
+                      "
+                    />
                   }
-                </select>
+                </sk-select>
                 @if (more(); as cursor) {
                   <button class="btn btn-sm self-start" type="button" (click)="load(cursor)">
                     {{ 'Read more members' | t }}

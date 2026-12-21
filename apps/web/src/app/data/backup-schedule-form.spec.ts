@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 
 import { I18n } from '../ui/i18n';
+import { choose, shown } from '../ui/select-testing';
 
 import { BackupScheduleForm } from './backup-schedule-form';
 
@@ -15,9 +16,9 @@ describe('choosing when a database is backed up', () => {
     const root = fixture.nativeElement as HTMLElement;
     return {
       saved,
-      field: (id: string) => root.querySelector<HTMLInputElement | HTMLSelectElement>(`#${id}`),
+      field: (id: string) => root.querySelector<HTMLInputElement>(`#${id}`),
       give: (id: string, value: string, event = 'input') => {
-        const field = root.querySelector<HTMLInputElement | HTMLSelectElement>(`#${id}`);
+        const field = root.querySelector<HTMLInputElement>(`#${id}`);
         if (!field) throw new Error(`missing ${id}`);
         field.value = value;
         field.dispatchEvent(new Event(event));
@@ -48,13 +49,13 @@ describe('choosing when a database is backed up', () => {
     expect(form.saved).toEqual([{ cron: '45 5 * * *', keep: 30, restoreTests: false }]);
     // Somebody else changed it meanwhile: that one is shown.
     form.read({ cron: '0 4 * * 1', keep: 7 });
-    expect(form.field('schedule-every')?.value).toBe('week');
+    expect(shown('schedule-every')).toBe('Every week');
     expect(form.field('schedule-time')?.value).toBe('04:00');
   });
 
-  it('goes from a choice to its five fields, and sends nothing incomplete', () => {
+  it('goes from a choice to its five fields, and sends nothing incomplete', async () => {
     const form = open(null);
-    form.give('schedule-every', 'other', 'change');
+    await choose('schedule-every', 'Another rhythm');
     expect(form.field('schedule-cron')?.value).toBe('0 2 * * *');
     form.give('schedule-cron', '  ');
     expect(form.blocked()).toBe(true);

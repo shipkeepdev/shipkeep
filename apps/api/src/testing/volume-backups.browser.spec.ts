@@ -9,6 +9,7 @@ import {
 } from '../modules/backups/application/ports';
 import { PrismaUnitOfWork } from '../platform/prisma/prisma-unit-of-work';
 
+import { choose, chosen } from './browser-select';
 import { browserApp } from './browser-app';
 import {
   accessible,
@@ -269,7 +270,7 @@ describe('backups of volumes in Chromium', () => {
       // Another server takes every volume, and one has no backup.
       await enter('Move to another server');
       const move = page.getByRole('region', { name: 'Move to another server', exact: true });
-      await move.getByRole('combobox', { name: 'Server' }).selectOption({ label: 'edge-2' });
+      await choose(move.getByRole('combobox', { name: 'Server' }), { label: 'edge-2' });
       await move
         .getByText('there is none yet of: cache. Back up first.', { exact: false })
         .waitFor();
@@ -281,7 +282,7 @@ describe('backups of volumes in Chromium', () => {
       await ended();
       // It is chosen as soon as it can be, and the name is all that lacks.
       await expect
-        .poll(() => move.getByRole('combobox', { name: 'Volume cache' }).inputValue(), {
+        .poll(() => chosen(move.getByRole('combobox', { name: 'Volume cache' })), {
           timeout: 15_000,
         })
         .not.toBe('');

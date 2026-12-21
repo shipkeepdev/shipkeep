@@ -160,10 +160,10 @@
             @if (store.mode() !== 'enable') {
               <div>
                 <label for="mfa-kind">{{ 'Code type' | t }}</label
-                ><select id="mfa-kind" formControlName="factorKind">
-                  <option value="totp">{{ 'Authenticator code' | t }}</option>
-                  <option value="recovery">{{ 'Recovery code' | t }}</option>
-                </select>
+                ><sk-select id="mfa-kind" formControlName="factorKind">
+                  <sk-option value="totp" [label]="'Authenticator code' | t" />
+                  <sk-option value="recovery" [label]="'Recovery code' | t" />
+                </sk-select>
               </div>
             }
             <div>

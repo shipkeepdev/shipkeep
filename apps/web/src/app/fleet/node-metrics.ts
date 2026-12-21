@@ -11,6 +11,7 @@ import {
 import type { MetricsRange } from '../delivery/delivery-api';
 import { formatMetric, MetricChart, type MetricPoint } from '../delivery/metric-chart';
 import { I18n, T } from '../ui/i18n';
+import { SELECT_PARTS } from '../ui/select';
 
 import { FleetApi, type FleetNode, type NodeMetrics } from './fleet-api';
 
@@ -21,7 +22,7 @@ import { FleetApi, type FleetNode, type NodeMetrics } from './fleet-api';
  */
 @Component({
   selector: 'sk-node-metrics',
-  imports: [MetricChart, T],
+  imports: [MetricChart, T, ...SELECT_PARTS],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section class="flex flex-col gap-3" aria-labelledby="node-metrics-title">
@@ -30,16 +31,17 @@ import { FleetApi, type FleetNode, type NodeMetrics } from './fleet-api';
           <h2 id="node-metrics-title" class="text-[15px] font-medium">{{ 'Metrics' | t }}</h2>
           @if (nodes().length > 1) {
             <label class="sr-only" for="node-metrics-server">{{ 'Server' | t }}</label>
-            <select
+            <sk-select
               id="node-metrics-server"
-              class="rounded-lg border border-ctl bg-black px-2 py-1 font-mono text-[12.5px] text-fg2"
+              compact
+              mono
               [value]="current()?.id ?? ''"
-              (change)="pick($any($event.target).value)"
+              (valueChange)="pick($event)"
             >
               @for (n of nodes(); track n.id) {
-                <option [value]="n.id">{{ n.name }}</option>
+                <sk-option [value]="n.id" [label]="n.name" />
               }
-            </select>
+            </sk-select>
           } @else if (current(); as n) {
             <span class="font-mono text-[12.5px] text-fg3">{{ n.name }}</span>
           }
@@ -177,8 +179,8 @@ export class NodeMetricsPanel {
     });
   }
 
-  protected pick(nodeId: string): void {
-    this.picked.set(nodeId);
+  protected pick(nodeId: unknown): void {
+    this.picked.set(String(nodeId));
   }
 
   protected first(

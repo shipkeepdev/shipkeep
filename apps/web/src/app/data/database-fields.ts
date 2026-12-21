@@ -13,6 +13,7 @@ import { runsApplications } from '../fleet/fleet-api';
 import { ShellContext } from '../shell/shell-context';
 import { T } from '../ui/i18n';
 import { instanceIds } from '../ui/instance-ids';
+import { SELECT_PARTS } from '../ui/select';
 
 import { type Engine } from './database-api';
 import { type DatabaseForm, NAME_LENGTH, type Place } from './database-form';
@@ -22,7 +23,7 @@ import { exampleName, SIZES } from './database-view';
 /** What a new database is: its name, its place and its size, created empty or from a backup. */
 @Component({
   selector: 'sk-database-fields',
-  imports: [DatabaseSizes, ReactiveFormsModule, T],
+  imports: [DatabaseSizes, ReactiveFormsModule, T, ...SELECT_PARTS],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div [formGroup]="form()" class="flex flex-col gap-3.5">
@@ -57,37 +58,36 @@ import { exampleName, SIZES } from './database-view';
           <label [attr.for]="ids + '-place'" class="text-[12px] text-fg3">{{
             'Environment' | t
           }}</label>
-          <select [id]="ids + '-place'" class="input" formControlName="place">
+          <sk-select [id]="ids + '-place'" formControlName="place">
             @for (place of places(); track place.key) {
-              <option [value]="place.key">{{ place.label }}</option>
+              <sk-option [value]="place.key" [label]="place.label" />
             }
-          </select>
+          </sk-select>
         </div>
         <div class="flex flex-col gap-1.5">
           <label [attr.for]="ids + '-version'" class="text-[12px] text-fg3">{{
             'Version' | t
           }}</label>
-          <select [id]="ids + '-version'" class="input" formControlName="major">
+          <sk-select [id]="ids + '-version'" formControlName="major">
             @for (version of versions(); track version) {
-              <option [value]="version">{{ version }}</option>
+              <sk-option [value]="version" [label]="version" />
             }
-          </select>
+          </sk-select>
         </div>
       </div>
 
       <div class="flex flex-col gap-1.5">
         <label [attr.for]="ids + '-server'" class="text-[12px] text-fg3">{{ 'Server' | t }}</label>
-        <select
+        <sk-select
           [id]="ids + '-server'"
-          class="input"
           formControlName="serverId"
-          [attr.aria-describedby]="ids + '-server-hint'"
+          [ariaDescribedby]="ids + '-server-hint'"
         >
-          <option value="">{{ 'Chosen automatically' | t }}</option>
+          <sk-option value="" [label]="'Chosen automatically' | t" />
           @for (server of servers(); track server.id) {
-            <option [value]="server.id">{{ server.name }}</option>
+            <sk-option [value]="server.id" [label]="server.name" />
           }
-        </select>
+        </sk-select>
         <span [id]="ids + '-server-hint'" class="field-hint mt-0">{{
           'It keeps the data, and the database stays on it.' | t
         }}</span>

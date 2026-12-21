@@ -8,6 +8,7 @@ import { EVENT_SOURCE } from '../delivery/live-events';
 import { IDENTITY_FETCH } from '../identity/identity-api';
 import { PRIVATE_CLIPBOARD } from '../identity/private-clipboard';
 import { I18n } from '../ui/i18n';
+import { choose, offered, valueOf } from '../ui/select-testing';
 
 import { type Database } from './database-api';
 import { DatabasesPage } from './databases-page';
@@ -966,10 +967,7 @@ describe('the Databases pages (ADR 0038)', () => {
       await open(`${detail}?section=backups`);
       expect(text()).toContain('This database is not backed up');
       await press('Set a schedule');
-      const every = element().querySelector<HTMLSelectElement>('#schedule-every');
-      if (!every) throw new Error('missing choice');
-      every.value = 'week';
-      every.dispatchEvent(new Event('change'));
+      await choose('schedule-every', { value: 'week' });
       await settle();
       const time = element().querySelector<HTMLInputElement>('#schedule-time');
       if (!time) throw new Error('missing time');
@@ -1229,10 +1227,10 @@ describe('the Databases pages (ADR 0038)', () => {
 
   describe('creating one', () => {
     const type = (id: string, value: string) => {
-      const field = element().querySelector<HTMLInputElement | HTMLSelectElement>(`[id$="-${id}"]`);
+      const field = element().querySelector<HTMLInputElement>(`[id$="-${id}"]`);
       if (!field) throw new Error(`no field ${id}`);
       field.value = value;
-      field.dispatchEvent(new Event(field instanceof HTMLSelectElement ? 'change' : 'input'));
+      field.dispatchEvent(new Event('input'));
       field.dispatchEvent(new Event('blur'));
     };
     const alert = () =>
@@ -1253,10 +1251,14 @@ describe('the Databases pages (ADR 0038)', () => {
         ['cores', '1'],
         ['memoryGib', '1'],
         ['diskGib', '10'],
-      ])
-        expect(element().querySelector<HTMLInputElement>(`[id$="-${id}"]`)?.value).toBe(value);
+      ]) {
+        const field = element().querySelector<HTMLElement>(`[id$="-${id}"]`);
+        expect(field instanceof HTMLInputElement ? field.value : field?.dataset['value']).toBe(
+          value,
+        );
+      }
       type('name', 'pg-factures');
-      type('version', '17');
+      await choose(element().querySelector('[id$="-version"]')?.id ?? '', { value: '17' });
       type('cores', '0.5');
       type('memoryGib', '2');
       await press('Create the database');
@@ -1281,8 +1283,8 @@ describe('the Databases pages (ADR 0038)', () => {
         });
       const chosen = () =>
         element().querySelector<HTMLInputElement>('input[name=database-engine]:checked')?.id;
-      const versions = () =>
-        [...element().querySelectorAll('[id$="-version"] option')].map((one) => one.textContent);
+      const version = () => element().querySelector('[id$="-version"]')?.id ?? '';
+      const versions = () => offered(version());
       await open(`/orgs/${ORG}/databases/new?engine=mysql`);
       expect(chosen()).toBe('database-engine-mysql');
       expect(versions()).toEqual(['9.7', '8.4']);
@@ -1301,7 +1303,7 @@ describe('the Databases pages (ADR 0038)', () => {
       element().querySelector<HTMLInputElement>('#database-engine-mariadb')?.click();
       await settle();
       expect(versions()).toEqual(['12.3', '11.8']);
-      expect(element().querySelector<HTMLInputElement>('[id$="-version"]')?.value).toBe('12.3');
+      expect(valueOf(version())).toBe('12.3');
       await press('Create the database');
       expect(body).toMatchObject({
         name: 'ma-base',

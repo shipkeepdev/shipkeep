@@ -3,6 +3,7 @@ import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 
 import { MutationRunner } from '../identity/mutation-runner';
 import { T } from '../ui/i18n';
+import { SELECT_PARTS } from '../ui/select';
 
 import { ResourceSettings } from './resource-settings';
 import { displayName, required, slug } from './validators';
@@ -18,7 +19,7 @@ const settingsForm = () =>
 /** A project's name, slug and how the UI writes to `shipkeep.yml` (`project.update`). */
 @Component({
   selector: 'sk-project-settings',
-  imports: [ReactiveFormsModule, T],
+  imports: [ReactiveFormsModule, T, ...SELECT_PARTS],
   providers: [MutationRunner],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -49,10 +50,10 @@ const settingsForm = () =>
         </div>
         <div>
           <label for="project-settings-git">{{ 'Changes to shipkeep.yml' | t }}</label>
-          <select id="project-settings-git" formControlName="gitWriteMode">
-            <option value="pull_request">{{ 'Open a pull request' | t }}</option>
-            <option value="commit">{{ 'Commit directly' | t }}</option>
-          </select>
+          <sk-select id="project-settings-git" formControlName="gitWriteMode">
+            <sk-option value="pull_request" [label]="'Open a pull request' | t" />
+            <sk-option value="commit" [label]="'Commit directly' | t" />
+          </sk-select>
         </div>
         <div>
           <button

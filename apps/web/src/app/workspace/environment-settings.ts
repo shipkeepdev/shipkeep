@@ -3,6 +3,7 @@ import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 
 import { MutationRunner } from '../identity/mutation-runner';
 import { T } from '../ui/i18n';
+import { SELECT_PARTS } from '../ui/select';
 
 import { ResourceSettings } from './resource-settings';
 import { required, slug } from './validators';
@@ -19,7 +20,7 @@ const settingsForm = () =>
 /** An environment's name, kind, failover policy and protection (`environment.update`). */
 @Component({
   selector: 'sk-environment-settings',
-  imports: [ReactiveFormsModule, T],
+  imports: [ReactiveFormsModule, T, ...SELECT_PARTS],
   providers: [MutationRunner],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -46,17 +47,17 @@ const settingsForm = () =>
         </div>
         <div>
           <label for="environment-settings-kind">{{ 'Kind' | t }}</label>
-          <select id="environment-settings-kind" formControlName="kind">
-            <option value="standard">{{ 'Standard' | t }}</option>
-            <option value="preview">{{ 'Preview' | t }}</option>
-          </select>
+          <sk-select id="environment-settings-kind" formControlName="kind">
+            <sk-option value="standard" [label]="'Standard' | t" />
+            <sk-option value="preview" [label]="'Preview' | t" />
+          </sk-select>
         </div>
         <div>
           <label for="environment-settings-failover">{{ 'When a server is lost' | t }}</label>
-          <select id="environment-settings-failover" formControlName="failoverPolicy">
-            <option value="none">{{ 'Do nothing automatically' | t }}</option>
-            <option value="restore-from-backup">{{ 'Restore from backup' | t }}</option>
-          </select>
+          <sk-select id="environment-settings-failover" formControlName="failoverPolicy">
+            <sk-option value="none" [label]="'Do nothing automatically' | t" />
+            <sk-option value="restore-from-backup" [label]="'Restore from backup' | t" />
+          </sk-select>
         </div>
         <div class="flex items-start gap-2.5">
           <input

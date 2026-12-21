@@ -11,6 +11,7 @@ import { DEFAULT_VOLUME } from '../delivery/volume-view.spec-helpers';
 import { IDENTITY_FETCH } from '../identity/identity-api';
 import { PRIVATE_CLIPBOARD } from '../identity/private-clipboard';
 import { I18n } from '../ui/i18n';
+import { choose } from '../ui/select-testing';
 
 const ORG = '0190f5a8-7b1c-7e2d-8f3a-0000000000aa';
 const NODE = '0190f5a8-7b1c-7e2d-8f3a-0000000000bb';
@@ -659,10 +660,7 @@ describe('servers page', () => {
     expect(panel()).toContain('10 GiB');
     expect(panel()).toContain('1.5 KiB/s');
     expect(panel()).toContain('out 512 B/s');
-    const select = element().querySelector<HTMLSelectElement>('#node-metrics-server');
-    if (!select) throw new Error('missing server choice');
-    select.value = other.id;
-    select.dispatchEvent(new Event('change'));
+    await choose('node-metrics-server', { value: other.id });
     await settle();
     expect(requests.at(-1)?.path).toBe(`${BASE}/nodes/${other.id}/metrics`);
     expect(panel()).toContain('1.00 CPU');

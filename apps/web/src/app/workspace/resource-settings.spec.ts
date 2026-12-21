@@ -4,6 +4,7 @@ import { RouterTestingHarness } from '@angular/router/testing';
 
 import { appRoutes } from '../app.routes';
 import { IDENTITY_FETCH } from '../identity/identity-api';
+import { choose as pick, valueOf } from '../ui/select-testing';
 
 const ORG = '0190f5a8-7b1c-7e2d-8f3a-0000000000aa';
 const OTHER_ORG = '0190f5a8-7b1c-7e2d-8f3a-0000000000a1';
@@ -100,10 +101,8 @@ describe('resource settings', () => {
     input.dispatchEvent(new Event('input'));
     harness.fixture.detectChanges();
   }
-  function choose(id: string, value: string): void {
-    const select = control(id);
-    select.value = value;
-    select.dispatchEvent(new Event('change'));
+  async function choose(id: string, value: string): Promise<void> {
+    await pick(id, { value });
     harness.fixture.detectChanges();
   }
   function saveButton(): HTMLButtonElement {
@@ -253,8 +252,8 @@ describe('resource settings', () => {
     routes[`POST ${PROJECT_PATH}/settings`] = (body) => json({ ...project, ...body });
     await harness.navigateByUrl(`/orgs/${ORG}/projects/${PROJECT}`);
     await settle();
-    expect(control('project-settings-git').value).toBe('pull_request');
-    choose('project-settings-git', 'commit');
+    expect(valueOf('project-settings-git')).toBe('pull_request');
+    await choose('project-settings-git', 'commit');
     await save();
     expect(posts).toEqual([
       {
@@ -273,7 +272,7 @@ describe('resource settings', () => {
     expect(box.checked).toBe(true);
     box.checked = false;
     box.dispatchEvent(new Event('change'));
-    choose('environment-settings-failover', 'restore-from-backup');
+    await choose('environment-settings-failover', 'restore-from-backup');
     await save();
     expect(posts).toEqual([
       {

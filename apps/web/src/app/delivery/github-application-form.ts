@@ -17,6 +17,7 @@ import { type GithubRepository, GithubApi } from '../integrations/github-api';
 import { Icon } from '../shell/icon';
 import { Brand } from '../ui/brand';
 import { T } from '../ui/i18n';
+import { SELECT_PARTS } from '../ui/select';
 
 import { type Application, DeliveryApi, type EnvironmentRef } from './delivery-api';
 
@@ -48,7 +49,7 @@ const REFUSALS: Readonly<Record<string, string>> = {
  */
 @Component({
   selector: 'sk-github-application-form',
-  imports: [Brand, Icon, ReactiveFormsModule, RouterLink, T],
+  imports: [Brand, Icon, ReactiveFormsModule, RouterLink, T, ...SELECT_PARTS],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section class="card flex flex-col gap-3 p-5" aria-labelledby="github-create-title">
@@ -106,16 +107,16 @@ const REFUSALS: Readonly<Record<string, string>> = {
                 <label for="github-repository" class="text-[12.5px] text-mute2">{{
                   'Repository' | t
                 }}</label>
-                <select
+                <sk-select
                   id="github-repository"
-                  class="input font-mono text-[12.5px]"
+                  mono
                   formControlName="repository"
-                  (change)="chooseRepository()"
+                  (valueChange)="chooseRepository()"
                 >
                   @for (r of repositories(); track r.id) {
-                    <option [value]="key(r)">{{ r.fullName }}</option>
+                    <sk-option [value]="key(r)" [label]="r.fullName" />
                   }
-                </select>
+                </sk-select>
               </div>
               <div class="flex min-w-0 flex-col gap-1">
                 <label for="github-branch" class="text-[12.5px] text-mute2">{{
