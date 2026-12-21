@@ -250,3 +250,14 @@ evaluated with `protected: true`), not every resource configuration: for example
 developer denial for `secret.write` there does not apply to unprotected environments.
 To refresh it after changing routes or policy, run `pnpm nx test api -- -u`, then
 review the diff before committing.
+
+## Sponsors
+
+<a href="https://ishosting.com/en/vps">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/sponsors/ishosting-on-dark.svg">
+    <img alt="is*hosting" src="docs/assets/sponsors/ishosting-on-light.svg" height="32">
+  </picture>
+</a>
+
+is\*hosting sponsors Shipkeep's infrastructure.
