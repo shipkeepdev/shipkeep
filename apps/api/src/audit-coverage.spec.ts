@@ -43,6 +43,8 @@ const AUDITED: Readonly<Record<string, readonly string[]>> = {
   'POST /auth/verify': ['identity.email_verified'],
   'POST /organizations': ['organization.created', 'organization.dpa_accepted'],
   'POST /organizations/:organizationId/confirmations': ['confirmation.issued'],
+  'POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/confirmations':
+    ['confirmation.issued'],
   'POST /organizations/:organizationId/delete': [
     'organization.deletion_requested',
     'deployment.cancelled',
