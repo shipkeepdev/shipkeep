@@ -8,7 +8,7 @@ Static marketing page, deployed on Vercel at <https://shipkeep.dev> (project `sh
 - **Nothing is loaded from another site** (#210): a visitor's browser asks no third party for anything, so none of them sees the visit.
   - `fonts/` holds Geist and Geist Mono, copied from `@fontsource-variable/geist` and `@fontsource-variable/geist-mono` (OFL-1.1, license beside them), and a cut of the Tabler Icons font with only the icons the pages use (MIT).
   - `logos/` holds the brand marks, Simple Icons SVG files (CC0-1.0) in the greys of the page: `<slug>.svg`, and `<slug>-on.svg` for the light mark of a service while it is lit (CSS, `li.on`).
-  - `sponsors/` holds the sponsors' own marks, as each sponsor gave them: `<name>-on-dark.svg` for the dark page, and `<name>-on-light.svg`, shown in the light theme with the page's inversion undone on it, so that a sponsor's colours stay its own. They link to the address the sponsor asked for, with `rel="sponsored"`.
+  - `sponsors/` holds the sponsors' own marks, shown in the band between the last section and the footer, as each sponsor gave them: `<name>-on-dark.svg` for the dark page, and `<name>-on-light.svg`, shown in the light theme with the page's inversion undone on it, so that a sponsor's colours stay its own. They link to the address the sponsor asked for, with `rel="sponsored"`.
   - A new brand mark: download `https://cdn.simpleicons.org/<slug>/<colour>` into `logos/`, give its `<span class="lg">` a `data-slug`, and add its rule at the end of `site.css`.
   - A new icon: add its class and code point (from `tabler-icons.css` of `@tabler/icons-webfont` 3.19.0) to `fonts/icons.txt` and to `site.css`, then cut the font again with fontTools from that package's `tabler-icons.woff2`:
 
