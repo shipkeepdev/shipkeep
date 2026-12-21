@@ -22,7 +22,8 @@ export class SessionStore {
   );
   private revision = 0;
   private rechecking = false;
-  private recheckAgain = false;
+  /** Refusals that asked for a check while one ran. */
+  private recheckRequests = 0;
   readonly profile = this.current.asReadonly();
   readonly state = this.status.asReadonly();
 
@@ -61,13 +62,14 @@ export class SessionStore {
    */
   private async recheck(): Promise<void> {
     if (this.rechecking) {
-      this.recheckAgain = true;
+      this.recheckRequests += 1;
       return;
     }
     this.rechecking = true;
     try {
+      let seen: number;
       do {
-        this.recheckAgain = false;
+        seen = this.recheckRequests;
         const revision = this.revision;
         try {
           await this.api.session();
@@ -81,10 +83,9 @@ export class SessionStore {
             return;
           }
         }
-      } while (this.recheckAgain && this.status() === 'authenticated');
+      } while (this.recheckRequests !== seen && this.status() === 'authenticated');
     } finally {
       this.rechecking = false;
-      this.recheckAgain = false;
     }
   }
 
