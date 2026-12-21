@@ -136,6 +136,7 @@ async function settled(page: Page): Promise<void> {
  * is found then counts for nothing, and the page is read again.
  */
 async function violations(page: Page, axe: () => AxeBuilder): Promise<string[]> {
+  const attempts: string[] = [];
   for (let attempt = 1; ; attempt++) {
     await settled(page);
     const moved = await page.evaluateHandle(() => {
@@ -173,9 +174,51 @@ async function violations(page: Page, axe: () => AxeBuilder): Promise<string[]> 
     const found = violations.flatMap(({ id, nodes }) =>
       nodes.map((node) => `${id}: ${String(node.target.at(0))}`),
     );
+    attempts.push(`${still ? 'still' : 'moved'}: ${String(found.length)}`);
     // A real one is found again each time.
-    if (!found.length || still || attempt === 5) return found;
+    if (!found.length) return found;
+    if (still || attempt === 5) {
+      await explain(page, violations, attempts);
+      return found;
+    }
   }
+}
+
+/**
+ * What axe saw when it found something, in the log of the run: each attempt, axe's own words and the
+ * elements it relates, where each element is and what covers its middle, the viewport, the scroll
+ * and the fonts. Never a screenshot or the page's markup, which could hold private values (#894).
+ */
+async function explain(
+  page: Page,
+  violations: Awaited<ReturnType<AxeBuilder['analyze']>>['violations'],
+  attempts: readonly string[],
+): Promise<void> {
+  const nodes = violations.flatMap(({ id, nodes }) =>
+    nodes.map((node) => ({
+      rule: id,
+      target: node.target.join(' '),
+      summary: (node.failureSummary ?? '').slice(0, 400),
+      related: [...node.any, ...node.all, ...node.none]
+        .flatMap((check) => check.relatedNodes ?? [])
+        .map((related) => related.target.join(' '))
+        .slice(0, 4),
+    })),
+  );
+  const selectors = JSON.stringify(nodes.map(({ target }) => target));
+  const geometry: unknown = await page.evaluate(`(() => {
+    const name = (el) => el ? el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + '.' + String(el.className).split(/\\s+/).slice(0, 4).join('.') : null;
+    const where = ${selectors}.map((selector) => {
+      const el = document.querySelector(selector);
+      if (!el) return { selector, missing: true };
+      const box = el.getBoundingClientRect();
+      const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+      return { selector, box: [box.x, box.y, box.width, box.height].map(Math.round), covered: top !== el && !el.contains(top), top: name(top) };
+    });
+    return { viewport: [innerWidth, innerHeight, devicePixelRatio], scroll: [scrollX, scrollY], fonts: document.fonts.status, where };
+  })()`);
+  process.stderr.write(`axe found ${String(nodes.length)} after ${attempts.join(', ')}\n`);
+  process.stderr.write(`${JSON.stringify({ nodes, geometry }, null, 1)}\n`);
 }
 
 /** Every axe rule, best practices included, naming the rule and the element it found. */
