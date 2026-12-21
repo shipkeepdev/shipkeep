@@ -13,6 +13,7 @@ import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 
 import { MutationRunner } from '../identity/mutation-runner';
 import { PrivateClipboard } from '../identity/private-clipboard';
+import { ShellContext } from '../shell/shell-context';
 import { LocalDate, T } from '../ui/i18n';
 import { Reveal } from '../ui/reveal';
 import { required } from '../workspace/validators';
@@ -174,19 +175,28 @@ const SERIAL_COMMAND =
                             />
                           </sk-reveal>
                         </div>
-                        <div class="flex flex-col gap-1.5">
-                          <label for="readopt-totp" class="text-[12px] text-fg3">{{
-                            'Authentication code' | t
-                          }}</label>
-                          <input
-                            id="readopt-totp"
-                            class="input font-mono"
-                            formControlName="totp"
-                            inputmode="numeric"
-                            autocomplete="one-time-code"
-                            [placeholder]="'if enabled' | t"
-                          />
-                        </div>
+                        @if (shell.mfa() !== false) {
+                          <div class="flex flex-col gap-1.5">
+                            <label for="readopt-totp" class="text-[12px] text-fg3">{{
+                              'Authentication code' | t
+                            }}</label>
+                            <input
+                              id="readopt-totp"
+                              class="input font-mono"
+                              formControlName="totp"
+                              inputmode="numeric"
+                              autocomplete="one-time-code"
+                              [required]="shell.mfa() === true"
+                              [placeholder]="(shell.mfa() ? 'Required' : 'if enabled') | t"
+                              [attr.aria-describedby]="shell.mfa() ? 'readopt-totp-hint' : null"
+                            />
+                            @if (shell.mfa()) {
+                              <span id="readopt-totp-hint" class="field-hint mt-0">{{
+                                'Your account has a second factor: the code your app shows.' | t
+                              }}</span>
+                            }
+                          </div>
+                        }
                       </div>
                       <div class="flex flex-wrap gap-2">
                         <button
@@ -225,6 +235,7 @@ const SERIAL_COMMAND =
   `,
 })
 export class NodeReadoptions {
+  protected readonly shell = inject(ShellContext);
   private readonly api = inject(FleetApi);
   protected readonly runner = inject(MutationRunner);
   protected readonly clipboard = inject(PrivateClipboard);

@@ -2852,4 +2852,9 @@ export const FR: Readonly<Record<string, string>> = {
   'Download as a file': 'Télécharger en fichier',
   'I saved the recovery key outside this installation.':
     'J’ai enregistré la clé de récupération hors de cette installation.',
+  Required: 'Requis',
+  'Your account has a second factor: the code your app shows, or a recovery code.':
+    'Votre compte a un second facteur : le code que montre votre application, ou un code de récupération.',
+  'Your account has a second factor: the code your app shows.':
+    'Votre compte a un second facteur : le code que montre votre application.',
 };

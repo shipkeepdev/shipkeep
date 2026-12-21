@@ -14,6 +14,7 @@ import { RouterLink } from '@angular/router';
 import { ageSeconds, bytes, nodeStatus, percent } from '../dashboard/format';
 import { MutationRunner } from '../identity/mutation-runner';
 import { PrivateClipboard } from '../identity/private-clipboard';
+import { ShellContext } from '../shell/shell-context';
 import { I18n, T } from '../ui/i18n';
 import { Reveal } from '../ui/reveal';
 import { Collection } from '../workspace/collection';
@@ -375,19 +376,28 @@ sudo install -m 0600 /dev/stdin /etc/shipkeep/join-token</pre>
                     />
                   </sk-reveal>
                 </div>
-                <div class="flex flex-col gap-1.5">
-                  <label for="join-totp" class="text-[12px] text-fg3">{{
-                    'Authentication code' | t
-                  }}</label>
-                  <input
-                    id="join-totp"
-                    class="input font-mono"
-                    formControlName="totp"
-                    inputmode="numeric"
-                    autocomplete="one-time-code"
-                    [placeholder]="'if enabled' | t"
-                  />
-                </div>
+                @if (shell.mfa() !== false) {
+                  <div class="flex flex-col gap-1.5">
+                    <label for="join-totp" class="text-[12px] text-fg3">{{
+                      'Authentication code' | t
+                    }}</label>
+                    <input
+                      id="join-totp"
+                      class="input font-mono"
+                      formControlName="totp"
+                      inputmode="numeric"
+                      autocomplete="one-time-code"
+                      [required]="shell.mfa() === true"
+                      [placeholder]="(shell.mfa() ? 'Required' : 'if enabled') | t"
+                      [attr.aria-describedby]="shell.mfa() ? 'join-totp-hint' : null"
+                    />
+                    @if (shell.mfa()) {
+                      <span id="join-totp-hint" class="field-hint mt-0">{{
+                        'Your account has a second factor: the code your app shows.' | t
+                      }}</span>
+                    }
+                  </div>
+                }
               </div>
               <div>
                 <button
@@ -418,6 +428,7 @@ sudo install -m 0600 /dev/stdin /etc/shipkeep/join-token</pre>
   `,
 })
 export class ServersPage {
+  protected readonly shell = inject(ShellContext);
   private readonly api = inject(FleetApi);
   protected readonly i18n = inject(I18n);
   private readonly installer = inject(InstallCommand);

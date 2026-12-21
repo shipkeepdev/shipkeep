@@ -48,6 +48,8 @@ describe('organization danger zone', () => {
     const shell = {
       role: signal<OrganizationRole | null>(role),
       organization: signal({ id: ORG, name: 'Acme', slug: 'acme' }),
+      // Not known yet: the code is offered, not required.
+      mfa: signal<boolean | null>(null),
       refresh: vi.fn(() => Promise.resolve()),
     };
     TestBed.configureTestingModule({
