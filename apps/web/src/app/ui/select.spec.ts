@@ -35,6 +35,23 @@ class Host {
   readonly backup = signal<unknown>(null);
 }
 
+/** A list read again while it is open, as the volume restore does while a backup runs. */
+@Component({
+  imports: [...SELECT_PARTS],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <sk-select id="backups" ariaLabel="Backup" [(value)]="chosen">
+      @for (backup of backups(); track backup) {
+        <sk-option [value]="backup" [label]="backup" />
+      }
+    </sk-select>
+  `,
+})
+class Moving {
+  readonly backups = signal(['b2', 'b1']);
+  readonly chosen = signal<unknown>(null);
+}
+
 function setup() {
   TestBed.configureTestingModule({ imports: [Host] });
   const fixture = TestBed.createComponent(Host);
@@ -164,6 +181,44 @@ describe('select', () => {
     expect(button('every').disabled).toBe(true);
     press('every', 'ArrowDown');
     expect(button('every').getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('marks the field touched when it is left, list open or not', () => {
+    const { host, button } = setup();
+    button('every').click();
+    TestBed.tick();
+    expect(host.every.touched).toBe(false);
+    button('every').dispatchEvent(new FocusEvent('blur'));
+    TestBed.tick();
+    expect(host.every.touched).toBe(true);
+  });
+
+  it('keeps the option the keys reached when the list is read again around it', () => {
+    TestBed.configureTestingModule({ imports: [Moving] });
+    const fixture = TestBed.createComponent(Moving);
+    fixture.detectChanges();
+    const button = globalThis.document.getElementById('backups') as HTMLButtonElement;
+    const press = (key: string) => {
+      button.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+      TestBed.tick();
+    };
+    press('ArrowDown');
+    press('ArrowDown');
+    expect(button.getAttribute('aria-activedescendant')).toBeTruthy();
+    // A newer backup lands on top while b1 is the one reached: Enter still chooses b1.
+    fixture.componentInstance.backups.set(['b3', 'b2', 'b1']);
+    TestBed.tick();
+    press('Enter');
+    expect(fixture.componentInstance.chosen()).toBe('b1');
+    // The one reached disappears: Enter chooses nothing rather than its neighbour.
+    press('ArrowDown');
+    press('ArrowUp');
+    fixture.componentInstance.backups.set(['b3', 'b1']);
+    TestBed.tick();
+    expect(button.getAttribute('aria-activedescendant')).toBeNull();
+    press('Enter');
+    expect(fixture.componentInstance.chosen()).toBe('b1');
+    expect(button.getAttribute('aria-expanded')).toBe('false');
   });
 
   it('closes when the page is clicked elsewhere', () => {

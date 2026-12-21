@@ -206,7 +206,11 @@
     @apply text-[14px] text-mute transition-transform duration-150 motion-reduce:transition-none;
   }
   .sk-listbox {
-    @apply max-h-72 w-full overflow-y-auto overscroll-contain rounded-[10px] border border-ctl2 bg-sel p-1 text-[13px] shadow-[0_12px_40px_rgb(0_0_0/60%)];
+    @apply w-full overflow-y-auto overscroll-contain rounded-[10px] border border-ctl2 bg-sel p-1 text-[13px] shadow-[0_12px_40px_rgb(0_0_0/60%)];
+    /* The list opens on the side of its button with more room: half the screen, less the button,
+       always fits there, so it is never cut by the edge of a short screen. */
+    max-height: min(18rem, calc(50vh - 2.5rem));
+    max-height: min(18rem, calc(50dvh - 2.5rem));
   }
   .sk-option {
     @apply flex min-h-8 cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-fg2;

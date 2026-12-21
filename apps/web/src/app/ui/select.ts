@@ -198,17 +198,21 @@ export class Select implements ControlValueAccessor, SelectHost {
   protected readonly listName = signal<string | null>(null);
   private readonly trigger = viewChild.required<ElementRef<HTMLButtonElement>>('trigger');
   private readonly formOff = signal(false);
-  private readonly active = signal(-1);
+  /**
+   * The option the keys or the pointer reached, kept by identity: a list read again around it, a
+   * newer backup on top for example, never turns Enter into another choice.
+   */
+  private readonly reached = signal<SelectOption | null>(null);
   private typed = '';
   private typedAt = 0;
   private onChange: (value: unknown) => void = () => undefined;
   private onTouched: () => void = () => undefined;
 
   readonly chosen = computed(() => this.value());
+  /** Null once the reached option left the list or was disabled: Enter then chooses nothing. */
   readonly activeOption = computed((): SelectOption | null => {
-    const options = this.options();
-    const i = this.active();
-    return i >= 0 && i < options.length ? options[i] : null;
+    const option = this.reached();
+    return option && !option.disabled() && this.options().includes(option) ? option : null;
   });
   protected readonly off = computed(() => this.disabled() || this.formOff());
   /** As on its options: a plain value shows in the page. */
@@ -258,7 +262,7 @@ export class Select implements ControlValueAccessor, SelectHost {
   }
 
   hover(option: SelectOption): void {
-    if (!option.disabled()) this.active.set(this.options().indexOf(option));
+    if (!option.disabled()) this.reached.set(option);
   }
 
   protected toggle(): void {
@@ -271,8 +275,9 @@ export class Select implements ControlValueAccessor, SelectHost {
     this.typed = '';
   }
 
+  /** Leaving the button is leaving the field, list open or not: a click on an option never does. */
   protected touched(): void {
-    if (!this.open()) this.onTouched();
+    this.onTouched();
   }
 
   /** A click outside the list closes it; a click on the button is the button's own. */
@@ -351,11 +356,10 @@ export class Select implements ControlValueAccessor, SelectHost {
     // The list is named like its select: by the label that names the button, if there is one.
     const label = Array.from(button.labels).at(0);
     this.listName.set(this.ariaLabel() ?? label?.textContent.trim() ?? null);
-    const options = this.options();
-    const current = options.findIndex(
-      (option) => Object.is(option.value(), this.value()) && !option.disabled(),
+    const options = this.options().filter((option) => !option.disabled());
+    this.reached.set(
+      options.find((option) => Object.is(option.value(), this.value())) ?? options.at(0) ?? null,
     );
-    this.active.set(current >= 0 ? current : options.findIndex((option) => !option.disabled()));
     this.open.set(true);
   }
 
@@ -365,11 +369,21 @@ export class Select implements ControlValueAccessor, SelectHost {
     else this.close();
   }
 
+  /** Where the reached option stands in the list now, or -1. */
+  private position(): number {
+    const option = this.activeOption();
+    return option ? this.options().indexOf(option) : -1;
+  }
+
   private move(step: 1 | -1): void {
     const options = this.options();
-    for (let i = this.active() + step; i >= 0 && i < options.length; i += step) {
-      if (!options[i]?.disabled()) {
-        this.active.set(i);
+    const from = this.position();
+    // With nothing reached, Down starts at the top and Up at the bottom.
+    const start = from >= 0 ? from + step : step > 0 ? 0 : options.length - 1;
+    for (let i = start; i >= 0 && i < options.length; i += step) {
+      const option = options[i];
+      if (!option.disabled()) {
+        this.reached.set(option);
         return;
       }
     }
@@ -379,7 +393,7 @@ export class Select implements ControlValueAccessor, SelectHost {
     const options = this.options();
     const order = which === 'first' ? options : [...options].reverse();
     const found = order.find((option) => !option.disabled());
-    if (found) this.active.set(options.indexOf(found));
+    if (found) this.reached.set(found);
   }
 
   private searching(): boolean {
@@ -398,12 +412,12 @@ export class Select implements ControlValueAccessor, SelectHost {
     const wanted = repeated ? first : this.typed;
     const options = this.options();
     // One more letter refines the active option; a new search starts after it.
-    const from = this.typed.length > 1 && !repeated ? this.active() : this.active() + 1;
+    const from = this.typed.length > 1 && !repeated ? this.position() : this.position() + 1;
     for (let n = 0; n < options.length; n++) {
       const i = (Math.max(from, 0) + n) % options.length;
       const option = options[i];
       if (!option.disabled() && option.label().toLocaleLowerCase().trimStart().startsWith(wanted)) {
-        this.active.set(i);
+        this.reached.set(option);
         return;
       }
     }
