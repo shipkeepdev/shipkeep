@@ -85,21 +85,24 @@ func (a *App) db(ctx context.Context, args []string) error {
 			_, _ = fmt.Fprintf(a.Err, "shipkeep db %s needs a DATABASE, its name\n", command)
 			return errUsage
 		}
-		name := rest[0]
-		if !databaseName.MatchString(name) {
+		name, flags := rest[0], rest[1:]
+		if helpAsked(name) {
+			// Each command reads its flags before it uses the name: -h stops it there.
+			name, flags = "", []string{"-h"}
+		} else if !databaseName.MatchString(name) {
 			return errDatabaseName
 		}
 		switch command {
 		case "create":
-			return a.dbCreate(ctx, name, rest[1:])
+			return a.dbCreate(ctx, name, flags)
 		case "show":
-			return a.dbShow(ctx, name, rest[1:])
+			return a.dbShow(ctx, name, flags)
 		case "resize":
-			return a.dbResize(ctx, name, rest[1:])
+			return a.dbResize(ctx, name, flags)
 		case "delete":
-			return a.dbDelete(ctx, name, rest[1:])
+			return a.dbDelete(ctx, name, flags)
 		default:
-			return a.dbOperate(ctx, command, name, rest[1:])
+			return a.dbOperate(ctx, command, name, flags)
 		}
 	default:
 		return a.showUsage()

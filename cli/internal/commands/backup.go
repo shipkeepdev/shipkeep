@@ -225,26 +225,31 @@ func (a *App) backup(ctx context.Context, args []string) error {
 			_, _ = fmt.Fprintf(a.Err, "shipkeep backup %s needs a DATABASE, its name\n", command)
 			return errUsage
 		}
-		name := rest[0]
-		if !databaseName.MatchString(name) {
+		name, flags := rest[0], rest[1:]
+		if helpAsked(name) {
+			name, flags = "", []string{"-h"}
+		} else if !databaseName.MatchString(name) {
 			return errDatabaseName
 		}
 		if command == "create" {
-			return a.backupCreate(ctx, name, rest[1:])
+			return a.backupCreate(ctx, name, flags)
 		}
-		return a.backupSchedule(ctx, name, rest[1:])
+		return a.backupSchedule(ctx, name, flags)
 	case "remove", "restore":
 		if len(rest) == 0 {
 			_, _ = fmt.Fprintf(a.Err, "shipkeep backup %s needs a BACKUP_ID, as shipkeep backup list shows it\n", command)
 			return errUsage
 		}
-		if !resourceID.MatchString(rest[0]) {
+		id, flags := rest[0], rest[1:]
+		if helpAsked(id) {
+			id, flags = "", []string{"-h"}
+		} else if !resourceID.MatchString(id) {
 			return errors.New("the backup ID is not valid")
 		}
 		if command == "restore" {
-			return a.backupRestore(ctx, rest[0], rest[1:])
+			return a.backupRestore(ctx, id, flags)
 		}
-		return a.backupRemove(ctx, rest[0], rest[1:])
+		return a.backupRemove(ctx, id, flags)
 	default:
 		return a.showUsage()
 	}

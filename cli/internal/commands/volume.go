@@ -101,13 +101,18 @@ func (a *App) volume(ctx context.Context, args []string) error {
 		if len(args) < 2 {
 			return a.volumeUsage()
 		}
+		target, flags := args[1], args[2:]
+		if helpAsked(target) {
+			// Each command reads its flags before it checks its target: -h stops it there.
+			target, flags = "", []string{"-h"}
+		}
 		switch args[0] {
 		case "backup":
-			return a.volumeBackup(ctx, args[1], args[2:])
+			return a.volumeBackup(ctx, target, flags)
 		case "restore":
-			return a.volumeRestore(ctx, args[1], args[2:])
+			return a.volumeRestore(ctx, target, flags)
 		default:
-			return a.volumeRemove(ctx, args[1], args[2:])
+			return a.volumeRemove(ctx, target, flags)
 		}
 	default:
 		return a.volumeUsage()
@@ -160,9 +165,6 @@ func (a *App) volumesList(ctx context.Context, args []string) error {
 }
 
 func (a *App) volumeRemove(ctx context.Context, id string, args []string) error {
-	if !resourceID.MatchString(id) {
-		return errors.New("the volume ID is not valid")
-	}
 	set := a.flags("volume remove")
 	where := a.targetFlags(set)
 	confirm := set.String("confirm", "", "the volume's exact name; its data cannot be brought back")
@@ -170,6 +172,9 @@ func (a *App) volumeRemove(ctx context.Context, id string, args []string) error 
 	timeout := set.Duration("timeout", removalWait, "how long to wait for the server")
 	if err := parse(set, args); err != nil {
 		return err
+	}
+	if !resourceID.MatchString(id) {
+		return errors.New("the volume ID is not valid")
 	}
 	path, err := where.path()
 	if err != nil {

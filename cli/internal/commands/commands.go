@@ -200,6 +200,12 @@ func (a *App) flags(name string) *flag.FlagSet {
 	return set
 }
 
+// helpAsked tells whether the argument in a command's first place asks for its help. The command
+// then shows its flags, instead of refusing the argument as an invalid ID or name.
+func helpAsked(arg string) bool {
+	return arg == "-h" || arg == "-help" || arg == "--help"
+}
+
 // parse also refuses leftovers: a misplaced flag must not be silently ignored.
 func parse(set *flag.FlagSet, args []string) error {
 	if err := set.Parse(args); err != nil {

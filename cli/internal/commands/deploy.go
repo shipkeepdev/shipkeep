@@ -250,15 +250,18 @@ func (a *App) server(ctx context.Context, args []string) error {
 		_, _ = fmt.Fprintln(a.Err, "Usage: shipkeep server remove SERVER_ID --confirm NAME --org ORGANIZATION_ID")
 		return errUsage
 	}
-	id := args[1]
-	if !resourceID.MatchString(id) {
-		return errors.New("the server ID is not valid")
-	}
+	id, flags := args[1], args[2:]
 	set := a.flags("server remove")
 	confirm := set.String("confirm", "", "the server's exact name; removal cannot be undone")
 	organization := set.String("org", a.Getenv("SHIPKEEP_ORG"), "organization ID")
 	leave := set.Bool("leave-volumes", false, "remove a server that stores volumes: their data stays on its disk, out of reach")
-	if err := parse(set, args[2:]); err != nil {
+	if helpAsked(id) {
+		return parse(set, []string{"-h"})
+	}
+	if !resourceID.MatchString(id) {
+		return errors.New("the server ID is not valid")
+	}
+	if err := parse(set, flags); err != nil {
 		return err
 	}
 	if *confirm == "" {

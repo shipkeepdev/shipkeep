@@ -136,6 +136,30 @@ func TestVolumeRemoveAsksNothingWithoutANameOrAValidID(t *testing.T) {
 	}
 }
 
+func TestCommandsWithATargetShowTheirHelpOnHelp(t *testing.T) {
+	t.Parallel()
+	for _, args := range [][]string{
+		{"volume", "remove", "--help"},
+		{"volume", "backup", "-h"},
+		{"volume", "restore", "--help"},
+		{"backup", "remove", "--help"},
+		{"backup", "restore", "-help"},
+		{"backup", "create", "--help"},
+		{"backup", "schedule", "--help"},
+		{"db", "delete", "--help"},
+		{"db", "show", "-h"},
+		{"server", "remove", "--help"},
+	} {
+		h := newHarness(t, func(_ http.ResponseWriter, r *http.Request) { t.Errorf("%v: unexpected %s", args, r.URL.Path) })
+		code := h.run(args...)
+		// The help of the command, never a refusal of "--help" as its ID or name.
+		usage := "Usage of shipkeep " + args[0] + " " + args[1]
+		if code != 2 || !strings.Contains(h.err.String(), usage) || strings.Contains(h.err.String(), "not valid") {
+			t.Fatalf("%v: exit %d, stderr %q", args, code, h.err.String())
+		}
+	}
+}
+
 func TestServerRemoveNamesTheVolumesItLeaves(t *testing.T) {
 	t.Parallel()
 	root := "/api/v1/organizations/" + org

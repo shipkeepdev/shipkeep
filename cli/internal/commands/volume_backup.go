@@ -13,9 +13,6 @@ import (
 
 // volumeBackup backs a volume of an application up now, whether the application runs or not.
 func (a *App) volumeBackup(ctx context.Context, id string, args []string) error {
-	if !resourceID.MatchString(id) {
-		return errors.New("the volume ID is not valid")
-	}
 	set := a.flags("volume backup")
 	where := a.targetFlags(set)
 	pause := set.Bool("pause", false, "pause the application while its files are read, 15 minutes at most, so that they stand still; by default as shipkeep.yml says")
@@ -23,6 +20,9 @@ func (a *App) volumeBackup(ctx context.Context, id string, args []string) error 
 	timeout := set.Duration("timeout", backupWait, "how long to follow the backup")
 	if err := parse(set, args); err != nil {
 		return err
+	}
+	if !resourceID.MatchString(id) {
+		return errors.New("the volume ID is not valid")
 	}
 	body := map[string]bool{}
 	set.Visit(func(one *flag.Flag) {
@@ -71,9 +71,6 @@ func (v volumeChoices) Set(value string) error {
 // one, which is how it moves. Its name is given twice, as for a deletion: the second time the control
 // plane checks it, and answers a confirmation for this application alone. A deployment does it.
 func (a *App) volumeRestore(ctx context.Context, name string, args []string) error {
-	if !databaseName.MatchString(name) {
-		return errors.New("an application name has 3 to 40 lowercase letters, digits and hyphens, and starts with a letter")
-	}
 	set := a.flags("volume restore")
 	where := a.targetFlags(set)
 	chosen := volumeChoices{}
@@ -85,6 +82,9 @@ func (a *App) volumeRestore(ctx context.Context, name string, args []string) err
 	timeout := set.Duration("timeout", restoreWait, "how long to follow it")
 	if err := parse(set, args); err != nil {
 		return err
+	}
+	if !databaseName.MatchString(name) {
+		return errors.New("an application name has 3 to 40 lowercase letters, digits and hyphens, and starts with a letter")
 	}
 	switch {
 	case len(chosen) == 0 && !*every:
