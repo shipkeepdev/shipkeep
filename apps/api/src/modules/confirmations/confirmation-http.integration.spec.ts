@@ -1,8 +1,10 @@
 import { Secret } from '@shipkeep/domain';
+import { Client } from 'pg';
 
 import { PrismaUnitOfWork } from '../../platform/prisma/prisma-unit-of-work';
 import { ApiTokenCommands } from '../identity/application/api-token-commands';
 import { auditLog } from '../../testing/audit-log';
+import { runningDatabase } from '../../testing/backed-up-database';
 import { enrollTestNode } from '../../testing/enroll-test-node';
 import { tenantHttpFixture } from '../../testing/tenant-http';
 
@@ -136,5 +138,71 @@ describe('confirmations over HTTP', () => {
     await fixture
       .post(path(), 'outsider', { action: 'node.remove', target: nodeId, name: 'edge-confirm' })
       .expect(404);
+  });
+
+  it("lets a token of an environment confirm the deletion of that environment's database, and nothing else (#908)", async () => {
+    // As the token picker makes it with an environment chosen: no permission of the organization.
+    const scoped = (permission: string) => ({
+      permission,
+      organizationId: fixture.organizationId,
+      projectId: fixture.projectId,
+      environmentId: fixture.environmentId,
+    });
+    const created = await fixture
+      .post('/api/v1/api-tokens', 'owner', {
+        password: fixture.password.expose(),
+        name: 'Environment cleanup',
+        expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+        scopes: ['environment.read', 'database.delete'].map(scoped),
+      })
+      .expect(201);
+    const bearer = `Bearer ${(created.body as { token: string }).token}`;
+    const other = await fixture
+      .post(`${fixture.project}/environments`, 'owner', { name: 'staging' })
+      .expect(201);
+    const staging = (other.body as { id: string }).id;
+    const admin = new Client({ connectionString: fixture.databaseUrl });
+    await admin.connect();
+    let here: string;
+    let there: string;
+    try {
+      here = await runningDatabase(fixture, admin, 'orders-db');
+      there = await runningDatabase({ ...fixture, environmentId: staging }, admin, 'billing-db');
+    } finally {
+      await admin.end();
+    }
+    const route = (environment: string) =>
+      `${fixture.project}/environments/${environment}/confirmations`;
+    const ask = (url: string, body: object) =>
+      fixture.http().post(url).set('Authorization', bearer).send(body);
+    const deletion = { action: 'database.delete', target: here, name: 'orders-db' };
+
+    // The organization's route asks for the organization's `organization.read`: out of reach.
+    await ask(path(), deletion).expect(403);
+    // The environment's route is in reach, and checks the action's own permission there.
+    const issued = await ask(route(fixture.environmentId), deletion).expect(201);
+    const token = (issued.body as { token: string }).token;
+    expect(parseConfirmationToken(token)?.claims).toMatchObject({
+      action: 'database.delete',
+      target: here,
+    });
+    // The same database of another environment, through this environment's route: unknown.
+    await ask(route(fixture.environmentId), {
+      ...deletion,
+      target: there,
+      name: 'billing-db',
+    }).expect(404);
+    // Through its own environment's route: the token does not reach that environment.
+    await ask(route(staging), { ...deletion, target: there, name: 'billing-db' }).expect(403);
+    // An action of the organization is not one of an environment.
+    await ask(route(fixture.environmentId), {
+      action: 'node.remove',
+      target: nodeId,
+      name: 'edge-confirm',
+    }).expect(400);
+    // A name that is not the database's is refused, as on the organization's route.
+    await ask(route(fixture.environmentId), { ...deletion, name: 'orders' }).expect(400);
+    // A session reaches the environment's route too.
+    await fixture.post(route(fixture.environmentId), 'owner', deletion).expect(201);
   });
 });

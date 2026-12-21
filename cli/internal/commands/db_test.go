@@ -415,7 +415,7 @@ func deletingServer(t *testing.T, deletesData bool, reads ...map[string]any) *ha
 		switch r.Method + " " + r.URL.Path {
 		case "GET " + base + "/databases":
 			answer(w, http.StatusOK, map[string]any{"items": []any{aDatabase("running", nil)}})
-		case "POST /api/v1/organizations/" + org + "/confirmations":
+		case "POST " + base + "/confirmations":
 			answer(w, http.StatusCreated, map[string]any{"token": "signed-for-orders-db"})
 		case "POST " + dbPath + "/delete":
 			answer(w, http.StatusAccepted, map[string]any{"deletesData": deletesData})
@@ -454,7 +454,7 @@ func TestADatabaseIsDeletedOnceItsNameIsTypedTwice(t *testing.T) {
 	if code := h.run(dbArgs("delete orders-db", "--confirm", "orders-db")...); code != 0 {
 		t.Fatalf("exit %d: %s", code, h.err.String())
 	}
-	confirmed := h.bodies["POST /api/v1/organizations/"+org+"/confirmations"]
+	confirmed := h.bodies["POST "+base+"/confirmations"]
 	if confirmed != `{"action":"database.delete","name":"orders-db","target":"`+db1+`"}` {
 		t.Fatalf("confirmed %s", confirmed)
 	}

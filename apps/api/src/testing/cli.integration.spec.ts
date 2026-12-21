@@ -7,6 +7,7 @@ import { Client } from 'pg';
 import { v7 as uuidv7 } from 'uuid';
 
 import { BACKUP_TARGET_STORE, type BackupTargetStore } from '../modules/backups/application/ports';
+import { ApiTokenCommands } from '../modules/identity/application/api-token-commands';
 
 import { auditLog } from './audit-log';
 import { databaseRow, insertRow, volumeBackupRow } from './database-rows';
@@ -27,11 +28,15 @@ describe('the shipkeep CLI against the API', () => {
   let binary: string;
   let environment: Record<string, string>;
   let token: string;
+  /** The saved login replaced by a token of the organization alone, for `server remove`. */
+  let organizationEnvironment: Record<string, string>;
   let address: string;
   let target: string[];
 
   const cli = (args: readonly string[], input = ''): Promise<CliResult> =>
     runCli(binary, args, environment, directory, input);
+  const organizationCli = (args: readonly string[]): Promise<CliResult> =>
+    runCli(binary, args, organizationEnvironment, directory, '');
   const expectOk = (result: CliResult): CliResult => {
     expect({ code: result.code, stderr: result.stderr }).toEqual({ code: 0, stderr: '' });
     return result;
@@ -83,28 +88,46 @@ describe('the shipkeep CLI against the API', () => {
         password: fixture.password.expose(),
         name: 'CLI fixture',
         expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
-        // Each permission at the one level the policy accepts it.
+        // As the token picker makes it with an environment chosen (#908): the permissions of that
+        // one level, and none of the organization's. Deleting a database or a volume must work so.
         scopes: [
-          ...[
-            'environment.read',
-            'deploy.run',
-            'secret.write',
-            'volume.delete',
-            'database.delete',
-          ].map((permission) => ({
-            permission,
-            organizationId,
-            projectId: fixture.projectId,
-            environmentId: fixture.environmentId,
-          })),
-          ...['organization.read', 'node.manage'].map((permission) => ({
-            permission,
-            organizationId,
-          })),
-        ],
+          'environment.read',
+          'deploy.run',
+          'secret.write',
+          'volume.delete',
+          'database.delete',
+        ].map((permission) => ({
+          permission,
+          organizationId,
+          projectId: fixture.projectId,
+          environmentId: fixture.environmentId,
+        })),
       })
       .expect(201);
     token = (created.body as { token: string }).token;
+    // And with the organization chosen alone, for what belongs to the organization: its servers.
+    // Made by the command itself: the route's password check would hold a second request back.
+    const owner = await fixture.prisma.user.findUniqueOrThrow({
+      where: { id: fixture.actors.owner.id },
+    });
+    const organizationToken = await fixture.app.get(ApiTokenCommands).create(
+      { ...fixture.owner, userId: owner.id, securityVersion: owner.securityVersion },
+      {
+        name: 'CLI fixture for servers',
+        scopes: (['organization.read', 'node.manage'] as const).map((permission) => ({
+          permission,
+          organizationId,
+        })),
+        expiresAt: new Date(Date.now() + 3_600_000),
+      },
+      fixture.password,
+      {},
+    );
+    organizationEnvironment = {
+      ...environment,
+      SHIPKEEP_URL: address,
+      SHIPKEEP_TOKEN: organizationToken.token.expose(),
+    };
   }, 180_000);
   afterAll(async () => {
     await admin.end();
@@ -201,11 +224,11 @@ describe('the shipkeep CLI against the API', () => {
       await cli(['volume', 'remove', volume, '--confirm', 'uploads', '--no-wait', ...target]),
     );
     expect(expectOk(await cli(['volume', 'list', ...target])).stdout).toContain('being deleted');
-    const left = await cli(['server', 'remove', id, '--confirm', 'edge-1', ...org]);
+    const left = await organizationCli(['server', 'remove', id, '--confirm', 'edge-1', ...org]);
     expect(left.code).toBe(1);
     expect(left.stderr).toContain('uploads, used by -, 5.0 GiB');
-    expect((await cli(['server', 'remove', id, ...org])).code).toBe(1);
-    const wrong = await cli([
+    expect((await organizationCli(['server', 'remove', id, ...org])).code).toBe(1);
+    const wrong = await organizationCli([
       'server',
       'remove',
       id,
@@ -216,7 +239,17 @@ describe('the shipkeep CLI against the API', () => {
     ]);
     expect(wrong.code).toBe(1);
     expect(wrong.stderr).toContain('confirmation_name_mismatch');
-    expectOk(await cli(['server', 'remove', id, '--confirm', 'edge-1', '--leave-volumes', ...org]));
+    expectOk(
+      await organizationCli([
+        'server',
+        'remove',
+        id,
+        '--confirm',
+        'edge-1',
+        '--leave-volumes',
+        ...org,
+      ]),
+    );
     const { rows } = await admin.query<{ status: string }>(`SELECT status FROM nodes WHERE id=$1`, [
       id,
     ]);

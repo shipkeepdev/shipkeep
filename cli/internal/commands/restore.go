@@ -181,7 +181,7 @@ func (a *App) restoreInPlace(ctx context.Context, api *client.Client, asked rest
 	if err != nil {
 		return err
 	}
-	token, err := confirmation(ctx, api, asked.organization, "database.restore", found.ID, asked.name)
+	token, err := confirmation(ctx, api, asked.path, "database.restore", found.ID, asked.name)
 	if err != nil {
 		return err
 	}

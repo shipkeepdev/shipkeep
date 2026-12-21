@@ -245,7 +245,7 @@ func TestABackupIsRemovedOnTheNameOfItsDatabase(t *testing.T) {
 		"too old to list":    {listOf(), listOf(), "unless the bucket is the one that removes old backups"},
 	} {
 		h := backupServer(t, nil, map[string][]any{
-			"POST /api/v1/organizations/" + org + "/confirmations": {map[string]any{"token": "tk"}},
+			"POST " + base + "/confirmations":                      {map[string]any{"token": "tk"}},
 			"GET " + base + "/backups":                             {one.live},
 			"GET " + base + "/backups?deleted=true":                {one.left},
 			"GET " + base + "/backups?deleted=true&subject=volume": {listOf()},
@@ -267,7 +267,7 @@ func TestABackupIsRemovedOnTheNameOfItsDatabase(t *testing.T) {
 func TestABackupOfAVolumeIsRemovedOnTheNameOfItsVolume(t *testing.T) {
 	t.Parallel()
 	removal := "POST " + base + "/volume-backups/" + backup1 + "/remove"
-	confirmations := "POST /api/v1/organizations/" + org + "/confirmations"
+	confirmations := "POST " + base + "/confirmations"
 	h := backupServer(t, nil, map[string][]any{
 		confirmations: {map[string]any{"token": "tk"}},
 		// Left by a deleted volume, behind the last 100 of the environment.

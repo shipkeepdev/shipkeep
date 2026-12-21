@@ -109,7 +109,7 @@ func (a *App) volumeRestore(ctx context.Context, name string, args []string) err
 	if err != nil {
 		return err
 	}
-	token, err := confirmation(ctx, api, *where.organization, "volume.restore", found.ID, *confirm)
+	token, err := confirmation(ctx, api, path, "volume.restore", found.ID, *confirm)
 	if err != nil {
 		return err
 	}

@@ -17,6 +17,7 @@ import { ConfirmationCommands } from '../application/confirmation-commands';
 import {
   ConfirmationIssuedDto,
   ConfirmationPathDto,
+  EnvironmentConfirmationPathDto,
   RequestConfirmationDto,
 } from './confirmation.dto';
 
@@ -63,6 +64,43 @@ export class ConfirmationController {
       action: body.action,
       target: body.target,
       typedName: body.name,
+    });
+    return {
+      id: issued.id,
+      token: issued.token.expose(),
+      expiresAt: issued.expiresAt.toISOString(),
+    };
+  }
+
+  /**
+   * The same for an action of an environment, on that environment's route (#908): an API token
+   * scoped to the environment, which can hold `database.delete` or `volume.delete` but never the
+   * organization's `organization.read`, reaches it. The target must live in that environment; the
+   * action's own permission is checked there, for the token as for the account.
+   */
+  @Post(':organizationId/projects/:projectId/environments/:environmentId/confirmations')
+  @HttpCode(201)
+  @RequireTenant('environment.read', 'environment')
+  @AllowApiToken('environment.read')
+  @IdentityAttemptLimit('api')
+  @ApiHeader({ name: 'Origin', required: false, description: 'Required for session requests.' })
+  @ApiHeader({
+    name: 'X-Shipkeep-CSRF',
+    required: false,
+    description: 'Required for session requests.',
+  })
+  @ApiCreatedResponse({ type: ConfirmationIssuedDto })
+  async requestEnvironmentConfirmation(
+    @Req() request: IdentityRequest,
+    @Param() path: EnvironmentConfirmationPathDto,
+    @Body() body: RequestConfirmationDto,
+  ): Promise<ConfirmationIssuedDto> {
+    const issued = await this.commands.issue(resourceContext(request), {
+      organizationId: path.organizationId,
+      action: body.action,
+      target: body.target,
+      typedName: body.name,
+      environment: { projectId: path.projectId, environmentId: path.environmentId },
     });
     return {
       id: issued.id,

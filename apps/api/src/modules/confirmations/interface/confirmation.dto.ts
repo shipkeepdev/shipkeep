@@ -10,6 +10,11 @@ const ACCOUNT_ACTIONS = Object.keys(CONFIRMABLE_ACTIONS).filter(isAccountAction)
 export class ConfirmationPathDto {
   @ApiProperty({ format: 'uuid' }) @Length(36, 36) @Matches(UUID) organizationId!: string;
 }
+/** The environment that holds the target of an environment-level action (#908). */
+export class EnvironmentConfirmationPathDto extends ConfirmationPathDto {
+  @ApiProperty({ format: 'uuid' }) @Length(36, 36) @Matches(UUID) projectId!: string;
+  @ApiProperty({ format: 'uuid' }) @Length(36, 36) @Matches(UUID) environmentId!: string;
+}
 export class RequestConfirmationDto {
   @ApiProperty({ enum: ACTIONS }) @IsIn(ACTIONS) action!: string;
   @ApiProperty({ maxLength: 128, pattern: '^[A-Za-z0-9._:/-]{1,128}$' })

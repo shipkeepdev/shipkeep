@@ -434,17 +434,14 @@ func (a *App) dbDelete(ctx context.Context, name string, args []string) error {
 	if err != nil {
 		return err
 	}
-	var issued struct {
-		Token string `json:"token"`
-	}
-	request := map[string]string{"action": "database.delete", "target": found.ID, "name": *confirm}
-	if err := api.Do(ctx, "POST", "/api/v1/organizations/"+*where.organization+"/confirmations", request, &issued); err != nil {
+	token, err := confirmation(ctx, api, path, "database.delete", found.ID, *confirm)
+	if err != nil {
 		return err
 	}
 	var accepted struct {
 		DeletesData bool `json:"deletesData"`
 	}
-	removal := map[string]string{"confirmation": issued.Token}
+	removal := map[string]string{"confirmation": token}
 	if err := api.Do(ctx, "POST", path+"/databases/"+found.ID+"/delete", removal, &accepted); err != nil {
 		return err
 	}

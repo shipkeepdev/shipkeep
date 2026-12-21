@@ -474,7 +474,7 @@ func (a *App) backupRemove(ctx context.Context, id string, args []string) error 
 	if found != nil && found.ofVolume() {
 		action, source = "volume_backup.delete", path+"/volume-backups/"
 	}
-	token, err := confirmation(ctx, api, *where.organization, action, id, *confirm)
+	token, err := confirmation(ctx, api, path, action, id, *confirm)
 	if err != nil {
 		return err
 	}

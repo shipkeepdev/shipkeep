@@ -285,7 +285,7 @@ func (a *App) server(ctx context.Context, args []string) error {
 	if len(volumes) > 0 && !*leave {
 		return errors.New("the server stores these volumes: give --leave-volumes to leave their data on its disk, out of reach")
 	}
-	token, err := confirmation(ctx, api, *organization, "node.remove", id, *confirm)
+	token, err := confirmation(ctx, api, "/api/v1/organizations/"+*organization, "node.remove", id, *confirm)
 	if err != nil {
 		return err
 	}

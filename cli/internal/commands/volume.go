@@ -182,7 +182,7 @@ func (a *App) volumeRemove(ctx context.Context, id string, args []string) error 
 	if err != nil {
 		return err
 	}
-	token, err := confirmation(ctx, api, *where.organization, "volume.remove", id, *confirm)
+	token, err := confirmation(ctx, api, path, "volume.remove", id, *confirm)
 	if err != nil {
 		return err
 	}
@@ -238,13 +238,15 @@ func (a *App) followRemoval(ctx context.Context, api *client.Client, path, id, n
 	}
 }
 
-// confirmation asks for the single-use token of one destructive action, given the exact name.
-func confirmation(ctx context.Context, api *client.Client, organization, action, target, name string) (string, error) {
+// confirmation asks for the single-use token of one destructive action, given the exact name. Its
+// route is where the target lives: an environment's path for an action of an environment, which a
+// token scoped to that environment reaches, or the organization's for one of the organization.
+func confirmation(ctx context.Context, api *client.Client, route, action, target, name string) (string, error) {
 	var issued struct {
 		Token string `json:"token"`
 	}
 	request := map[string]string{"action": action, "target": target, "name": name}
-	if err := api.Do(ctx, "POST", "/api/v1/organizations/"+organization+"/confirmations", request, &issued); err != nil {
+	if err := api.Do(ctx, "POST", route+"/confirmations", request, &issued); err != nil {
 		return "", err
 	}
 	return issued.Token, nil

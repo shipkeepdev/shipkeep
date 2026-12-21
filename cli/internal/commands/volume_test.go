@@ -59,7 +59,6 @@ func TestVolumeListShowsWhoUsesEachAndWhatItHolds(t *testing.T) {
 func TestVolumeRemoveSpendsAConfirmationAndWaitsForTheServer(t *testing.T) {
 	t.Parallel()
 	const spent = "confirmation-token-fixture"
-	root := "/api/v1/organizations/" + org
 	reason := "volume_in_use"
 	action := dep1
 	for name, test := range map[string]struct {
@@ -85,7 +84,7 @@ func TestVolumeRemoveSpendsAConfirmationAndWaitsForTheServer(t *testing.T) {
 			polls := 0
 			h := newHarness(t, func(w http.ResponseWriter, r *http.Request) {
 				switch r.Method + " " + r.URL.Path {
-				case "POST " + root + "/confirmations":
+				case "POST " + base + "/confirmations":
 					answer(w, http.StatusCreated, map[string]string{"id": "c", "token": spent})
 				case "POST " + base + "/volumes/" + volume1 + "/remove":
 					answer(w, http.StatusAccepted, map[string]*string{"actionId": test.action})
@@ -104,7 +103,7 @@ func TestVolumeRemoveSpendsAConfirmationAndWaitsForTheServer(t *testing.T) {
 			if printed := h.out.String() + h.err.String(); !strings.Contains(printed, test.out) {
 				t.Fatalf("%q is missing from %q", test.out, printed)
 			}
-			sent := h.bodies["POST "+root+"/confirmations"]
+			sent := h.bodies["POST "+base+"/confirmations"]
 			for _, want := range []string{`"action":"volume.remove"`, `"target":"` + volume1 + `"`, `"name":"uploads"`} {
 				if !strings.Contains(sent, want) {
 					t.Fatalf("%s is missing from %s", want, sent)

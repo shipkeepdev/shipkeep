@@ -11,7 +11,7 @@ import (
 const (
 	restorePath = base + "/backups/" + backup1 + "/restore"
 	inPlacePath = dbPath + "/backups/" + backup1 + "/restore"
-	confirmPath = "/api/v1/organizations/" + org + "/confirmations"
+	confirmPath = base + "/confirmations"
 	web1        = "0190f5a8-7b1c-7e2d-8f3a-0123456789a1"
 )
 

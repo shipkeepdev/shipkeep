@@ -56,7 +56,17 @@ export class ConfirmationCommands {
 
   async issue(
     context: SecurityContext,
-    input: { organizationId: string; action: string; target: string; typedName: string },
+    input: {
+      organizationId: string;
+      action: string;
+      target: string;
+      typedName: string;
+      /**
+       * Asked on the environment's route (#908): the target must live in that environment, and the
+       * action must be one of an environment. A token scoped to the environment reaches it.
+       */
+      environment?: { projectId: string; environmentId: string };
+    },
     now = new Date(),
   ): Promise<{ id: string; token: Secret; expiresAt: Date }> {
     // An action on the account itself is confirmed on the account's route, never an organization's.
@@ -75,6 +85,7 @@ export class ConfirmationCommands {
       target: input.target,
     };
     const { permission, scope: level } = CONFIRMABLE_ACTIONS[input.action];
+    if (input.environment && level !== 'environment') throw unknownAction();
     // An environment-scoped action is authorized where its target lives, so the target is read
     // first. Nothing is answered from this read: an unknown target and a target the requester
     // may not act on both end as the same missing resource.
@@ -85,6 +96,13 @@ export class ConfirmationCommands {
           )
         : null;
     if (level === 'environment' && !located?.environment) throw new NotFoundError('resource');
+    // Another environment's target is as unknown as no target: the route's scope is not the target's.
+    if (
+      input.environment &&
+      (located?.environment?.projectId !== input.environment.projectId ||
+        located.environment.environmentId !== input.environment.environmentId)
+    )
+      throw new NotFoundError('resource');
     const scope = { organizationId: request.organizationId, ...located?.environment };
     return this.accounts.run(
       context,
