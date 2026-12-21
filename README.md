@@ -20,6 +20,16 @@
   <a href="https://github.com/sponsors/samuelmbabhazi"><img alt="Sponsor" src="https://img.shields.io/badge/sponsor-%E2%99%A5-E0282E?logo=githubsponsors&logoColor=white"></a>
 </p>
 
+<p align="center">
+  <sub>Infrastructure sponsored by</sub><br>
+  <a href="https://ishosting.com/en/vps">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/assets/sponsors/ishosting-on-dark.svg">
+      <img alt="is*hosting" src="docs/assets/sponsors/ishosting-on-light.svg" height="32">
+    </picture>
+  </a>
+</p>
+
 # Shipkeep
 
 **Your own cloud on your own servers, without leaving the root key in a web panel.**
@@ -250,14 +260,3 @@ evaluated with `protected: true`), not every resource configuration: for example
 developer denial for `secret.write` there does not apply to unprotected environments.
 To refresh it after changing routes or policy, run `pnpm nx test api -- -u`, then
 review the diff before committing.
-
-## Sponsors
-
-<a href="https://ishosting.com/en/vps">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/sponsors/ishosting-on-dark.svg">
-    <img alt="is*hosting" src="docs/assets/sponsors/ishosting-on-light.svg" height="32">
-  </picture>
-</a>
-
-is\*hosting sponsors Shipkeep's infrastructure.
