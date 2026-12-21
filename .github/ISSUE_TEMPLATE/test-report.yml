@@ -1,0 +1,80 @@
+name: Test report
+description: You tried a prerelease. Tell us what worked and what did not.
+title: 'report: '
+labels: ['test-report']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for trying Shipkeep. Write one report per installation, or one per problem when something broke. [Test a prerelease](https://docs.shipkeep.dev/start/test-a-prerelease/) lists what to try.
+
+        **Never paste a secret**: join tokens, passwords, keys, `.env` files, S3 credentials, database URLs with their password. A security vulnerability never goes here: see SECURITY.md.
+  - type: input
+    id: version
+    attributes:
+      label: Shipkeep version
+      placeholder: 0.1.0-rc.1
+    validations:
+      required: true
+  - type: dropdown
+    id: form
+    attributes:
+      label: Form of installation
+      options:
+        - One machine for everything
+        - A control plane and separate servers
+        - A control plane alone
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System, size and provider
+      placeholder: Ubuntu 24.04, 2 CPUs, 4 GB, at a hosting provider or at home
+    validations:
+      required: true
+  - type: checkboxes
+    id: tried
+    attributes:
+      label: What you tried
+      options:
+        - label: The installation
+        - label: Deploying a container image
+        - label: Deploying from a GitHub repository
+        - label: A domain with HTTPS
+        - label: Secrets
+        - label: Rolling back, stopping, starting or deleting an application
+        - label: Logs
+        - label: A second server, or moving an application
+        - label: A volume
+        - label: A managed database
+        - label: A backup and its restore
+        - label: An upgrade
+  - type: dropdown
+    id: outcome
+    attributes:
+      label: Outcome
+      options:
+        - Everything I tried worked
+        - Something did not work
+        - I could not install Shipkeep
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What worked, what did not, and the steps that led there.
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Relevant output
+      description: Error messages or log lines, with every secret removed.
+      render: text
+  - type: textarea
+    id: docs
+    attributes:
+      label: The documentation
+      description: Anything unclear, missing or wrong in the pages you followed.

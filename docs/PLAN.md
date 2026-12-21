@@ -57,11 +57,11 @@ The milestones below describe the whole MVP. The first stable version ships part
 | 2    | Server detail, deployment detail, maintenance mode                               | #264, #265, #256                                    | Nothing; the full deployment log comes with step 4           |
 | 3    | Deployment from Git: providers, `shipkeep.yml` sync, builds (ADR 0030, 0031)     | #213, #214, #215                                    | Nothing: each organization creates its GitHub App (ADR 0031) |
 | 4    | Logs and container exec (M6.1)                                                   | #232                                                | Nothing: logs go through the control plane (ADR 0029)        |
-| 5    | Real-server acceptance, control plane backup, upgrades                           | #200, #202, #18, #216, #239, #352, #377, #231, #240 | The test VM and the domain; #231 lands before #240           |
+| 5    | Real-server acceptance, control plane backup, upgrades                           | #200, #202, #18, #216, #239, #352, #377, #231, #240 | Real servers and the domain; #231 lands before #240          |
 | 6    | Hardening and documentation (M10.2, M10.4)                                       | #244, #246                                          | Nothing                                                      |
 | 7    | Volumes, databases, backups and restores (M5.0 to M5.3, ADR 0038)                | #732, #228, #229, #230                              | A bucket and step 5's servers                                |
 
-**Releases:** `v0.1.0-beta.1` once steps 1 to 4 are merged, then `v0.1.0` once step 5 has passed on a real server, step 6 is merged, and step 7 is merged and accepted on a real server with a real bucket. Until then, betas carry step 7 as it lands. Each tag needs the maintainer's go-ahead.
+**Releases:** `v0.1.0-beta.1` once steps 1 to 4 are merged, then a release candidate, `v0.1.0-rc.1`, once step 5 has passed on real servers, step 6 is merged, and step 7 is merged and accepted on a real server with a real bucket. Until then, betas carry step 7 as it lands. People outside the project then try the release candidate on their own servers for a few days ([Test a prerelease](https://docs.shipkeep.dev/start/test-a-prerelease/)), and `v0.1.0` follows once no blocking bug they found is open; a blocking bug gets its fix in a new release candidate first. The maintainer decided this on 2026-12-21. Each tag needs the maintainer's go-ahead.
 
 ## A control plane shared by many organizations
 
