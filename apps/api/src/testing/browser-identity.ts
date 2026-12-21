@@ -187,7 +187,8 @@ async function violations(page: Page, axe: () => AxeBuilder): Promise<string[]> 
 /**
  * What axe saw when it found something, in the log of the run: each attempt, axe's own words and the
  * elements it relates, where each element is and what covers its middle, the viewport, the scroll
- * and the fonts. Never a screenshot or the page's markup, which could hold private values (#894).
+ * and the fonts. Never a screenshot, the page's markup or the values axe quotes, which could hold
+ * private values (#894).
  */
 async function explain(
   page: Page,
@@ -198,7 +199,8 @@ async function explain(
     nodes.map((node) => ({
       rule: id,
       target: node.target.join(' '),
-      summary: (node.failureSummary ?? '').slice(0, 400),
+      // Its numbers and words, never a value of the page: axe quotes the attributes it judges.
+      summary: (node.failureSummary ?? '').replace(/"[^"]*"/g, '"…"').slice(0, 400),
       related: [...node.any, ...node.all, ...node.none]
         .flatMap((check) => check.relatedNodes ?? [])
         .map((related) => related.target.join(' '))
