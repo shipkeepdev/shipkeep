@@ -37,6 +37,7 @@ export default defineConfig({
             { label: 'Introduction', slug: 'index' },
             { label: 'Install', slug: 'start/install' },
             { label: 'First deployment', slug: 'start/first-deployment' },
+            { label: 'Test a prerelease', slug: 'start/test-a-prerelease' },
           ],
         },
         { label: 'Concepts', items: [{ autogenerate: { directory: 'concepts' } }] },

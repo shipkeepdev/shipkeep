@@ -6,7 +6,7 @@ description: Shipkeep deploys applications on servers you own, without leaving t
 Shipkeep is a self-hosted platform that deploys applications to servers you own. You describe each application in a `shipkeep.yml` file, and Shipkeep places it on your servers, routes its domain over HTTPS, and keeps a history of its releases to roll back to.
 
 :::caution[A prerelease]
-Shipkeep is in development. Its prereleases, on the [releases page](https://github.com/shipkeepdev/shipkeep/releases), can be installed to try it, on servers you can afford to lose. It deploys container images, and GitHub repositories built with a Dockerfile, Railpack or Nixpacks. It runs end to end in a test lab; real servers at real providers are the next step. The [README](https://github.com/shipkeepdev/shipkeep#what-works-today) lists what works today, and [Install](/start/install/#what-has-been-tested) says what was tested.
+Shipkeep is in development. Its prereleases, on the [releases page](https://github.com/shipkeepdev/shipkeep/releases), can be installed to try it, on servers you can afford to lose. It deploys container images, and GitHub repositories built with a Dockerfile, Railpack or Nixpacks. It runs end to end in a test lab, and a control plane runs on a real server; applications on real servers are being tried now. To try a prerelease and say what you found, see [Test a prerelease](/start/test-a-prerelease/). The [README](https://github.com/shipkeepdev/shipkeep#what-works-today) lists what works today, and [Install](/start/install/#what-has-been-tested) says what was tested.
 :::
 
 ## How it works
