@@ -256,19 +256,17 @@ describe('GitHub in Chromium', () => {
     expect(response.status()).toBe(201);
     const applicationId = ((await response.json()) as { id: string }).id;
     application = `/orgs/${organizationId}/projects/${projectId}/environments/${environmentId}/applications/${applicationId}`;
-    // Deployed at once: its page opens.
-    await owner.getByRole('heading', { name: 'billing', exact: true, level: 1 }).waitFor();
-    expect(new URL(owner.url()).pathname).toBe(application);
+    // Deployed at once: that deployment's page opens, on its build.
+    await owner.getByRole('heading', { name: 'Deployment #1', exact: true, level: 1 }).waitFor();
+    expect(new URL(owner.url()).pathname).toMatch(
+      new RegExp(`^${application}/deployments/[0-9a-f-]{36}$`),
+    );
     expect(problems).toEqual([]);
   });
 
   it('shows the build output of a deployment as it runs, under the production CSP (#265)', async () => {
-    // The deployment the creation started.
-    await owner.goto(`${application}?tab=deployments`);
-    await owner
-      .getByRole('link', { name: /^Open deployment / })
-      .first()
-      .click();
+    // The page the creation opened: the deployment it started, building.
+    expect(new URL(owner.url()).pathname).toMatch(new RegExp(`^${application}/deployments/`));
     await owner.getByRole('heading', { name: 'Build output', exact: true, level: 2 }).waitFor();
     const output = owner.getByRole('log', { name: 'Build output' });
     await output.getByText('#7 DONE 9.8s').waitFor();

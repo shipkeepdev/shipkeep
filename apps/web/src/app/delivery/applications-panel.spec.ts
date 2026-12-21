@@ -96,7 +96,7 @@ describe('applications panel', () => {
       applications: vi.fn(() => Promise.resolve([])),
       deployments: vi.fn(() => Promise.resolve([])),
       createApplication: vi.fn(() => Promise.resolve(app('b1', 'shop'))),
-      deploy: vi.fn(() => Promise.resolve({})),
+      deploy: vi.fn(() => Promise.resolve({ release: {}, deployment: { id: 'd1' } })),
     };
     TestBed.configureTestingModule({
       imports: [ApplicationsPanel],
@@ -129,6 +129,8 @@ describe('applications panel', () => {
         staging.environmentId,
         'applications',
         'b1',
+        'deployments',
+        'd1',
       ]);
     });
     expect(api.createApplication).toHaveBeenCalled();

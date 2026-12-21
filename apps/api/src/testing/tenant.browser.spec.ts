@@ -342,9 +342,15 @@ describe('organizations and roles in Chromium', () => {
     await config.fill(APPLICATION);
     const id = await created(owner, 'Create and deploy', collection);
     applicationId = id;
-    // Created, then deployed at once: its page opens, and the deployment is there.
+    // Created, then deployed at once: that deployment's page opens.
+    await owner.getByRole('heading', { name: 'Deployment #1', exact: true, level: 1 }).waitFor();
+    expect(new URL(owner.url()).pathname).toMatch(
+      new RegExp(`^${environment}/applications/${id}/deployments/[0-9a-f-]{36}$`),
+    );
+    await accessible(owner);
+    // Its application, from the breadcrumb.
+    await owner.getByRole('link', { name: 'storefront', exact: true }).click();
     await owner.getByRole('heading', { name: 'storefront', exact: true, level: 1 }).waitFor();
-    expect(new URL(owner.url()).pathname).toBe(`${environment}/applications/${id}`);
     await owner.getByRole('tab', { name: 'Deployments' }).click();
     await owner.getByRole('heading', { name: 'Deployments', exact: true }).waitFor();
     const listed = owner.locator('section[aria-labelledby="deployments-title"]');

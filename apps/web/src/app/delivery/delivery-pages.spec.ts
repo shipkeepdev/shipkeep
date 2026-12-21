@@ -1215,6 +1215,8 @@ describe('delivery screens', () => {
       [`GET ${BASE}/applications/${APP}`]: () => json(application),
       [`GET ${BASE}/applications/${APP}/deployments`]: () =>
         json({ items: [deployment('queued')] }),
+      [`GET ${BASE}/applications/${APP}/deployments/${deployment('').id}`]: () =>
+        json(deployment('queued')),
     };
     await harness.navigateByUrl(`/orgs/${ORG}/projects/${PROJECT}/environments/${ENV}`);
     await settle();
@@ -1245,7 +1247,7 @@ describe('delivery screens', () => {
       `${BASE}/applications/${APP}/deployments`,
     ]);
     expect(TestBed.inject(Router).url).toBe(
-      `/orgs/${ORG}/projects/${PROJECT}/environments/${ENV}/applications/${APP}`,
+      `/orgs/${ORG}/projects/${PROJECT}/environments/${ENV}/applications/${APP}/deployments/${deployment('').id}`,
     );
   });
 

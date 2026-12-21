@@ -319,16 +319,17 @@ export class ApplicationsPanel {
   }
 
   /**
-   * A new application is deployed at once, and its page opens, where the deployment shows step by
-   * step. When the deployment cannot start, the page still opens, with its Deploy button, and the
-   * notice says why.
+   * A new application is deployed at once, and that deployment's page opens, where its steps and
+   * its build output show as they happen. When the deployment cannot start, the application's page
+   * opens instead, with its Deploy button, and the notice says why.
    */
   protected async launch(application: Application): Promise<void> {
     const ref = this.environment();
     this.launching.set(application.name);
     let reason: string | null = null;
+    let deploymentId: string | null = null;
     try {
-      await this.api.deploy(ref, application.id);
+      deploymentId = (await this.api.deploy(ref, application.id)).deployment.id;
     } catch (error: unknown) {
       reason =
         error instanceof IdentityRequestError
@@ -346,6 +347,7 @@ export class ApplicationsPanel {
           reason,
         },
       );
+    // The deployment's own page: its steps and its build output, as they happen.
     await this.router.navigate([
       '/orgs',
       ref.organizationId,
@@ -355,6 +357,7 @@ export class ApplicationsPanel {
       ref.environmentId,
       'applications',
       application.id,
+      ...(deploymentId ? ['deployments', deploymentId] : []),
     ]);
   }
 
