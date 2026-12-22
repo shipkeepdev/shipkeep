@@ -69,6 +69,33 @@ const FRENCH: readonly (readonly [RegExp, (match: RegExpExecArray) => string | n
     (m) => `doit être au moins le délai d'attente, ${m[1]} par défaut`,
   ],
   [/^is too long to be counted$/, () => 'est trop long pour être compté'],
+  // What the forms of the configuration say of a value, instead of the schema's pattern.
+  [
+    /^must be a (duration|size), as in (\S+) or (\S+)$/,
+    (m) => `doit être une ${m[1] === 'size' ? 'taille' : 'durée'}, comme ${m[2]} ou ${m[3]}`,
+  ],
+  [
+    /^must be an amount of CPU, as in (\S+) or (\S+)$/,
+    (m) => `doit être une quantité de CPU, comme ${m[1]} ou ${m[2]}`,
+  ],
+  [/^must be an image, as in (\S+)$/, (m) => `doit être une image, comme ${m[1]}`],
+  [
+    /^must be a domain in lowercase, as in (\S+)$/,
+    (m) => `doit être un domaine en minuscules, comme ${m[1]}`,
+  ],
+  [
+    /^must (have a name|be) in capital letters, digits and _$/,
+    (m) => `doit ${m[1] === 'be' ? 'être' : 'avoir un nom'} en majuscules, chiffres et _`,
+  ],
+  [
+    /^must have a name in lowercase letters, digits, dots, hyphens and _$/,
+    () => 'doit avoir un nom en minuscules, chiffres, points, tirets et _',
+  ],
+  [/^must be the name of a server$/, () => "doit être le nom d'un serveur"],
+  [/^must start with (\S+)$/, (m) => `doit commencer par ${m[1]}`],
+  [/^has a quote that is never closed$/, () => 'a un guillemet jamais refermé'],
+  [/^has a value without a name$/, () => 'a une valeur sans nom'],
+  [/^is there twice$/, () => 'est là deux fois'],
   [/^document exceeds (\d+) bytes$/, (m) => `le document dépasse ${m[1]} octets`],
   [/^invalid YAML$/, () => 'YAML invalide'],
 ];

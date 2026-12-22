@@ -1,4 +1,12 @@
-import { ChangeDetectionStrategy, Component, effect, inject, input } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  effect,
+  inject,
+  input,
+  output,
+  untracked,
+} from '@angular/core';
 
 import { MutationRunner } from '../identity/mutation-runner';
 import { IssueText } from '../ui/config-issue';
@@ -108,7 +116,7 @@ import { DiffView } from './diff-view';
                 !!store.runner.cooldown() ||
                 store.runner.restartRequired()
               "
-              (click)="store.save()"
+              (click)="save()"
             >
               {{
                 (store.runner.busy() && !store.conflict() ? 'Saving…' : 'Save configuration') | t
@@ -129,10 +137,23 @@ export class ConfigurationEditor {
   protected readonly store = inject(ConfigurationEditorStore);
   readonly application = input.required<Application>();
   readonly environment = input.required<EnvironmentRef>();
+  /** The application as the configuration saved here makes it. */
+  readonly saved = output<Application>();
 
   constructor() {
     effect(() => {
-      this.store.open(this.environment(), this.application());
+      const environment = this.environment();
+      const application = this.application();
+      untracked(() => {
+        this.store.open(environment, application);
+      });
     });
+  }
+
+  protected async save(): Promise<void> {
+    const before = this.store.current();
+    await this.store.save();
+    const after = this.store.current();
+    if (after && after !== before) this.saved.emit(after);
   }
 }

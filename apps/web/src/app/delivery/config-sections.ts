@@ -261,7 +261,9 @@ export function configSection(key: string, data: SectionData): SectionCopy | nul
               field('Path', check ? `GET ${check.path}` : undefined),
               field('Interval', check?.interval ?? 'default'),
               field('Timeout', check?.timeout ?? 'default'),
-              field('Start period', check?.start_period ?? 'default', { h: 'Ignored at startup' }),
+              field('Start period', check?.start_period ?? 'default', {
+                h: 'Failures during it do not count',
+              }),
               field('Healthy after', check?.healthy_threshold?.toString() ?? 'default'),
               field('Unhealthy after', check?.unhealthy_threshold?.toString() ?? 'default'),
             ],

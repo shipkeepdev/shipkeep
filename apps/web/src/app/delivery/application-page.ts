@@ -12,7 +12,6 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { map } from 'rxjs';
 
-import { BlockView } from '../dashboard/block-view';
 import {
   clock,
   deploymentStatus,
@@ -42,6 +41,7 @@ import { TerminalPanel } from './terminal-panel';
 import { ApplicationDanger } from './application-danger';
 import { ApplicationVolumes } from '../data/application-volumes';
 import { type DeclaredVolume } from '../data/volume-backup-view';
+import { ConfigForms } from './config-forms';
 import { configSection } from './config-sections';
 import { volumeWarning } from './volume-view';
 import { ConfigurationEditor } from './configuration-editor';
@@ -118,8 +118,8 @@ const IDLE_POLL_MS = 60_000;
     LogsPanel,
     TerminalPanel,
     ApplicationDanger,
-    BlockView,
     Brand,
+    ConfigForms,
     ConfigurationEditor,
     Count,
     Icon,
@@ -299,28 +299,22 @@ const IDLE_POLL_MS = 60_000;
               </div>
             }
           </nav>
-          <div class="flex min-w-0 flex-col gap-3.5">
-            @let copy = sectionCopy();
-            <div class="flex flex-wrap items-end justify-between gap-4">
-              <div>
-                <div class="flex flex-wrap items-center gap-2.5">
-                  <span class="sec-title">{{ copy.title | t }}</span>
-                </div>
-                <div class="sec-desc max-w-[620px]">{{ copy.desc | t }}</div>
-              </div>
-              @if (!ownSection()) {
-                <a
-                  class="btn btn-sm btn-primary"
-                  [routerLink]="[]"
-                  [queryParams]="{ tab: 'config', section: 'yml' }"
-                  >{{ 'Edit shipkeep.yml' | t }}</a
-                >
-              }
-            </div>
+          <sk-config-forms
+            [environment]="environment()"
+            [application]="current"
+            [section]="section()"
+            [copy]="sectionCopy()"
+            [own]="ownSection()"
+            (saved)="application.set($event)"
+          >
             @if (section() === 'yml') {
               <!-- A Git application's editor is drawn in the design's own card, not the older form. -->
               <div [class.legacy-form]="!current.repository">
-                <sk-configuration-editor [application]="current" [environment]="environment()" />
+                <sk-configuration-editor
+                  [application]="current"
+                  [environment]="environment()"
+                  (saved)="application.set($event)"
+                />
               </div>
             } @else if (section() === 'rollback') {
               <div class="legacy-form">
@@ -361,12 +355,8 @@ const IDLE_POLL_MS = 60_000;
                 (maintenanceChanged)="refresh()"
                 (deleted)="leave()"
               />
-            } @else {
-              @for (b of copy.blocks; track $index) {
-                <sk-block [block]="b" />
-              }
             }
-          </div>
+          </sk-config-forms>
         </div>
 
         <div
