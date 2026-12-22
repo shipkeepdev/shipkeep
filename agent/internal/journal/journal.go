@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -83,8 +84,47 @@ type Operation struct {
 type Store struct {
 	db   *sql.DB
 	lock *os.File
-	// One executor gate per lane: an operation holds its lane's gate for as long as it runs.
+	// One executor gate per lane: an operation holds its lane's gate for as long as it runs, but
+	// while a step that only waits runs.
 	gates [laneCount]chan struct{}
+	// running holds one lock per operation for the whole of each call, waits included: a second
+	// call of the same operation replays the first one's outcome instead of advancing it while
+	// the first one has left its lane.
+	running operationLocks
+}
+
+// operationLocks is a lock per operation ID; one held is a channel closed on its release.
+type operationLocks struct {
+	mu   sync.Mutex
+	held map[string]chan struct{}
+}
+
+// lock takes id's lock, waiting while another call holds it, and returns its release.
+func (l *operationLocks) lock(ctx context.Context, id string) (func(), error) {
+	for {
+		l.mu.Lock()
+		if l.held == nil {
+			l.held = map[string]chan struct{}{}
+		}
+		busy, taken := l.held[id]
+		if !taken {
+			done := make(chan struct{})
+			l.held[id] = done
+			l.mu.Unlock()
+			return func() {
+				l.mu.Lock()
+				delete(l.held, id)
+				l.mu.Unlock()
+				close(done)
+			}, nil
+		}
+		l.mu.Unlock()
+		select {
+		case <-busy:
+		case <-ctx.Done():
+			return nil, fmt.Errorf("wait for the operation: %w", ctx.Err())
+		}
+	}
 }
 
 const schema = `CREATE TABLE IF NOT EXISTS operations (

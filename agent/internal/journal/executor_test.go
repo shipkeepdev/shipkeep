@@ -869,3 +869,51 @@ func TestAWaitingStepLeavesItsLane(t *testing.T) {
 		t.Fatalf("the lane was lost: %v %v", op.State, err)
 	}
 }
+
+// A second call of an operation whose step waits outside its lane does not advance it meanwhile:
+// it waits for the first call and replays its outcome, while another operation of the lane runs.
+func TestASecondCallOfAWaitingOperationReplaysIt(t *testing.T) {
+	store, err := Open(t.Context(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close() //nolint:errcheck // test cleanup
+	waiting, release := make(chan struct{}), make(chan struct{})
+	waits := 0
+	plan := Plan{Version: "v1", Steps: []Step{{Name: "drain", RetrySafe: true, Waits: true, Apply: func(context.Context) (Outcome, error) {
+		waits++
+		waiting <- struct{}{}
+		<-release
+		return Outcome{ResourceID: "route"}, nil
+	}, Compensate: func(context.Context) error { return nil }}}}
+	first := make(chan error, 1)
+	go func() {
+		_, err := store.Execute(t.Context(), request(), plan, nil)
+		first <- err
+	}()
+	<-waiting
+	second := make(chan Operation, 1)
+	go func() {
+		op, err := store.Execute(t.Context(), request(), plan, nil)
+		if err != nil {
+			t.Errorf("the second call: %v", err)
+		}
+		second <- op
+	}()
+	// Another operation of the lane is not held by either.
+	other := Request{ID: "0192f0c0-0000-7000-8000-000000000099", Key: "other", Kind: "remove_route", PayloadHash: request().PayloadHash}
+	quick := Plan{Version: "v1", Steps: []Step{{Name: "quick", RetrySafe: true,
+		Apply: func(context.Context) (Outcome, error) { return Outcome{}, nil }, Compensate: func(context.Context) error { return nil }}}}
+	bounded, stop := context.WithTimeout(t.Context(), 5*time.Second)
+	defer stop()
+	if op, err := store.Execute(bounded, other, quick, nil); err != nil || op.State != Succeeded {
+		t.Fatalf("another operation waited: %v %v", op.State, err)
+	}
+	close(release)
+	if err := <-first; err != nil {
+		t.Fatalf("the first call ended in %v", err)
+	}
+	if op := <-second; op.State != Succeeded || op.Result.ResourceID != "route" || waits != 1 {
+		t.Fatalf("the second call: %v %v, the step ran %d times", op.State, op.Result, waits)
+	}
+}

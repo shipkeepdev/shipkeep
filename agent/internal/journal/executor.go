@@ -96,6 +96,13 @@ func (s *Store) execute(ctx context.Context, request Request, plan Plan, notify 
 		names[step.Name] = true
 	}
 	request.PayloadHash = planHash(request.PayloadHash, plan)
+	// The operation's own lock first, then its lane: a call that waits for the first never holds
+	// a lane meanwhile.
+	release, err := s.running.lock(ctx, request.ID)
+	if err != nil {
+		return Operation{}, err
+	}
+	defer release()
 	gate, givenUp := s.gates[plan.Lane], plan.GivenUp
 	for waiting := true; waiting; {
 		select {
