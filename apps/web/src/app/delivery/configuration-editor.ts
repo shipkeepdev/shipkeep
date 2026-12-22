@@ -7,10 +7,11 @@ import { T } from '../ui/i18n';
 import { ConfigurationEditorStore } from './configuration-editor-store';
 import { RepositoryConfigEditor } from './repository-config-editor';
 import { type Application, type EnvironmentRef } from './delivery-api';
+import { DiffView } from './diff-view';
 
 @Component({
   selector: 'sk-configuration-editor',
-  imports: [IssueText, RepositoryConfigEditor, T],
+  imports: [DiffView, IssueText, RepositoryConfigEditor, T],
   providers: [MutationRunner, ConfigurationEditorStore],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -95,11 +96,9 @@ import { type Application, type EnvironmentRef } from './delivery-api';
           <div class="mt-6">
             <h3 class="mb-2 font-semibold">{{ 'Changes to save' | t }}</h3>
             <p class="hint mb-3">{{ '− Current version · + Your draft' | t }}</p>
-            <pre
-              class="mb-4 max-h-96 overflow-auto rounded-md bg-panel p-4 text-sm"
-              tabindex="0"
-              [attr.aria-label]="'Configuration changes' | t"
-            >@for (line of store.diff(); track $index) {<span class="block" [class.text-danger]="line.startsWith('- ')" [class.text-success]="line.startsWith('+ ')">{{ line }}</span>}</pre>
+            <div class="mb-4 rounded-[10px] border border-line pt-2.5">
+              <sk-diff [lines]="store.diff()" [label]="'Configuration changes' | t" />
+            </div>
             <button
               class="button"
               type="button"

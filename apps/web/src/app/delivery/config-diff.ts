@@ -1,4 +1,5 @@
 import { shipkeepSchema } from '@shipkeep/config-schema';
+import { type DiffLine, lineDiff } from '@shipkeep/domain';
 import { stringify } from 'yaml';
 
 const KEY_ORDER: readonly string[] = Object.keys(shipkeepSchema.properties);
@@ -16,24 +17,7 @@ export function configYaml(config: object): string {
   return stringify(Object.fromEntries(entries.sort(([left], [right]) => rank(left) - rank(right))));
 }
 
-/** Changed YAML lines between two configurations, with up to three lines of context. */
-export function configDiff(previous: object, next: object): string[] {
-  const before = configYaml(previous).trimEnd().split('\n');
-  const after = configYaml(next).trimEnd().split('\n');
-  let start = 0;
-  while (start < before.length && start < after.length && before[start] === after[start]) start++;
-  let end = 0;
-  while (
-    end < before.length - start &&
-    end < after.length - start &&
-    before[before.length - end - 1] === after[after.length - end - 1]
-  )
-    end++;
-  if (start === before.length && start === after.length) return [];
-  return [
-    ...before.slice(Math.max(0, start - 3), start).map((line) => `  ${line}`),
-    ...before.slice(start, before.length - end).map((line) => `- ${line}`),
-    ...after.slice(start, after.length - end).map((line) => `+ ${line}`),
-    ...after.slice(after.length - end, after.length - end + 3).map((line) => `  ${line}`),
-  ];
+/** The YAML lines that differ between two configurations, with three unchanged ones around each. */
+export function configDiff(previous: object, next: object): DiffLine[] {
+  return lineDiff(configYaml(previous), configYaml(next));
 }

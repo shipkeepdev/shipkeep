@@ -16,6 +16,7 @@ import { IssueText } from '../ui/config-issue';
 import { T } from '../ui/i18n';
 
 import { type Application, type EnvironmentRef } from './delivery-api';
+import { DiffView } from './diff-view';
 import { RepositoryConfigStore } from './repository-config-store';
 
 /**
@@ -25,7 +26,7 @@ import { RepositoryConfigStore } from './repository-config-store';
  */
 @Component({
   selector: 'sk-repository-config-editor',
-  imports: [Icon, IssueText, T],
+  imports: [DiffView, Icon, IssueText, T],
   providers: [MutationRunner, RepositoryConfigStore],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -180,11 +181,7 @@ import { RepositoryConfigStore } from './repository-config-store';
                   '− In the repository · + Written' | t
                 }}</span>
               </div>
-              <pre
-                class="m-0 max-h-96 overflow-auto pb-2.5 font-mono text-[12px] leading-[1.75]"
-                tabindex="0"
-                [attr.aria-label]="'Changes to write' | t"
-              >@for (line of preview.diff; track $index) {@if (line.kind === 'skipped') {<span class="block px-3.5 text-dim">{{ '⋯ {count} unchanged lines' | t: { count: line.count ?? 0 } }}</span>} @else {<span class="block px-3.5" [class.diff-added]="line.kind === 'added'" [class.diff-removed]="line.kind === 'removed'" [class.text-fg3]="line.kind === 'same'">{{ line.kind === 'removed' ? '- ' : line.kind === 'added' ? '+ ' : '  ' }}{{ line.text }}</span>}}</pre>
+              <sk-diff [lines]="preview.diff" [label]="'Changes to write' | t" />
             </div>
             <p class="m-0 px-1.5 text-[12px] text-mute2">
               @if (preview.writeMode === 'commit') {

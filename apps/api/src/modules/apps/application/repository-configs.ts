@@ -6,8 +6,10 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { MAX_CONFIG_BYTES, parseShipkeepConfig } from '@shipkeep/config-schema';
 import {
   ConflictError,
+  type DiffLine,
   InvalidInputError,
   isDomainError,
+  lineDiff,
   NotFoundError,
   type Permission,
 } from '@shipkeep/domain';
@@ -35,8 +37,6 @@ import {
   configFileChanged,
   ConfigWriteUnverifiedError,
   ConfigWrittenUnrecordedError,
-  type DiffLine,
-  lineDiff,
   rewriteConfigFile,
 } from '../domain/config-file';
 

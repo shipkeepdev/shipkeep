@@ -11,3 +11,4 @@ export * from './lib/deployment.js';
 export * from './lib/legal-documents.js';
 export * from './lib/suspension.js';
 export * from './lib/volume-usage.js';
+export * from './lib/line-diff.js';
