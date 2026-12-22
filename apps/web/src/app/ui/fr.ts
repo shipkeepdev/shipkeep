@@ -2119,6 +2119,40 @@ export const FR: Readonly<Record<string, string>> = {
   'refused · lease superseded': 'refusé · bail remplacé',
   'registry certificate not trusted': 'certificat du registre non reconnu',
   'registry refused the pull': 'le registre a refusé le pull',
+  "the container's command is not in its image":
+    "la commande du conteneur n'est pas dans son image",
+  "the container's command is not executable": "la commande du conteneur n'est pas exécutable",
+  'the container stopped before it was healthy':
+    "le conteneur s'est arrêté avant d'être en bonne santé",
+  'nothing answers on the port the health check reaches':
+    'rien ne répond sur le port que le contrôle de santé atteint',
+  'the health check got no answer in time': "le contrôle de santé n'a pas eu de réponse à temps",
+  "the health check's path answered 404 Not Found":
+    'le chemin du contrôle de santé a répondu 404 Not Found',
+  "the health check's path answered with a 4xx status":
+    'le chemin du contrôle de santé a répondu avec un statut 4xx',
+  "the health check's path answered with a 5xx status":
+    'le chemin du contrôle de santé a répondu avec un statut 5xx',
+  'the health check has no single port to reach':
+    "le contrôle de santé n'a pas un seul port à atteindre",
+  "A replica did not start: its command is not in the image. Check run.command in shipkeep.yml, or the image's own command.":
+    "Une réplique n'a pas démarré : sa commande n'est pas dans l'image. Vérifiez run.command dans shipkeep.yml, ou la commande propre à l'image.",
+  'A replica did not start: its command is a file it may not run. Make it executable in the image.':
+    "Une réplique n'a pas démarré : sa commande est un fichier qu'elle ne peut pas exécuter. Rendez-le exécutable dans l'image.",
+  'A replica stopped before it became healthy: its logs, on its application page, say why.':
+    "Une réplique s'est arrêtée avant d'être en bonne santé : ses journaux, sur la page de son application, disent pourquoi.",
+  'A replica did not become healthy: nothing answers on its port. Check that the application listens on run.port, on every address (0.0.0.0), not only 127.0.0.1.':
+    "Une réplique n'est pas devenue saine : rien ne répond sur son port. Vérifiez que l'application écoute sur run.port, sur toutes les adresses (0.0.0.0), pas seulement 127.0.0.1.",
+  'A replica did not become healthy: its health check got no answer in time. Give it a longer run.healthcheck.start_period if it starts slowly.':
+    "Une réplique n'est pas devenue saine : son contrôle de santé n'a pas eu de réponse à temps. Donnez-lui un run.healthcheck.start_period plus long si elle démarre lentement.",
+  'A replica did not become healthy: its health check path answered 404 Not Found. Check run.healthcheck.path in shipkeep.yml.':
+    "Une réplique n'est pas devenue saine : le chemin de son contrôle de santé a répondu 404 Not Found. Vérifiez run.healthcheck.path dans shipkeep.yml.",
+  'A replica did not become healthy: its health check path answered with a 4xx status. The path must answer without signing in.':
+    "Une réplique n'est pas devenue saine : le chemin de son contrôle de santé a répondu avec un statut 4xx. Ce chemin doit répondre sans connexion.",
+  'A replica did not become healthy: its health check path answered with a 5xx status. Its logs, on its application page, say why.':
+    "Une réplique n'est pas devenue saine : le chemin de son contrôle de santé a répondu avec un statut 5xx. Ses journaux, sur la page de son application, disent pourquoi.",
+  'A replica could not be checked: its image exposes no single port. Set run.port in shipkeep.yml.':
+    "Une réplique n'a pas pu être contrôlée : son image n'expose pas un seul port. Indiquez run.port dans shipkeep.yml.",
   'registry unreachable': 'registre injoignable',
   releasing: 'release',
   removed: 'retiré',

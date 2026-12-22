@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -392,5 +393,31 @@ func TestAStartWaitsForABusyDaemon(t *testing.T) {
 	}
 	if err := client.StartContainer(t.Context(), "c"); err != nil {
 		t.Fatalf("a slow start failed: %v", err)
+	}
+}
+
+// A start the runtime refuses because the command cannot run names that cause, and keeps the
+// daemon's message out of its text: it holds the image's paths.
+func TestAStartRefusedForItsCommandNamesWhy(t *testing.T) {
+	for message, want := range map[string]string{
+		`failed to create task for container: failed to create shim task: OCI runtime create failed: runc create failed: unable to start container process: error during container init: exec: "gunicorn": executable file not found in $PATH: unknown`: CauseCommandNotFound,
+		`OCI runtime create failed: runc create failed: unable to start container process: exec: "/app/start.sh": stat /app/start.sh: no such file or directory: unknown`:                                                                               CauseCommandNotFound,
+		`OCI runtime create failed: runc create failed: unable to start container process: exec: "/app/start.sh": permission denied: unknown`:                                                                                                           CauseCommandNotExecutable,
+		// Not about the command: no cause, and the status alone.
+		`error mounting "/srv/secret" to rootfs: no such file or directory`:  "",
+		`driver failed programming external connectivity: permission denied`: "",
+		`exec: "`: "",
+	} {
+		client := fakeDaemon(t, func(w http.ResponseWriter, _ *http.Request) {
+			http.Error(w, `{"message":`+strconv.Quote(message)+`}`, http.StatusBadRequest)
+		})
+		err := client.StartContainer(context.Background(), "sk-api-r1-0")
+		var refused *StartError
+		if errors.As(err, &refused) != (want != "") || want != "" && refused.Cause() != want {
+			t.Errorf("%.60s: %v", message, err)
+		}
+		if err == nil || strings.Contains(err.Error(), "/app") || strings.Contains(err.Error(), "gunicorn") || strings.Contains(err.Error(), "/srv") {
+			t.Errorf("daemon text leaked or no error: %v", err)
+		}
 	}
 }

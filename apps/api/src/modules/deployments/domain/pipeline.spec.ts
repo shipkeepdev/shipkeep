@@ -567,6 +567,25 @@ describe('deployment pipeline', () => {
       );
     });
 
+    // A run command that is not in the image, or a health check that answers 404, said only
+    // "action failed" before.
+    it('says why a replica did not start or did not become healthy', () => {
+      expect(
+        failing('start_container', { state: 'compensated', reason: 'command_not_found' }),
+      ).toBe(
+        "A replica did not start: its command is not in the image. Check run.command in shipkeep.yml, or the image's own command.",
+      );
+      expect(failing('health_check', { state: 'compensated', reason: 'health_not_found' })).toBe(
+        'A replica did not become healthy: its health check path answered 404 Not Found. Check run.healthcheck.path in shipkeep.yml.',
+      );
+      expect(failing('health_check', { state: 'compensated', reason: 'health_refused' })).toBe(
+        'A replica did not become healthy: nothing answers on its port. Check that the application listens on run.port, on every address (0.0.0.0), not only 127.0.0.1.',
+      );
+      expect(failing('health_check', { state: 'compensated', reason: 'health_exited' })).toBe(
+        'A replica stopped before it became healthy: its logs, on its application page, say why.',
+      );
+    });
+
     it('keeps the step and its fixed text for the other reasons', () => {
       expect(failing('pull_image', { state: 'failed', reason: 'invalid_input' })).toBe(
         'Step pull failed: invalid action input',

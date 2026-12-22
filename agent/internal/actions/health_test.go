@@ -3,9 +3,13 @@ package actions
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net"
 	"net/netip"
+	"os"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -41,6 +45,7 @@ func (p *fakeProber) TCP(_ context.Context, address netip.AddrPort) error { retu
 func healthEngine(ip string, ports ...string) *fakeEngine {
 	engine := newFakeEngine()
 	container := docker.Container{ID: strings.Repeat("b", 64), Name: "/sk-api-r42"}
+	container.State.Running = true
 	container.Config.Labels = map[string]string{docker.ManagedLabel: "true"}
 	container.Config.ExposedPorts = map[string]struct{}{}
 	for _, port := range ports {
@@ -102,6 +107,66 @@ func TestHealthCheckFailsWhenUnhealthyOrOnlyPublicAddresses(t *testing.T) {
 	ambiguous := &fakeProber{}
 	if succeeded(probe(t, healthEngine("10.0.0.2", "8080/tcp", "9090/tcp"), ambiguous, fast(&agentv1.HealthCheckSpec{Probe: &agentv1.HealthCheckSpec_HttpPath{HttpPath: "/"}}), 30*time.Second)) {
 		t.Fatal("http probe guessed among several ports")
+	}
+}
+
+// What the last probe met is the cause of a failed health check, with a fixed text (SPEC 3.4): an
+// HTTP status, nothing listening, no answer in time, or a container that stopped.
+func TestAFailedHealthCheckSaysWhatItMet(t *testing.T) {
+	http := func(path string) *agentv1.HealthCheckSpec {
+		return fast(&agentv1.HealthCheckSpec{Probe: &agentv1.HealthCheckSpec_HttpPath{HttpPath: path}, UnhealthyThreshold: 2})
+	}
+	refused := fmt.Errorf("probe: %w", &net.OpError{Op: "dial", Err: os.NewSyscallError("connect", syscall.ECONNREFUSED)})
+	for name, c := range map[string]struct {
+		results []error
+		want    string
+	}{
+		"404":           {[]error{probeStatusError{code: 503}, probeStatusError{code: 404}}, "the health check's path answered 404 Not Found"},
+		"403":           {[]error{probeStatusError{code: 403}, probeStatusError{code: 403}}, "the health check's path answered with a 4xx status"},
+		"500":           {[]error{probeStatusError{code: 500}, probeStatusError{code: 502}}, "the health check's path answered with a 5xx status"},
+		"refused":       {[]error{refused, refused}, "nothing answers on the port the health check reaches"},
+		"no answer":     {[]error{context.DeadlineExceeded, fmt.Errorf("probe: %w", context.DeadlineExceeded)}, "the health check got no answer in time"},
+		"anything else": {[]error{errors.New("tls: bad record"), errors.New("EOF")}, errFailed},
+	} {
+		t.Run(name, func(t *testing.T) {
+			update := probe(t, healthEngine("172.18.0.5", "8080/tcp"), &fakeProber{results: c.results}, http("/health"), 30*time.Second)
+			if update.GetError() != c.want {
+				t.Fatalf("said %q, want %q", update.GetError(), c.want)
+			}
+		})
+	}
+	// A container that stopped says so at its first failed probe, whatever the threshold.
+	engine := healthEngine("172.18.0.5", "8080/tcp")
+	engine.containers[0].State.Running = false
+	stopped := &fakeProber{results: []error{refused, refused, refused}}
+	spec := http("/health")
+	spec.UnhealthyThreshold = 3
+	if update := probe(t, engine, stopped, spec, 30*time.Second); update.GetError() != "the container stopped before it was healthy" || len(stopped.addresses) != 1 {
+		t.Fatalf("said %q after %d probes", update.GetError(), len(stopped.addresses))
+	}
+	// Out of time before any probe failed: no answer in time.
+	slow := fast(&agentv1.HealthCheckSpec{Probe: &agentv1.HealthCheckSpec_HttpPath{HttpPath: "/"}, StartPeriod: durationpb.New(5 * time.Second)})
+	if update := probe(t, healthEngine("172.18.0.5", "8080/tcp"), &fakeProber{}, slow, time.Second); update.GetError() != "the health check got no answer in time" {
+		t.Fatalf("said %q", update.GetError())
+	}
+	// No single port to reach.
+	if update := probe(t, healthEngine("172.18.0.5", "8080/tcp", "9090/tcp"), &fakeProber{}, http("/"), 30*time.Second); update.GetError() != "the health check has no single port to reach" {
+		t.Fatalf("said %q", update.GetError())
+	}
+}
+
+// A start the runtime refuses because the command cannot run says so (SPEC 3.4).
+func TestARefusedStartSaysWhy(t *testing.T) {
+	for cause, want := range map[string]string{
+		docker.CauseCommandNotFound:      "the container's command is not in its image",
+		docker.CauseCommandNotExecutable: "the container's command is not executable",
+	} {
+		engine := withContainer(map[string]string{docker.ManagedLabel: "true"})
+		engine.startErr = fmt.Errorf("start container: %w", causeError{cause: cause})
+		start := &agentv1.ActionRequest{Action: &agentv1.ActionRequest_StartContainer{StartContainer: &agentv1.StartContainer{ContainerId: "sk-api-r42"}}}
+		if update := lifecycle(t, engine, nil, start); update.GetError() != want {
+			t.Errorf("%s: said %q", cause, update.GetError())
+		}
 	}
 }
 

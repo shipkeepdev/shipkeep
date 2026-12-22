@@ -180,6 +180,15 @@ export const ACTION_REASONS = [
   'pause_failed',
   'pause_too_long',
   'scratch_refused',
+  'command_not_found',
+  'command_not_executable',
+  'health_exited',
+  'health_refused',
+  'health_timeout',
+  'health_not_found',
+  'health_client_error',
+  'health_server_error',
+  'health_no_port',
   'unknown',
 ] as const;
 export type ActionReason = (typeof ACTION_REASONS)[number];
@@ -198,6 +207,16 @@ const AGENT_ERRORS: Readonly<Record<string, ActionReason>> = {
   'registry unreachable from the server': 'registry_unreachable',
   'registry certificate not trusted by the server': 'registry_untrusted',
   'no space left on the server': 'disk_full',
+  // Why a StartContainer or a HealthCheck failed (SPEC 3.4).
+  "the container's command is not in its image": 'command_not_found',
+  "the container's command is not executable": 'command_not_executable',
+  'the container stopped before it was healthy': 'health_exited',
+  'nothing answers on the port the health check reaches': 'health_refused',
+  'the health check got no answer in time': 'health_timeout',
+  "the health check's path answered 404 Not Found": 'health_not_found',
+  "the health check's path answered with a 4xx status": 'health_client_error',
+  "the health check's path answered with a 5xx status": 'health_server_error',
+  'the health check has no single port to reach': 'health_no_port',
   'the image declares a volume the configuration does not mount': 'image_volume_undeclared',
   "the server's Docker does not go through its egress proxy": 'egress_unguarded',
   'a container with this name already exists on the server': 'container_name_taken',
@@ -355,6 +374,15 @@ const STEP_CAUSES: ReadonlySet<ActionReason> = new Set([
   'pause_failed',
   'pause_too_long',
   'scratch_refused',
+  'command_not_found',
+  'command_not_executable',
+  'health_exited',
+  'health_refused',
+  'health_timeout',
+  'health_not_found',
+  'health_client_error',
+  'health_server_error',
+  'health_no_port',
 ]);
 
 /**

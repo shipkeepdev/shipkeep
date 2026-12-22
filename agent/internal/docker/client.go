@@ -61,6 +61,28 @@ const (
 // maxDaemonMessage bounds how much of a daemon message is read to find a cause.
 const maxDaemonMessage = 16 * 1024
 
+// statusError is an answer of the daemon outside 2xx. Its text is the method and the status; the
+// daemon's message is kept only for a cause to be named from it, and never printed.
+type statusError struct {
+	method  string
+	status  int
+	message string
+}
+
+func (e *statusError) Error() string { return fmt.Sprintf("docker %s: status %d", e.method, e.status) }
+
+// daemonMessage is the message of a daemon's error answer, {"message": "..."}, or its first bytes.
+func daemonMessage(data []byte) string {
+	data = data[:min(len(data), maxDaemonMessage)]
+	var answer struct {
+		Message string `json:"message"`
+	}
+	if json.Unmarshal(data, &answer) == nil && answer.Message != "" {
+		return answer.Message
+	}
+	return string(data)
+}
+
 // PullError is a pull the daemon refused or could not finish. It carries a cause from the closed
 // list above, or none, and never the daemon's message.
 type PullError struct{ cause string }
@@ -486,8 +508,9 @@ func (c *Client) requestUpTo(ctx context.Context, limit int, client *http.Client
 		// Start of a running or stop of a stopped container: already in the wanted state.
 		return nil
 	case response.StatusCode/100 != 2:
-		// The daemon's message can contain paths or registry details: report the status only.
-		return fmt.Errorf("docker %s: status %d", method, response.StatusCode)
+		// The daemon's message can contain paths or registry details: report the status only. The
+		// message stays in the error, out of its text, for a caller that names a cause from it.
+		return &statusError{method: method, status: response.StatusCode, message: daemonMessage(data)}
 	case out == nil || len(data) == 0:
 		return nil
 	}

@@ -854,6 +854,8 @@ function failedStep(context: PipelineContext): string | undefined {
     if (pull) return pull;
     const built = step === 'build' && outcome.reason ? BUILD_FAILURES[outcome.reason] : undefined;
     if (built) return built;
+    const replica = outcome.reason ? REPLICA_FAILURES[outcome.reason] : undefined;
+    if (replica) return replica;
     if (outcome.reason === 'image_volume_undeclared') return IMAGE_VOLUME_UNDECLARED;
     if (outcome.reason === 'container_name_taken') return CONTAINER_NAME_TAKEN;
     if (outcome.reason === 'volume_missing') return VOLUME_MISSING;
@@ -896,6 +898,28 @@ export const PULL_FAILURES: Partial<Record<ActionReason, string>> = {
   disk_full: 'The server could not pull the image: its disk is full.',
   egress_unguarded:
     "The server refused to pull the image: its Docker daemon does not go through Shipkeep's egress proxy, which keeps a registry from reaching the server's own network. Run the server installer again with --migrate yes to restore it.",
+};
+
+/** Why a replica did not start or did not become healthy, by cause (SPEC 3.4). */
+export const REPLICA_FAILURES: Partial<Record<ActionReason, string>> = {
+  command_not_found:
+    "A replica did not start: its command is not in the image. Check run.command in shipkeep.yml, or the image's own command.",
+  command_not_executable:
+    'A replica did not start: its command is a file it may not run. Make it executable in the image.',
+  health_exited:
+    'A replica stopped before it became healthy: its logs, on its application page, say why.',
+  health_refused:
+    'A replica did not become healthy: nothing answers on its port. Check that the application listens on run.port, on every address (0.0.0.0), not only 127.0.0.1.',
+  health_timeout:
+    'A replica did not become healthy: its health check got no answer in time. Give it a longer run.healthcheck.start_period if it starts slowly.',
+  health_not_found:
+    'A replica did not become healthy: its health check path answered 404 Not Found. Check run.healthcheck.path in shipkeep.yml.',
+  health_client_error:
+    'A replica did not become healthy: its health check path answered with a 4xx status. The path must answer without signing in.',
+  health_server_error:
+    'A replica did not become healthy: its health check path answered with a 5xx status. Its logs, on its application page, say why.',
+  health_no_port:
+    'A replica could not be checked: its image exposes no single port. Set run.port in shipkeep.yml.',
 };
 
 /** What a failed build says, by cause (ADR 0030). */

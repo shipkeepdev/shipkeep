@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"google.golang.org/protobuf/types/known/durationpb"
@@ -44,10 +45,15 @@ func (NetworkProber) HTTP(ctx context.Context, address netip.AddrPort, path stri
 	defer response.Body.Close() //nolint:errcheck // read-only body
 	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 4096))
 	if response.StatusCode < 200 || response.StatusCode >= 400 {
-		return fmt.Errorf("probe status %d", response.StatusCode)
+		return probeStatusError{code: response.StatusCode}
 	}
 	return nil
 }
+
+// probeStatusError is an HTTP answer outside 2xx and 3xx.
+type probeStatusError struct{ code int }
+
+func (e probeStatusError) Error() string { return fmt.Sprintf("probe status %d", e.code) }
 
 // TCP succeeds when a connection opens.
 func (NetworkProber) TCP(ctx context.Context, address netip.AddrPort) error {
@@ -66,6 +72,46 @@ type healthPolicy struct {
 }
 
 var errUnhealthy = errors.New("container is unhealthy")
+
+// Causes a failed health check can be given (SPEC 3.4), from what the last probe met.
+const (
+	causeHealthExited      = "health_exited"
+	causeHealthRefused     = "health_refused"
+	causeHealthTimeout     = "health_timeout"
+	causeHealthNotFound    = "health_not_found"
+	causeHealthClientError = "health_client_error"
+	causeHealthServerError = "health_server_error"
+	causeHealthNoPort      = "health_no_port"
+)
+
+// unhealthyError is errUnhealthy with the cause of the last failed probe, when the agent can name it.
+type unhealthyError struct{ cause string }
+
+func (e unhealthyError) Error() string { return errUnhealthy.Error() }
+func (e unhealthyError) Unwrap() error { return errUnhealthy }
+
+// Cause is the code the journal keeps and the dispatcher turns into a fixed text; empty when the
+// last probe met something the agent does not name.
+func (e unhealthyError) Cause() string { return e.cause }
+
+// probeCause names why one probe failed: its HTTP status, nothing listening, or no answer in time.
+func probeCause(err error) string {
+	var status probeStatusError
+	var timeout interface{ Timeout() bool }
+	switch {
+	case errors.As(err, &status) && status.code == http.StatusNotFound:
+		return causeHealthNotFound
+	case errors.As(err, &status) && status.code >= http.StatusInternalServerError:
+		return causeHealthServerError
+	case errors.As(err, &status):
+		return causeHealthClientError
+	case errors.Is(err, syscall.ECONNREFUSED):
+		return causeHealthRefused
+	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &timeout) && timeout.Timeout():
+		return causeHealthTimeout
+	}
+	return ""
+}
 
 // healthCheck probes a managed container until it is healthy, unhealthy or out of time.
 func healthCheck(engine Engine, prober Prober, action *agentv1.HealthCheck) (journal.Plan, error) {
@@ -89,23 +135,30 @@ func healthCheck(engine Engine, prober Prober, action *agentv1.HealthCheck) (jou
 			if err != nil {
 				return journal.Outcome{}, err
 			}
-			return probeUntil(ctx, prober, address, policy)
+			// A container that stopped will not become healthy: no need to wait for the threshold.
+			stopped := func(ctx context.Context) bool {
+				current, err := managed(ctx, engine, ref)
+				return errors.Is(err, docker.ErrNotFound) || err == nil && !current.State.Running
+			}
+			return probeUntil(ctx, prober, address, policy, stopped)
 		},
 		Compensate: func(context.Context) error { return nil },
 	}}}, nil
 }
 
-func probeUntil(ctx context.Context, prober Prober, address netip.AddrPort, policy healthPolicy) (journal.Outcome, error) {
+func probeUntil(ctx context.Context, prober Prober, address netip.AddrPort, policy healthPolicy, stopped func(context.Context) bool) (journal.Outcome, error) {
 	ctx, cancel := context.WithTimeout(ctx, policy.limit)
 	defer cancel()
 	wait := policy.start
 	successes, failures := 0, 0
+	// What the last failed probe met, when the agent can name it; no answer in time until one fails.
+	cause := causeHealthTimeout
 	for {
 		timer := time.NewTimer(wait)
 		select {
 		case <-ctx.Done():
 			timer.Stop()
-			return journal.Outcome{}, errUnhealthy
+			return journal.Outcome{}, unhealthyError{cause: cause}
 		case <-timer.C:
 		}
 		wait = policy.interval
@@ -125,8 +178,12 @@ func probeUntil(ctx context.Context, prober Prober, address netip.AddrPort, poli
 			continue
 		}
 		successes, failures = 0, failures+1
+		if stopped(ctx) {
+			return journal.Outcome{}, unhealthyError{cause: causeHealthExited}
+		}
+		cause = probeCause(err)
 		if failures >= policy.unhealthy {
-			return journal.Outcome{}, errUnhealthy
+			return journal.Outcome{}, unhealthyError{cause: cause}
 		}
 	}
 }
@@ -158,7 +215,7 @@ func probeAddress(container docker.Container, port uint32) (netip.AddrPort, erro
 				}
 			}
 			if len(tcp) != 1 {
-				return netip.AddrPort{}, errors.New("http probe needs exactly one exposed tcp port")
+				return netip.AddrPort{}, causeError{cause: causeHealthNoPort}
 			}
 			value, err := strconv.ParseUint(tcp[0], 10, 16)
 			if err != nil || value == 0 {
