@@ -523,9 +523,9 @@ The agent only adopts or changes resources that carry its `sk.managed=true` labe
     | `RemoveVolume` or `RestoreVolume` for a volume that a container mounts, running or not (ADR 0038)            | `a container on the server still uses the volume`              | `volume_in_use`             |
     | `EnsureVolume` with `must_exist`, or a backup or a restore, for a volume the server does not have (ADR 0038) | `the volume is not on the server any more`                     | `volume_missing`            |
 
-| `StartContainer`: the runtime finds no command to run, as a file or on the image's `PATH` | `the container's command is not in its image` | `command_not_found` |
-| `StartContainer`: the command is a file the container may not run | `the container's command is not executable` | `command_not_executable` |
-| `HealthCheck`: the container stopped, read after a failed probe (no need to wait for the threshold) | `the container stopped before it was healthy` | `health_exited` |
+| `HealthCheck`: the container's init could not run its command, which is not in the image (exit code 127) | `the container's command is not in its image` | `command_not_found` |
+| `HealthCheck`: the container's init could not run its command, a file it may not run (exit code 126) | `the container's command is not executable` | `command_not_executable` |
+| `HealthCheck`: the container stopped or restarts, read first and after each failed probe (no need to wait for the threshold) | `the container stopped before it was healthy` | `health_exited` |
 | `HealthCheck`, from the last failed probe: the connection was refused | `nothing answers on the port the health check reaches` | `health_refused` |
 | `HealthCheck`: no answer within the probe's timeout, or no probe failed before the deadline | `the health check got no answer in time` | `health_timeout` |
 | `HealthCheck`: the path answered 404 | `the health check's path answered 404 Not Found` | `health_not_found` |

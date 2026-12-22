@@ -42,8 +42,8 @@ type fakeEngine struct {
 	auth              *docker.Auth
 	// removeVolumeErr makes every removal of a volume fail with this error.
 	removeVolumeErr error
-	// pullErr makes every pull fail with this error; startErr every start.
-	pullErr, startErr error
+	// pullErr makes every pull fail with this error.
+	pullErr error
 	// usedImages are the ids of the images a container uses; removedImages names those removed, and
 	// removeImageErr makes every removal of one fail with this error.
 	usedImages     map[string]bool
@@ -229,9 +229,6 @@ func (f *fakeEngine) CreateContainer(_ context.Context, name string, config dock
 func (f *fakeEngine) StartContainer(_ context.Context, id string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.startErr != nil {
-		return f.startErr
-	}
 	f.started = append(f.started, id)
 	return nil
 }

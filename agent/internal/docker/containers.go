@@ -2,12 +2,10 @@ package docker
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"net/netip"
 	"net/url"
 	"strconv"
-	"strings"
 	"time"
 )
 
@@ -26,10 +24,16 @@ type Container struct {
 			IPAddress string `json:"IPAddress"`
 		} `json:"Networks"`
 	} `json:"NetworkSettings"`
-	State struct {
-		Running  bool   `json:"Running"`
-		Status   string `json:"Status"`
-		ExitCode int    `json:"ExitCode"`
+	// RestartCount is how many times Docker started the container again by its restart policy.
+	RestartCount int `json:"RestartCount"`
+	State        struct {
+		Running bool `json:"Running"`
+		// Restarting: the process ended and Docker starts it again by the restart policy; Running
+		// stays true meanwhile.
+		Restarting bool   `json:"Restarting"`
+		Status     string `json:"Status"`
+		// ExitCode is the last run's, also while the container restarts.
+		ExitCode int `json:"ExitCode"`
 		// OOMKilled: the kernel killed a process of the container for memory since it started. The
 		// container may still run.
 		OOMKilled bool `json:"OOMKilled"`
@@ -161,51 +165,11 @@ func (c *Client) CreateContainer(ctx context.Context, name string, config Contai
 // its network: a busy daemon or a slow disk makes that longer than the other calls' 30 seconds.
 const startTimeout = 3 * time.Minute
 
-// Causes a refused start can be given (SPEC 3.4): the process of the container could not be run.
-const (
-	// CauseCommandNotFound: the command is not in the image, as a file or on its PATH.
-	CauseCommandNotFound = "command_not_found"
-	// CauseCommandNotExecutable: the command is a file the container may not run.
-	CauseCommandNotExecutable = "command_not_executable"
-)
-
-// StartError is a start the daemon refused for a reason the agent can name, never its message.
-type StartError struct{ cause string }
-
-func (e *StartError) Error() string { return "docker start refused: " + e.cause }
-
-// Cause is CauseCommandNotFound or CauseCommandNotExecutable.
-func (e *StartError) Cause() string { return e.cause }
-
-// StartContainer starts a created container; an already running one is left as is. A start refused
-// because the container's command cannot run is a StartError.
+// StartContainer starts a created container; an already running one is left as is.
 func (c *Client) StartContainer(ctx context.Context, id string) error {
 	ctx, cancel := context.WithTimeout(ctx, startTimeout)
 	defer cancel()
-	err := c.request(ctx, c.long, http.MethodPost, "/containers/"+url.PathEscape(id)+"/start", nil, nil)
-	var refused *statusError
-	if errors.As(err, &refused) {
-		if cause := startCause(refused.message); cause != "" {
-			return &StartError{cause: cause}
-		}
-	}
-	return err
-}
-
-// startCause names why the runtime could not run a container's process, from the daemon's message
-// (runc: `exec: "x": executable file not found in $PATH`, `exec: "/x": stat /x: no such file or
-// directory`, `exec: "/x": permission denied`). Only the name leaves this function.
-func startCause(message string) string {
-	_, exec, found := strings.Cut(message, `exec: "`)
-	switch {
-	case !found:
-		return ""
-	case strings.Contains(exec, "executable file not found"), strings.Contains(exec, "no such file or directory"):
-		return CauseCommandNotFound
-	case strings.Contains(exec, "permission denied"):
-		return CauseCommandNotExecutable
-	}
-	return ""
+	return c.request(ctx, c.long, http.MethodPost, "/containers/"+url.PathEscape(id)+"/start", nil, nil)
 }
 
 // StopContainer stops a container, killing it after timeout seconds.

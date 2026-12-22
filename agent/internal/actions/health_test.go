@@ -58,7 +58,7 @@ func healthEngine(ip string, ports ...string) *fakeEngine {
 	return engine
 }
 
-func probe(t *testing.T, engine *fakeEngine, prober Prober, spec *agentv1.HealthCheckSpec, deadline time.Duration) *agentv1.ActionUpdate {
+func probe(t *testing.T, engine Engine, prober Prober, spec *agentv1.HealthCheckSpec, deadline time.Duration) *agentv1.ActionUpdate {
 	t.Helper()
 	d := &Dispatcher{Journal: open(t), Handlers: dockerHandlers(engine, nil, prober, nil), Epoch: func() uint64 { return 3 }}
 	out := &recorder{}
@@ -137,12 +137,25 @@ func TestAFailedHealthCheckSaysWhatItMet(t *testing.T) {
 	}
 	// A container that stopped says so at its first failed probe, whatever the threshold.
 	engine := healthEngine("172.18.0.5", "8080/tcp")
-	engine.containers[0].State.Running = false
+	stopping := &stoppingEngine{fakeEngine: engine}
 	stopped := &fakeProber{results: []error{refused, refused, refused}}
 	spec := http("/health")
 	spec.UnhealthyThreshold = 3
-	if update := probe(t, engine, stopped, spec, 30*time.Second); update.GetError() != "the container stopped before it was healthy" || len(stopped.addresses) != 1 {
+	if update := probe(t, stopping, stopped, spec, 30*time.Second); update.GetError() != "the container stopped before it was healthy" || len(stopped.addresses) != 1 {
 		t.Fatalf("said %q after %d probes", update.GetError(), len(stopped.addresses))
+	}
+	// Stopped before the check began: no probe at all.
+	engine.containers[0].State.Running = false
+	none := &fakeProber{}
+	if update := probe(t, engine, none, spec, 30*time.Second); update.GetError() != "the container stopped before it was healthy" || len(none.addresses) != 0 {
+		t.Fatalf("said %q after %d probes", update.GetError(), len(none.addresses))
+	}
+	// Its init could not run the command: 127 when it is not in the image, 126 when not executable.
+	for exitCode, want := range map[int]string{127: "the container's command is not in its image", 126: "the container's command is not executable"} {
+		engine.containers[0].State.ExitCode = exitCode
+		if update := probe(t, engine, &fakeProber{results: []error{refused}}, spec, 30*time.Second); update.GetError() != want {
+			t.Fatalf("exit %d said %q", exitCode, update.GetError())
+		}
 	}
 	// Out of time before any probe failed: no answer in time.
 	slow := fast(&agentv1.HealthCheckSpec{Probe: &agentv1.HealthCheckSpec_HttpPath{HttpPath: "/"}, StartPeriod: durationpb.New(5 * time.Second)})
@@ -155,19 +168,19 @@ func TestAFailedHealthCheckSaysWhatItMet(t *testing.T) {
 	}
 }
 
-// A start the runtime refuses because the command cannot run says so (SPEC 3.4).
-func TestARefusedStartSaysWhy(t *testing.T) {
-	for cause, want := range map[string]string{
-		docker.CauseCommandNotFound:      "the container's command is not in its image",
-		docker.CauseCommandNotExecutable: "the container's command is not executable",
-	} {
-		engine := withContainer(map[string]string{docker.ManagedLabel: "true"})
-		engine.startErr = fmt.Errorf("start container: %w", causeError{cause: cause})
-		start := &agentv1.ActionRequest{Action: &agentv1.ActionRequest_StartContainer{StartContainer: &agentv1.StartContainer{ContainerId: "sk-api-r42"}}}
-		if update := lifecycle(t, engine, nil, start); update.GetError() != want {
-			t.Errorf("%s: said %q", cause, update.GetError())
-		}
+// stoppingEngine is a container that stops once it was inspected the first time.
+type stoppingEngine struct {
+	*fakeEngine
+	inspected int
+}
+
+func (e *stoppingEngine) Container(ctx context.Context, ref string) (docker.Container, error) {
+	container, err := e.fakeEngine.Container(ctx, ref)
+	e.inspected++
+	if e.inspected > 1 {
+		container.State.Running = false
 	}
+	return container, err
 }
 
 func TestHealthCheckRejectsMaliciousSpecs(t *testing.T) {

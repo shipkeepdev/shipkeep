@@ -371,3 +371,29 @@ func TestRealDockerRunsEveryContainerAction(t *testing.T) {
 		t.Fatalf("volume still in Docker: %v", err)
 	}
 }
+
+// SPEC 3.4 against a real daemon: the health check of a replica whose command is not in the image,
+// or that stopped, says so instead of "action failed".
+func TestRealDockerSaysWhyAReplicaDidNotRun(t *testing.T) {
+	agent := newRealAgent(t, nil)
+	const missing, exits = "sk-it-why-missing", "sk-it-why-exits"
+	agent.forget([]string{missing, exits}, nil)
+	agent.prepare()
+	// An image without an entrypoint, as builds make: the command is what runs.
+	spec := whoamiSpec(missing, "why")
+	spec.ImageRef, spec.Command = busyboxImage, []string{"/no-such-command"}
+	id := agent.must("create", itCreate(spec), time.Minute).GetResult().GetContainerId()
+	// The container's init starts, cannot run the command, and exits with 127.
+	agent.must("start", itStart(id), time.Minute)
+	if update := agent.send(itHealth(id), 2*time.Minute); update.GetError() != "the container's command is not in its image" {
+		t.Fatalf("health check said %q", update.GetError())
+	}
+	// A process that ends at once: the health check says it stopped.
+	spec = whoamiSpec(exits, "why")
+	spec.ImageRef, spec.Command = busyboxImage, []string{"sh", "-c", "exit 3"}
+	id = agent.must("create exiting", itCreate(spec), time.Minute).GetResult().GetContainerId()
+	agent.must("start exiting", itStart(id), time.Minute)
+	if update := agent.send(itHealth(id), 2*time.Minute); update.GetError() != "the container stopped before it was healthy" {
+		t.Fatalf("health check said %q", update.GetError())
+	}
+}

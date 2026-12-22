@@ -82,7 +82,28 @@ const (
 	causeHealthClientError = "health_client_error"
 	causeHealthServerError = "health_server_error"
 	causeHealthNoPort      = "health_no_port"
+	// The container's init (tini, HostConfig.Init) could not run the command, and exited as a
+	// shell does: 127 when it is not in the image, 126 when it may not be run.
+	causeCommandNotFound      = "command_not_found"
+	causeCommandNotExecutable = "command_not_executable"
 )
+
+// down tells whether a container's process ended: stopped, restarting, or started again by Docker
+// since it had restarts.
+func down(container docker.Container, restarts int) bool {
+	return !container.State.Running || container.State.Restarting || container.RestartCount > restarts
+}
+
+// stoppedCause is why a container that stopped did not become healthy, from its exit code.
+func stoppedCause(exitCode int) string {
+	switch exitCode {
+	case 127:
+		return causeCommandNotFound
+	case 126:
+		return causeCommandNotExecutable
+	}
+	return causeHealthExited
+}
 
 // unhealthyError is errUnhealthy with the cause of the last failed probe, when the agent can name it.
 type unhealthyError struct{ cause string }
@@ -131,14 +152,21 @@ func healthCheck(engine Engine, prober Prober, action *agentv1.HealthCheck) (jou
 			if err != nil {
 				return journal.Outcome{}, err
 			}
+			// Stopped already, or restarting by its restart policy, it has no address to probe either.
+			if down(container, container.RestartCount) {
+				return journal.Outcome{}, unhealthyError{cause: stoppedCause(container.State.ExitCode)}
+			}
 			address, err := probeAddress(container, policy.port)
 			if err != nil {
 				return journal.Outcome{}, err
 			}
 			// A container that stopped will not become healthy: no need to wait for the threshold.
-			stopped := func(ctx context.Context) bool {
+			stopped := func(ctx context.Context) (bool, int) {
 				current, err := managed(ctx, engine, ref)
-				return errors.Is(err, docker.ErrNotFound) || err == nil && !current.State.Running
+				if errors.Is(err, docker.ErrNotFound) {
+					return true, 0
+				}
+				return err == nil && down(current, container.RestartCount), current.State.ExitCode
 			}
 			return probeUntil(ctx, prober, address, policy, stopped)
 		},
@@ -146,7 +174,7 @@ func healthCheck(engine Engine, prober Prober, action *agentv1.HealthCheck) (jou
 	}}}, nil
 }
 
-func probeUntil(ctx context.Context, prober Prober, address netip.AddrPort, policy healthPolicy, stopped func(context.Context) bool) (journal.Outcome, error) {
+func probeUntil(ctx context.Context, prober Prober, address netip.AddrPort, policy healthPolicy, stopped func(context.Context) (bool, int)) (journal.Outcome, error) {
 	ctx, cancel := context.WithTimeout(ctx, policy.limit)
 	defer cancel()
 	wait := policy.start
@@ -178,8 +206,8 @@ func probeUntil(ctx context.Context, prober Prober, address netip.AddrPort, poli
 			continue
 		}
 		successes, failures = 0, failures+1
-		if stopped(ctx) {
-			return journal.Outcome{}, unhealthyError{cause: causeHealthExited}
+		if down, exitCode := stopped(ctx); down {
+			return journal.Outcome{}, unhealthyError{cause: stoppedCause(exitCode)}
 		}
 		cause = probeCause(err)
 		if failures >= policy.unhealthy {
