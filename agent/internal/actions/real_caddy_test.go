@@ -505,11 +505,10 @@ func TestRealCaddyGetsItsRoutesBackAfterLosingItsConfiguration(t *testing.T) {
 		}
 	})
 	agent.prepare()
-	ctx := context.Background()
 	// What a host answers: its whoami name, the maintenance page, or what went wrong.
 	answer := func(host string) string {
 		t.Helper()
-		request, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+address+"/", nil) //nolint:gosec // the CI job names Caddy's address
+		request, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "http://"+address+"/", nil) //nolint:gosec // the CI job names Caddy's address
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -541,6 +540,25 @@ func TestRealCaddyGetsItsRoutesBackAfterLosingItsConfiguration(t *testing.T) {
 	if got, shop := answer(webHost), answer(shopHost); got != "r1" || shop != "maintenance" {
 		t.Fatalf("before: %s answered %q, %s %q", webHost, got, shopHost, shop)
 	}
+	// The replica's route as an agent up to 0.1.0-beta.6 recorded it, without the route as asked:
+	// a pass takes it from what Caddy holds.
+	ctx := context.Background()
+	lost := caddy.RouteID("it-lost")
+	older, found, err := agent.store.RouteRecord(ctx, lost)
+	if err != nil || !found {
+		t.Fatalf("no record of the replica's route: %v", err)
+	}
+	older.Route = nil
+	if err := agent.store.SetRouteRecord(ctx, lost, older, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	refresher := RouteRefresher{Router: router, Containers: agent.engine, Book: book}
+	if err := refresher.Refresh(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if taken, _, err := agent.store.RouteRecord(ctx, lost); err != nil || len(taken.Route) == 0 {
+		t.Fatalf("the route as asked was not taken from Caddy: %v", err)
+	}
 
 	// The configuration Caddy starts with when its autosave is gone: no HTTP app at all.
 	admin := http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
@@ -563,7 +581,7 @@ func TestRealCaddyGetsItsRoutesBackAfterLosingItsConfiguration(t *testing.T) {
 	}
 
 	// One pass, as the agent runs every 30 s without a control plane.
-	if err := (RouteRefresher{Router: router, Containers: agent.engine, Book: book}).Refresh(ctx); err != nil {
+	if err := refresher.Refresh(ctx); err != nil {
 		t.Fatal(err)
 	}
 	deadline := time.Now().Add(15 * time.Second)

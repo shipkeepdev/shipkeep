@@ -50,6 +50,9 @@ type RouteRecord struct {
 	// 0.1.0-beta.6 wrote lack it, and only follow their containers; they exist only for routes to
 	// local containers.
 	Route []byte `json:"route,omitempty"`
+	// Removing: a RemoveRoute began, and the route is never written again from this record, even
+	// if the agent stopped between Caddy's removal and the record's.
+	Removing bool `json:"removing,omitempty"`
 }
 
 // A record is bounded as UpsertRoute bounds a route: 32 host names of 253 bytes and 64 upstreams

@@ -2,6 +2,7 @@ package actions
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"maps"
 	"reflect"
@@ -32,6 +33,23 @@ type fakeRouter struct {
 	book *RouteBook
 	// onWrite runs as each route write starts, with the router's lock not held.
 	onWrite func()
+	// raw is a route as Caddy would give it back, with fields the agent's types do not know.
+	raw map[string]json.RawMessage
+}
+
+// RouteJSON gives a route back as Caddy holds it: raw when set, else the stored one.
+func (f *fakeRouter) RouteJSON(_ context.Context, id string) (json.RawMessage, bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if raw, ok := f.raw[id]; ok {
+		return raw, true, nil
+	}
+	route, ok := f.routes[id]
+	if !ok {
+		return nil, false, nil
+	}
+	data, err := json.Marshal(route)
+	return data, true, err
 }
 
 // fakeRecords is the journal's record of routes to local containers (ADR 0017).
@@ -55,7 +73,7 @@ func (f *fakeRecords) SetRouteRecord(_ context.Context, route string, record jou
 	if f.routes == nil {
 		f.routes = map[string]journal.RouteRecord{}
 	}
-	f.routes[route] = journal.RouteRecord{Upstreams: slices.Clone(record.Upstreams), Written: slices.Clone(record.Written), Route: slices.Clone(record.Route)}
+	f.routes[route] = journal.RouteRecord{Upstreams: slices.Clone(record.Upstreams), Written: slices.Clone(record.Written), Route: slices.Clone(record.Route), Removing: record.Removing}
 	return nil
 }
 

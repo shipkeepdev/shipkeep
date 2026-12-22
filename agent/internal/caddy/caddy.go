@@ -453,6 +453,8 @@ func (c *Client) RestoreRoute(ctx context.Context, route Route, plainAdd, plainR
 	}
 	wrote := false
 	err = c.writeServer(ctx, maxServer, func(routes []json.RawMessage, skip []string) ([]json.RawMessage, []string, bool, error) {
+		// Each attempt says what it wrote: one made again after a change may find the route there.
+		wrote = false
 		if routeIndex(routes, route.ID) >= 0 {
 			return routes, skip, false, nil
 		}
@@ -577,6 +579,17 @@ func (c *Client) UpdateRoute(ctx context.Context, id string, change func(Route) 
 		return nil
 	}
 	return err
+}
+
+// RouteJSON returns the stored route with id as Caddy holds it, fields the agent's types do not
+// know included.
+func (c *Client) RouteJSON(ctx context.Context, id string) (json.RawMessage, bool, error) {
+	var route json.RawMessage
+	present, err := c.get(ctx, "/id/"+id, &route)
+	if errors.Is(err, errUnreachablePath) {
+		return nil, false, nil
+	}
+	return route, present, err
 }
 
 // Route returns the stored route with id, if any.

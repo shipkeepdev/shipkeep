@@ -1,13 +1,13 @@
 package actions
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
 	"net/netip"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -216,6 +216,20 @@ func removeRoute(router Router, book *RouteBook, sleep func(context.Context, tim
 				previous, existed, err := router.Route(ctx, id)
 				if err != nil {
 					return journal.Outcome{}, fmt.Errorf("read route: %w", err)
+				}
+				// The removal is noted first: a route Caddy removed is never written again from a
+				// record the agent did not get to forget.
+				if book != nil {
+					record, found, err := book.Store.RouteRecord(ctx, id)
+					if err != nil {
+						return journal.Outcome{}, fmt.Errorf("read route record: %w", err)
+					}
+					if found && !record.Removing {
+						record.Removing = true
+						if err := book.Store.SetRouteRecord(ctx, id, record, time.Now()); err != nil {
+							return journal.Outcome{}, fmt.Errorf("record route removal: %w", err)
+						}
+					}
 				}
 				// The route and its hosts without TLS go in one write (RemoveRoute).
 				if existed {
@@ -491,10 +505,11 @@ func dials(route caddy.Route) []string {
 	return addresses
 }
 
-// RouteUpdater rewrites one route under the Caddy client's lock (caddy.Client.UpdateRoute), and
-// writes again one Caddy lost (caddy.Client.RestoreRoute).
+// RouteUpdater rewrites one route under the Caddy client's lock (caddy.Client.UpdateRoute), writes
+// again one Caddy lost (caddy.Client.RestoreRoute), and reads one as Caddy holds it (RouteJSON).
 type RouteUpdater interface {
 	UpdateRoute(ctx context.Context, id string, change func(caddy.Route) (caddy.Route, bool)) error
+	RouteJSON(ctx context.Context, id string) (json.RawMessage, bool, error)
 	EnsureServer(ctx context.Context) error
 	RestoreRoute(ctx context.Context, route caddy.Route, plainAdd, plainRemove []string, ready func() error) (bool, error)
 }
@@ -551,14 +566,14 @@ func (r RouteRefresher) refresh(ctx context.Context, id string) error {
 	var ahead error
 	// change runs only for a route Caddy has.
 	present := false
-	var matched []caddy.Match
+	agentWrote := false
 	err = r.Router.UpdateRoute(ctx, id, func(route caddy.Route) (caddy.Route, bool) {
 		present = true
 		current, ours := written(route, record)
 		if !ours {
 			return route, false
 		}
-		held, matched = current, route.Match
+		held, agentWrote = current, true
 		// Positional weights: the same addresses may now belong to other upstreams.
 		wantedWeights := []int(nil)
 		weighted := slices.ContainsFunc(record.Upstreams, func(u journal.RouteUpstream) bool { return u.Weight != 1 })
@@ -600,8 +615,12 @@ func (r RouteRefresher) refresh(ctx context.Context, id string) error {
 	// A record an agent up to 0.1.0-beta.6 wrote lacks the route as asked. It is taken from the
 	// route Caddy holds when that is exactly what the action writes, so that the route can be
 	// written again if Caddy loses it.
-	if len(record.Route) == 0 && matched != nil {
-		if encoded, ok := askedFrom(id, matched, record.Upstreams); ok {
+	if len(record.Route) == 0 && agentWrote {
+		raw, found, err := r.Router.RouteJSON(ctx, id)
+		if err != nil {
+			return err
+		}
+		if encoded, ok := askedFrom(id, raw, record.Upstreams); found && ok {
 			record.Route, changed = encoded, true
 		}
 	}
@@ -611,11 +630,20 @@ func (r RouteRefresher) refresh(ctx context.Context, id string) error {
 	return r.Book.Store.SetRouteRecord(ctx, id, record, r.now())
 }
 
-// askedFrom rebuilds the route an older agent was asked for from the match Caddy holds and the
-// recorded upstreams, if the route action would write exactly that match for it.
-func askedFrom(id string, match []caddy.Match, upstreams []journal.RouteUpstream) ([]byte, bool) {
+// sameJSON tells whether two JSON texts hold the same values, whatever their order and spacing.
+func sameJSON(a, b []byte) bool {
+	var left, right any
+	return json.Unmarshal(a, &left) == nil && json.Unmarshal(b, &right) == nil && reflect.DeepEqual(left, right)
+}
+
+// askedFrom rebuilds the route an older agent was asked for from the route Caddy holds, as JSON, and
+// the recorded upstreams, if the route action would write exactly its match: every field, those
+// the agent's types do not know included.
+func askedFrom(id string, held json.RawMessage, upstreams []journal.RouteUpstream) ([]byte, bool) {
+	var fields map[string]json.RawMessage
+	var match []caddy.Match
 	name, ok := caddy.RouteName(id)
-	if !ok || len(match) != 1 {
+	if !ok || json.Unmarshal(held, &fields) != nil || json.Unmarshal(fields["match"], &match) != nil || len(match) != 1 {
 		return nil, false
 	}
 	route := &agentv1.Route{RouteId: name, Hosts: match[0].Host, TlsMode: agentv1.TlsMode_TLS_MODE_OFF}
@@ -632,11 +660,7 @@ func askedFrom(id string, match []caddy.Match, upstreams []journal.RouteUpstream
 		return nil, false
 	}
 	built, err := json.Marshal(template.Match)
-	if err != nil {
-		return nil, false
-	}
-	held, err := json.Marshal(match)
-	if err != nil || !bytes.Equal(built, held) {
+	if err != nil || !sameJSON(built, fields["match"]) {
 		return nil, false
 	}
 	encoded, err := proto.MarshalOptions{Deterministic: true}.Marshal(route)
@@ -648,7 +672,7 @@ func askedFrom(id string, match []caddy.Match, upstreams []journal.RouteUpstream
 // route none of whose containers runs answers 503. The record names the dials first, as for any
 // write. A record without the route as asked is left for the control plane.
 func (r RouteRefresher) restore(ctx context.Context, id string, record journal.RouteRecord, wanted []string, weights []int) error {
-	if len(record.Route) == 0 {
+	if len(record.Route) == 0 || record.Removing {
 		return nil
 	}
 	var asked agentv1.Route

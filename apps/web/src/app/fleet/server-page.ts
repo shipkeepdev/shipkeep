@@ -290,7 +290,7 @@ const COLUMNS =
                                 [attr.aria-label]="
                                   'Edit the public addresses of {name}' | t: { name: n.name }
                                 "
-                                (click)="editingAddresses.set(true)"
+                                (click)="editing.set(n)"
                               >
                                 {{ (n.publicAddresses.length ? 'Change' : 'Set') | t }}
                               </button>
@@ -305,12 +305,13 @@ const COLUMNS =
                         </div>
                       </div>
                     </div>
-                    @if (editingAddresses() && node(); as n) {
+                    <!-- The server as it was when the editor opened: a refresh never replaces what is typed. -->
+                    @if (editing(); as n) {
                       <sk-public-addresses-editor
                         [organizationId]="organizationId()"
                         [node]="n"
                         (saved)="addressesSaved($event)"
-                        (cancelled)="editingAddresses.set(false)"
+                        (cancelled)="editing.set(null)"
                         (saving)="addressesSaving.set($event)"
                       />
                     }
@@ -362,7 +363,8 @@ export class ServerPage {
     () => SECTIONS.find((x) => x.k === this.section())?.k ?? 'general',
   );
   protected readonly node = signal<FleetNode | null>(null);
-  protected readonly editingAddresses = signal(false);
+  /** The server whose public addresses are being edited, as it was when the editor opened. */
+  protected readonly editing = signal<FleetNode | null>(null);
   protected readonly addressesSaving = signal(false);
   private readonly replicas = signal<NodeReplicaList | null>(null);
   /** Null when they cannot be read: the rest of the page does not need them. */
@@ -393,6 +395,7 @@ export class ServerPage {
       this.nodeId();
       untracked(() => {
         this.node.set(null);
+        this.editing.set(null);
         this.replicas.set(null);
         this.volumes.set(null);
         this.state.set('loading');
@@ -470,8 +473,10 @@ export class ServerPage {
 
   /** The saved server comes back from the editor: the page shows its addresses at once. */
   protected addressesSaved(node: FleetNode): void {
+    // A read that began before the save would put the old addresses back.
+    this.#revision++;
     this.node.set(node);
-    this.editingAddresses.set(false);
+    this.editing.set(null);
     this.addressesSaving.set(false);
   }
 }

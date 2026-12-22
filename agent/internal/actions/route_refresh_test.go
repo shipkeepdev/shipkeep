@@ -2,6 +2,7 @@ package actions
 
 import (
 	"context"
+	"encoding/json"
 	"maps"
 	"reflect"
 	"slices"
@@ -548,15 +549,61 @@ func TestAnOlderRecordTakesItsRouteFromCaddy(t *testing.T) {
 		"no host bound":   {Host: []string{"api.acme.example.com"}, Protocol: caddy.HTTPS},
 		"a path":          {Host: []string{"api.acme.example.com"}, Path: []string{"/admin"}, Protocol: caddy.HTTPS, HeaderRegexp: caddy.HostMatch(nil, "").HeaderRegexp},
 		"an invalid host": caddy.HostMatch([]string{"api acme"}, caddy.HTTPS),
+		// The typed match is the action's, but Caddy holds a method restriction too.
+		"an unknown field": caddy.HostMatch([]string{"api.acme.example.com"}, caddy.HTTPS),
 	} {
 		other := held
 		other.Match = []caddy.Match{match}
 		router, records := recordedRoute(other, oneContainer())
+		if name == "an unknown field" {
+			router.raw = map[string]json.RawMessage{routeKey: json.RawMessage(`{"@id":"sk-route-api-prod","match":[{"host":["api.acme.example.com"],"header_regexp":{"Host":{"pattern":"^[^:]+(:443|:80)?$"}},"protocol":"https","method":["GET"]}],"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"172.18.0.5:8080"}]}],"terminal":true}`)}
+		}
 		if err := refresh(t, router, running); err != nil {
 			t.Fatal(err)
 		}
 		if got := records.record(routeKey).Route; got != nil {
 			t.Errorf("%s: taken as asked", name)
 		}
+	}
+}
+
+// A removal that Caddy finished, cut short before the record was forgotten, is never undone by the
+// refresh: the record notes the removal before Caddy is written.
+func TestARouteBeingRemovedIsNeverWrittenAgain(t *testing.T) {
+	records := &fakeRecords{}
+	router := &fakeRouter{routes: map[string]caddy.Route{}, book: &RouteBook{Store: records}, containers: fakeContainers{
+		"sk-api-1": runningContainer(true, at("172.18.0.5")),
+	}}
+	route := validRoute("")
+	route.Upstreams = []*agentv1.Upstream{{Container: "sk-api-1", Port: 8080}}
+	lostRoutes(t, router, route)
+	router.server = true
+	// The removal noted, then the agent stopped: Caddy no longer has the route, the record stays.
+	router.onWrite = func() {
+		if !records.record(routeKey).Removing {
+			t.Error("Caddy written before the removal was noted")
+		}
+	}
+	router.routes[routeKey] = routedTo([]string{"172.18.0.5:8080"})
+	router.failRemove = true
+	remove := &agentv1.ActionRequest{Action: &agentv1.ActionRequest_RemoveRoute{RemoveRoute: &agentv1.RemoveRoute{RouteId: "api-prod"}}}
+	var slept []time.Duration
+	if succeeded(routeRequest(t, router, &slept, remove)) {
+		t.Fatal("a failed removal reported done")
+	}
+	router.onWrite = nil
+	if got := records.record(routeKey); !got.Removing {
+		t.Fatalf("record after the removal began: %+v", got)
+	}
+	delete(router.routes, routeKey)
+	if err := refresh(t, router, router.containers); err != nil {
+		t.Fatal(err)
+	}
+	if _, back := router.routes[routeKey]; back {
+		t.Fatal("a route being removed was written again")
+	}
+	// A new UpsertRoute asks for it again: it is recorded anew, and written again if lost.
+	if !succeeded(routeRequest(t, router, &slept, upsert(route))) || records.record(routeKey).Removing {
+		t.Fatalf("record after a new upsert: %+v", records.record(routeKey))
 	}
 }
