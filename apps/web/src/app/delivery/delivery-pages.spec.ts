@@ -399,15 +399,15 @@ describe('delivery screens', () => {
           deployments = [stopping, live];
           return json(stopping, 201);
         },
-        // Newest first, as the API lists them; one of another deployment.
-        [`GET ${BASE}/applications/${APP}/agent-actions`]: () =>
+        // The stop's own actions, oldest first, as its timeline lists them.
+        [`GET ${BASE}/applications/${APP}/deployments/d-stop/timeline`]: () =>
           json({
-            items: [
-              stopAction('x-3', 'stopContainer', 'in_progress'),
+            steps: [],
+            actions: [
               stopAction('x-2', 'removeRoute', 'succeeded'),
-              { ...stopAction('x-1', 'startContainer', 'succeeded'), deploymentId: 'd-new' },
+              stopAction('x-3', 'stopContainer', 'in_progress'),
             ],
-            nextCursor: null,
+            truncated: false,
           }),
       };
       await harness.navigateByUrl(danger);

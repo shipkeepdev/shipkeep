@@ -129,12 +129,10 @@ export class OperationProgress {
   ): Promise<void> {
     const read = ++this.#read;
     try {
-      const page = await this.api.agentActions(environment, applicationId);
+      // The deployment's own actions, oldest first, whatever else the application did meanwhile.
+      const timeline = await this.api.timeline(environment, applicationId, deploymentId);
       if (read !== this.#read) return;
-      // Newest first in the page: the steps read in the order they were asked.
-      this.actions.set(
-        page.items.filter((action) => action.deploymentId === deploymentId).reverse(),
-      );
+      this.actions.set(timeline.actions);
     } catch {
       // The steps shown stay: the next revision reads them again.
     }

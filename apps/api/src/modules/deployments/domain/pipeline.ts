@@ -920,6 +920,8 @@ export const REPLICA_FAILURES: Partial<Record<ActionReason, string>> = {
     'A replica did not become healthy: its health check path answered with a 5xx status. Its logs, on its application page, say why.',
   health_no_port:
     'A replica could not be checked: its image exposes no single port. Set run.port in shipkeep.yml.',
+  health_unsteady:
+    'A replica did not become healthy in time: its health check passed, but not as many times in a row as run.healthcheck.healthy_threshold asks before its deadline.',
 };
 
 /** What a failed build says, by cause (ADR 0030). */

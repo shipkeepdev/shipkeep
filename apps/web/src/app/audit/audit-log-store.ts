@@ -99,11 +99,11 @@ export class AuditLogStore {
   }
 
   /** Exports what the applied filters select, not what is typed but not yet applied. */
-  async export(): Promise<AuditExport | null> {
+  async export(query: AuditQuery = this.applied()): Promise<AuditExport | null> {
     this.exportRunning.set(true);
     this.exportFailure.set(null);
     try {
-      return await this.api.export(this.organizationId, this.applied());
+      return await this.api.export(this.organizationId, query);
     } catch (error: unknown) {
       this.exportFailure.set(message(error, 'The audit log could not be exported.'));
       return null;

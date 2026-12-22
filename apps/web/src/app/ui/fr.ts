@@ -2140,6 +2140,11 @@ export const FR: Readonly<Record<string, string>> = {
   'health check answered 4xx': 'contrôle de santé en 4xx',
   'health check answered 5xx': 'contrôle de santé en 5xx',
   'no single port to check': 'pas un seul port à contrôler',
+  'health check not steady in time': 'contrôle de santé pas assez stable à temps',
+  'the health check passed, but not enough times in a row before its deadline':
+    "le contrôle de santé a réussi, mais pas assez de fois d'affilée avant son échéance",
+  'A replica did not become healthy in time: its health check passed, but not as many times in a row as run.healthcheck.healthy_threshold asks before its deadline.':
+    "Une réplique n'est pas devenue saine à temps : son contrôle de santé a réussi, mais pas autant de fois d'affilée que run.healthcheck.healthy_threshold le demande avant son échéance.",
   "the container's command is not in its image":
     "la commande du conteneur n'est pas dans son image",
   "the container's command is not executable": "la commande du conteneur n'est pas exécutable",

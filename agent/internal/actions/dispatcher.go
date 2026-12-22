@@ -52,6 +52,7 @@ var failureTexts = withControlPlaneTexts(withTransferTexts(map[string]string{
 	causeHealthClientError:          "the health check's path answered with a 4xx status",
 	causeHealthServerError:          "the health check's path answered with a 5xx status",
 	causeHealthNoPort:               "the health check has no single port to reach",
+	causeHealthUnsteady:             "the health check passed, but not enough times in a row before its deadline",
 	causeImageVolume:                "the image declares a volume the configuration does not mount",
 	causeContainerNameTaken:         "a container with this name already exists on the server",
 	causeVolumeInUse:                "a container on the server still uses the volume",

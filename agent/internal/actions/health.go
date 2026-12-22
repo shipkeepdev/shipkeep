@@ -82,6 +82,9 @@ const (
 	causeHealthClientError = "health_client_error"
 	causeHealthServerError = "health_server_error"
 	causeHealthNoPort      = "health_no_port"
+	// causeHealthUnsteady: the last probe passed, but not as many times in a row as asked before
+	// the deadline.
+	causeHealthUnsteady = "health_unsteady"
 	// The container's init (tini, HostConfig.Init) could not run the command, and exited as a
 	// shell does: 127 when it is not in the image, 126 when it may not be run.
 	causeCommandNotFound      = "command_not_found"
@@ -201,7 +204,8 @@ func probeUntil(ctx context.Context, prober Prober, address netip.AddrPort, poli
 		}
 		stop()
 		if err == nil {
-			successes, failures = successes+1, 0
+			// What the probes met so far no longer holds: it answers, only not yet steadily.
+			successes, failures, cause = successes+1, 0, causeHealthUnsteady
 			if successes >= policy.healthy {
 				return journal.Outcome{ExitCode: int32(successes)}, nil
 			}

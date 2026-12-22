@@ -162,6 +162,14 @@ func TestAFailedHealthCheckSaysWhatItMet(t *testing.T) {
 	if update := probe(t, healthEngine("172.18.0.5", "8080/tcp"), &fakeProber{}, slow, time.Second); update.GetError() != "the health check got no answer in time" {
 		t.Fatalf("said %q", update.GetError())
 	}
+	// Passing, but not as many times in a row as asked before the deadline: not "no answer", and
+	// not what an earlier failure met.
+	steady := fast(&agentv1.HealthCheckSpec{Probe: &agentv1.HealthCheckSpec_HttpPath{HttpPath: "/"}, HealthyThreshold: 5, UnhealthyThreshold: 3})
+	for name, results := range map[string][]error{"passing": nil, "recovered": {refused}} {
+		if update := probe(t, healthEngine("172.18.0.5", "8080/tcp"), &fakeProber{results: results}, steady, 2500*time.Millisecond); update.GetError() != "the health check passed, but not enough times in a row before its deadline" {
+			t.Fatalf("%s: said %q", name, update.GetError())
+		}
+	}
 	// No single port to reach.
 	if update := probe(t, healthEngine("172.18.0.5", "8080/tcp", "9090/tcp"), &fakeProber{}, http("/"), 30*time.Second); update.GetError() != "the health check has no single port to reach" {
 		t.Fatalf("said %q", update.GetError())

@@ -103,6 +103,7 @@ const REASONS: Readonly<Record<NonNullable<AgentAction['reason']>, string | null
   health_client_error: 'health check answered 4xx',
   health_server_error: 'health check answered 5xx',
   health_no_port: 'no single port to check',
+  health_unsteady: 'health check not steady in time',
   unknown: 'unknown error',
 };
 

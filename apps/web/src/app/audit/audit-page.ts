@@ -219,6 +219,7 @@ function filterForm() {
         </p>
       </div>
       <div
+        id="audit-events"
         class="card overflow-x-auto"
         role="region"
         [attr.aria-label]="'Audit events' | t"
@@ -375,7 +376,7 @@ export class AuditPage {
     this.open.set(null);
     await (direction === 'older' ? this.store.older() : this.store.newer());
     // Back to the top of the list, which also tells a screen reader where the new page is.
-    this.document.querySelector<HTMLElement>('[aria-label="Audit events"]')?.focus();
+    this.document.getElementById('audit-events')?.focus();
   }
   protected actor(event: AuditEvent): string {
     if (event.actorKind === 'system') return this.i18n.t('system');
@@ -415,8 +416,9 @@ export class AuditPage {
     return query;
   }
 
+  /** Everything the filters select: the view only chooses what the page shows first. */
   protected async export(): Promise<void> {
-    const result = await this.store.export();
+    const result = await this.store.export(this.withoutView());
     if (!result) return;
     this.truncated.set(result.truncated);
     this.save(result.text);

@@ -165,6 +165,8 @@ describe('audit page', () => {
     button('Older').click();
     await settle();
     expect(lastRead()?.searchParams.get('cursor')).toBe(CURSOR);
+    // The list takes the focus, in any language, so that a screen reader is at the new page.
+    expect(document.activeElement?.id).toBe('audit-events');
     // One page at a time: the newer events are no longer listed below.
     expect(listed()).toContain('project.created');
     expect(listed()).not.toContain('application.created');
@@ -278,6 +280,8 @@ describe('audit page', () => {
     const url = urls.at(-1);
     expect(url?.pathname).toBe(`${PAGE}/export`);
     expect(url?.searchParams.get('action')).toBe('project.created');
+    // The people view chooses what the page shows first; the export keeps every kind of actor.
+    expect(url?.searchParams.has('actorKinds')).toBe(false);
     expect(create).toHaveBeenCalledTimes(1);
     expect(click).toHaveBeenCalledTimes(1);
     expect(element().querySelector('[role="status"]')?.textContent).toContain('10,000');

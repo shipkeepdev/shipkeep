@@ -189,6 +189,7 @@ export const ACTION_REASONS = [
   'health_client_error',
   'health_server_error',
   'health_no_port',
+  'health_unsteady',
   'unknown',
 ] as const;
 export type ActionReason = (typeof ACTION_REASONS)[number];
@@ -217,6 +218,7 @@ const AGENT_ERRORS: Readonly<Record<string, ActionReason>> = {
   "the health check's path answered with a 4xx status": 'health_client_error',
   "the health check's path answered with a 5xx status": 'health_server_error',
   'the health check has no single port to reach': 'health_no_port',
+  'the health check passed, but not enough times in a row before its deadline': 'health_unsteady',
   'the image declares a volume the configuration does not mount': 'image_volume_undeclared',
   "the server's Docker does not go through its egress proxy": 'egress_unguarded',
   'a container with this name already exists on the server': 'container_name_taken',
@@ -383,6 +385,7 @@ const STEP_CAUSES: ReadonlySet<ActionReason> = new Set([
   'health_client_error',
   'health_server_error',
   'health_no_port',
+  'health_unsteady',
 ]);
 
 /**

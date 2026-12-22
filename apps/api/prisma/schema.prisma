@@ -295,6 +295,7 @@ model AuditEvent {
   createdAt      DateTime @map("created_at") @db.Timestamptz(6)
 
   @@index([organizationId, createdAt])
+  @@index([organizationId, actorKind, id])
   @@index([targetType, targetId])
   @@map("audit_events")
 }
