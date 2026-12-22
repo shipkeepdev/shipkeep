@@ -544,6 +544,11 @@ describe('organizations and roles in Chromium', () => {
 
   it('saves settings and keeps a corrected slug working after a refusal', async () => {
     await owner.goto(`/orgs/${organizationId}/organization`);
+    // Typed before the settings arrive, a value is replaced by theirs and the form has nothing to
+    // save: wait for them.
+    await expect
+      .poll(() => owner.locator('#organization-settings-slug').inputValue(), { timeout: 15_000 })
+      .toBe('acme');
     await owner.locator('#organization-settings-slug').fill('other');
     await owner.getByRole('button', { name: 'Save settings', exact: true }).click();
     await owner.getByRole('alert').first().waitFor();
