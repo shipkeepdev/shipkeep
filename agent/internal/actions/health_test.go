@@ -277,3 +277,29 @@ func TestReleaseTaskRefusesASpecWithoutLimits(t *testing.T) {
 		})
 	}
 }
+
+// slowProber answers its first probes, then holds the next one until the deadline ends it.
+type slowProber struct{ answered, calls int }
+
+func (p *slowProber) HTTP(ctx context.Context, _ netip.AddrPort, _ string) error {
+	p.calls++
+	if p.calls <= p.answered {
+		return nil
+	}
+	<-ctx.Done()
+	return fmt.Errorf("probe: %w", ctx.Err())
+}
+func (p *slowProber) TCP(ctx context.Context, address netip.AddrPort) error {
+	return p.HTTP(ctx, address, "")
+}
+
+// The deadline that ends a probe under way is not what that probe met: probes that passed before
+// it still say the check passed, only not steadily.
+func TestADeadlineDuringAProbeKeepsWhatTheProbesMet(t *testing.T) {
+	spec := &agentv1.HealthCheckSpec{Probe: &agentv1.HealthCheckSpec_HttpPath{HttpPath: "/"}, HealthyThreshold: 5,
+		Interval: durationpb.New(time.Second), Timeout: durationpb.New(time.Second)}
+	prober := &slowProber{answered: 2}
+	if update := probe(t, healthEngine("172.18.0.5", "8080/tcp"), prober, spec, 2500*time.Millisecond); update.GetError() != "the health check passed, but not enough times in a row before its deadline" {
+		t.Fatalf("said %q after %d probes", update.GetError(), prober.calls)
+	}
+}

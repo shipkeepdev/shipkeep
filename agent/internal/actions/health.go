@@ -203,6 +203,10 @@ func probeUntil(ctx context.Context, prober Prober, address netip.AddrPort, poli
 			err = prober.TCP(attempt, address)
 		}
 		stop()
+		if err != nil && ctx.Err() != nil {
+			// The deadline ended this probe: what the probes before it met stands.
+			return journal.Outcome{}, unhealthyError{cause: cause}
+		}
 		if err == nil {
 			// What the probes met so far no longer holds: it answers, only not yet steadily.
 			successes, failures, cause = successes+1, 0, causeHealthUnsteady
