@@ -194,7 +194,13 @@ describe('a restore on a real server', () => {
       await world.until('the restore ended', async () => {
         shown = await read(source);
         if (shown.restore?.state === 'restoring')
-          during.add(await world.psql(source.id, 'SELECT count(*) FROM later'));
+          try {
+            during.add(await world.psql(source.id, 'SELECT count(*) FROM later'));
+          } catch (error: unknown) {
+            // Only the switch may take its container away, begun since the state was read.
+            const { state, restore } = await read(source);
+            if (state === 'running' && restore?.state === 'restoring') throw error;
+          }
         const containers = await world.server.containers(source.id, DATABASE_OWNER);
         return /succeeded|failed/.test(shown.restore?.state ?? '') && containers.length === 1;
       });
