@@ -123,6 +123,33 @@ describe('server page (#264)', () => {
     expect(table).not.toContain('Only the first 200 replicas are listed.');
   });
 
+  it('sets its public addresses from its own page, not only from the list', async () => {
+    routes[`POST ${BASE}/nodes/${NODE}/public-addresses`] = () =>
+      json({ ...node, publicAddresses: ['203.0.113.10'] });
+    await open(`/orgs/${ORG}/servers/${NODE}`);
+    const set = [...element().querySelectorAll('button')].find(
+      (one) => one.textContent.trim() === 'Set',
+    );
+    expect(set?.getAttribute('aria-label')).toBe('Edit the public addresses of edge-1');
+    set?.click();
+    await harness.fixture.whenStable();
+    harness.fixture.detectChanges();
+    const field = element().querySelector<HTMLTextAreaElement>('#public-addresses');
+    expect(field).not.toBeNull();
+    if (!field) return;
+    field.value = '203.0.113.10';
+    field.dispatchEvent(new Event('input'));
+    field.closest('form')?.dispatchEvent(new Event('submit', { cancelable: true }));
+    for (let i = 0; i < 6; i++) {
+      await harness.fixture.whenStable();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+    harness.fixture.detectChanges();
+    expect(element().querySelector('#public-addresses')).toBeNull();
+    expect(element().textContent).toContain('203.0.113.10');
+    expect(element().textContent).not.toContain('None declared');
+  });
+
   it('lists its volumes with what each holds, and says what closes it (ADR 0038)', async () => {
     const { application, project, environment } = replica;
     const volume = {

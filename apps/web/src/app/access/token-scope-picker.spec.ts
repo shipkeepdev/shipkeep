@@ -127,6 +127,21 @@ describe('token scope picker', () => {
     ]);
   });
 
+  it('says what the other levels offer, and which choice leads there', async () => {
+    await create();
+    await choose('token-organization', ORG);
+    await choose('token-project', PROJECT);
+    const elsewhere = () =>
+      element().querySelector('#token-elsewhere')?.textContent.replace(/\s+/g, ' ') ?? '';
+    // A project token cannot deploy: the form says that an environment gives it.
+    expect(elsewhere()).toContain('With an environment: Read environments');
+    expect(elsewhere()).toContain('Change applications and deploy them;');
+    expect(elsewhere()).toContain('With All projects:');
+    await choose('token-environment', ENV);
+    expect(elsewhere()).not.toContain('With an environment:');
+    expect(elsewhere()).toContain('With a project and All environments: Read projects');
+  });
+
   it('never keeps a permission the chosen level does not offer', async () => {
     await create();
     await choose('token-organization', ORG);

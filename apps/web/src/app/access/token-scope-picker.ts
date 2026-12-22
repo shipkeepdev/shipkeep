@@ -24,6 +24,13 @@ import {
 type Scope = components['schemas']['ApiScopeDto'];
 type Permission = Scope['permission'];
 type Level = 'organization' | 'project' | 'environment';
+const LEVELS: readonly Level[] = ['organization', 'project', 'environment'];
+/** The choice above that gives a token each level's permissions. */
+const LEVEL_CHOICE: Readonly<Record<Level, string>> = {
+  organization: 'With All projects:',
+  project: 'With a project and All environments:',
+  environment: 'With an environment:',
+};
 /** What a new token may do; `project` ties it to that project (SPEC 7). */
 export interface TokenGrant {
   readonly scopes: readonly Scope[];
@@ -133,6 +140,24 @@ const PERMISSIONS: readonly { permission: Permission; level: Level; label: strin
             }}</label>
           </div>
         }
+        <!-- A token works at one level: what the others offer, and the choice above that gives it. -->
+        @if (elsewhere().length) {
+          <div class="mt-3 rounded-lg border border-line px-3 py-2.5" id="token-elsewhere">
+            <p class="hint mt-0">{{ 'A token works at one level. Other levels offer:' | t }}</p>
+            <ul class="m-0 mt-1.5 flex list-none flex-col gap-1.5 p-0 text-[12.5px]">
+              @for (group of elsewhere(); track group.level) {
+                <li>
+                  <span class="text-fg2">{{ group.how | t }}</span>
+                  <span class="text-mute">
+                    @for (item of group.items; track item.permission; let last = $last) {
+                      {{ item.label | t }}{{ last ? '.' : ';' }}
+                    }
+                  </span>
+                </li>
+              }
+            </ul>
+          </div>
+        }
       </fieldset>
       @if (projectId()) {
         <div class="flex items-start gap-2.5 py-[3px]">
@@ -178,14 +203,23 @@ export class TokenScopePicker {
   protected readonly environments = new Collection<Environment>(() =>
     this.api.environments(this.organizationId(), this.projectId()),
   );
-  protected readonly available = computed(() => {
-    const level: Level = this.environmentId()
-      ? 'environment'
-      : this.projectId()
-        ? 'project'
-        : 'organization';
-    return PERMISSIONS.filter((item) => item.level === level);
-  });
+  private readonly level = computed((): Level =>
+    this.environmentId() ? 'environment' : this.projectId() ? 'project' : 'organization',
+  );
+  protected readonly available = computed(() =>
+    PERMISSIONS.filter((item) => item.level === this.level()),
+  );
+  /**
+   * What the other levels would offer, and the choice above that leads there: a token made for a
+   * project shows that deploying needs an environment instead (one tester missed it).
+   */
+  protected readonly elsewhere = computed(() =>
+    LEVELS.filter((level) => level !== this.level()).map((level) => ({
+      level,
+      how: LEVEL_CHOICE[level],
+      items: PERMISSIONS.filter((item) => item.level === level),
+    })),
+  );
   private readonly grant = computed((): TokenGrant => {
     const organizationId = this.organizationId();
     if (!organizationId) return PROFILE_ONLY;

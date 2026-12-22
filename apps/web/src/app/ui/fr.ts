@@ -2859,4 +2859,9 @@ export const FR: Readonly<Record<string, string>> = {
   'Remove it from their configuration and deploy them, or stop them, then delete it.':
     'Retirez-la de leur configuration et déployez-les, ou arrêtez-les, puis supprimez-la.',
   'last deployment: {state}': 'dernier déploiement : {state}',
+  'A token works at one level. Other levels offer:':
+    'Un jeton agit à un seul niveau. Les autres niveaux offrent :',
+  'With All projects:': 'Avec « Tous les projets » :',
+  'With a project and All environments:': 'Avec un projet et « Tous les environnements » :',
+  'With an environment:': 'Avec un environnement :',
 };
