@@ -22,6 +22,7 @@ type Action = ActionRequest['action'];
 type Restore = Extract<Action, { case: 'restoreDatabase' }>['value'];
 interface Shown {
   readonly id: string;
+  readonly name: string;
   readonly state: string;
   readonly failure: string | null;
   readonly major: string;
