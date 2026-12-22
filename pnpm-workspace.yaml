@@ -73,6 +73,12 @@ overrides:
   # argument injection on Windows only (via eslint, execa, cross-env, foreground-child and
   # webpack-cli, and in the control plane image's dependencies).
   'cross-spawn@>=7.0.0 <7.1.2': 7.1.2
+  # mysql2 before 3.25.0, CVE-2026-139877, SQL injection (via prisma, which ships in the control
+  # plane image; Shipkeep reaches PostgreSQL alone, never MySQL, through it).
+  'mysql2@<3.25.0': 3.25.0
+  # parse5 8 before 8.1.1, CVE-2026-133245, denial of service on malformed Unicode (via
+  # @angular/cdk and jsdom). It parses the app's own templates and test pages.
+  'parse5@>=8.0.0 <8.1.1': 8.1.1
 
 patchedDependencies:
   # Type declarations only: preserve readonly arrays/tuples until upstream fixes #2615.
