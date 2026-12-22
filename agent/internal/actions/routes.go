@@ -1,7 +1,9 @@
 package actions
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -12,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
 
 	"github.com/shipkeepdev/shipkeep/agent/internal/caddy"
@@ -33,8 +36,8 @@ type Containers interface {
 	Container(ctx context.Context, ref string) (docker.Container, error)
 }
 
-// RouteStore keeps a record of each route that proxies to local containers (the journal), so that
-// reconciliation follows a container that comes back at another address.
+// RouteStore keeps a record of each route the agent wrote (the journal), so that reconciliation
+// follows a container that comes back at another address, and writes again a route Caddy lost.
 type RouteStore interface {
 	RouteRecord(ctx context.Context, route string) (journal.RouteRecord, bool, error)
 	SetRouteRecord(ctx context.Context, route string, record journal.RouteRecord, now time.Time) error
@@ -113,6 +116,12 @@ func upsertRoute(router Router, containers Containers, book *RouteBook, sleep fu
 		}
 	}
 	asked := askedUpstreams(route, template, local)
+	// The route as asked, for the refresher to write it again if Caddy loses it (#904). Validated
+	// above, so within the record's bounds.
+	encoded, err := proto.MarshalOptions{Deterministic: true}.Marshal(route)
+	if err != nil {
+		return journal.Plan{}, fmt.Errorf("encode route: %w", err)
+	}
 	// Unknown after a restart: draining again is harmless, skipping it is not.
 	replaced := true
 	return journal.Plan{Version: "upsert-route-v1", Steps: []journal.Step{
@@ -141,16 +150,16 @@ func upsertRoute(router Router, containers Containers, book *RouteBook, sleep fu
 					remove = append(remove, hosts...)
 				}
 				remove = slices.DeleteFunc(remove, func(host string) bool { return plain && slices.Contains(hosts, host) })
-				// A route to local containers is recorded before Caddy gets it, with the dials it is
-				// about to hold. If the write fails, the old route holds none of them, and
-				// reconciliation leaves it as it is rather than give it the new upstreams.
+				// The route is recorded before Caddy gets it, with the dials it is about to hold. If
+				// the write fails, the old route holds none of them, and reconciliation leaves it as
+				// it is rather than give it the new upstreams.
 				var before journal.RouteRecord
 				var hadRecord, recorded bool
-				if book != nil && len(local) > 0 {
+				if book != nil {
 					if before, hadRecord, err = book.Store.RouteRecord(ctx, desired.ID); err != nil {
 						return journal.Outcome{}, fmt.Errorf("read route record: %w", err)
 					}
-					record := journal.RouteRecord{Upstreams: asked, Written: [][]string{dials(desired)}}
+					record := journal.RouteRecord{Upstreams: asked, Written: [][]string{dials(desired)}, Route: encoded}
 					if err := book.Store.SetRouteRecord(ctx, desired.ID, record, time.Now()); err != nil {
 						return journal.Outcome{}, fmt.Errorf("record route: %w", err)
 					}
@@ -168,12 +177,6 @@ func upsertRoute(router Router, containers Containers, book *RouteBook, sleep fu
 						}
 					}
 					return journal.Outcome{}, fmt.Errorf("apply route: %w", err)
-				}
-				// The maintenance page and address upstreams have nothing to follow.
-				if book != nil && len(local) == 0 {
-					if err := book.Store.ClearRouteRecord(ctx, desired.ID); err != nil {
-						return journal.Outcome{}, fmt.Errorf("forget route record: %w", err)
-					}
 				}
 				return journal.Outcome{ResourceID: desired.ID}, nil
 			},
@@ -488,9 +491,12 @@ func dials(route caddy.Route) []string {
 	return addresses
 }
 
-// RouteUpdater rewrites one route under the Caddy client's lock (caddy.Client.UpdateRoute).
+// RouteUpdater rewrites one route under the Caddy client's lock (caddy.Client.UpdateRoute), and
+// writes again one Caddy lost (caddy.Client.RestoreRoute).
 type RouteUpdater interface {
 	UpdateRoute(ctx context.Context, id string, change func(caddy.Route) (caddy.Route, bool)) error
+	EnsureServer(ctx context.Context) error
+	RestoreRoute(ctx context.Context, route caddy.Route, plainAdd, plainRemove []string, ready func() error) (bool, error)
 }
 
 // RouteRefresher follows the containers of recorded routes (ADR 0017, PLAN M1.6). Docker gives a
@@ -500,11 +506,18 @@ type RouteUpdater interface {
 // traffic, and a route none of whose containers runs answers 503, rather than keep an address
 // another container may now hold. Only a route that holds dials the agent wrote is changed: one
 // written by anything else is left as it is.
+//
+// A recorded route Caddy no longer has, because its saved configuration was lost, is written again
+// from the record, with the same checks as the route action, so that routing keeps working while
+// the control plane is away (#904, CLAUDE.md rule 10). Records written by agents up to
+// 0.1.0-beta.6 lack the route as asked: the control plane writes those again.
 type RouteRefresher struct {
 	Router     RouteUpdater
 	Containers Containers
 	Book       *RouteBook
 	Now        func() time.Time
+	// Reserved are the host names no route may take (WithReservedHosts).
+	Reserved []string
 }
 
 // Refresh runs one pass over every recorded route.
@@ -536,12 +549,16 @@ func (r RouteRefresher) refresh(ctx context.Context, id string) error {
 	}
 	var held []string
 	var ahead error
+	// change runs only for a route Caddy has.
+	present := false
+	var matched []caddy.Match
 	err = r.Router.UpdateRoute(ctx, id, func(route caddy.Route) (caddy.Route, bool) {
+		present = true
 		current, ours := written(route, record)
 		if !ours {
 			return route, false
 		}
-		held = current
+		held, matched = current, route.Match
 		// Positional weights: the same addresses may now belong to other upstreams.
 		wantedWeights := []int(nil)
 		weighted := slices.ContainsFunc(record.Upstreams, func(u journal.RouteUpstream) bool { return u.Weight != 1 })
@@ -572,11 +589,109 @@ func (r RouteRefresher) refresh(ctx context.Context, id string) error {
 	if err != nil || ahead != nil {
 		return errors.Join(err, ahead)
 	}
-	if held == nil || len(record.Written) == 1 && slices.Equal(record.Written[0], held) {
+	if !present {
+		return r.restore(ctx, id, record, wanted, weights)
+	}
+	changed := false
+	if held != nil && (len(record.Written) != 1 || !slices.Equal(record.Written[0], held)) {
+		record.Written = [][]string{held}
+		changed = true
+	}
+	// A record an agent up to 0.1.0-beta.6 wrote lacks the route as asked. It is taken from the
+	// route Caddy holds when that is exactly what the action writes, so that the route can be
+	// written again if Caddy loses it.
+	if len(record.Route) == 0 && matched != nil {
+		if encoded, ok := askedFrom(id, matched, record.Upstreams); ok {
+			record.Route, changed = encoded, true
+		}
+	}
+	if !changed {
 		return nil
 	}
-	record.Written = [][]string{held}
 	return r.Book.Store.SetRouteRecord(ctx, id, record, r.now())
+}
+
+// askedFrom rebuilds the route an older agent was asked for from the match Caddy holds and the
+// recorded upstreams, if the route action would write exactly that match for it.
+func askedFrom(id string, match []caddy.Match, upstreams []journal.RouteUpstream) ([]byte, bool) {
+	name, ok := caddy.RouteName(id)
+	if !ok || len(match) != 1 {
+		return nil, false
+	}
+	route := &agentv1.Route{RouteId: name, Hosts: match[0].Host, TlsMode: agentv1.TlsMode_TLS_MODE_OFF}
+	if match[0].Protocol == caddy.HTTPS {
+		route.TlsMode = agentv1.TlsMode_TLS_MODE_AUTO_HTTP
+	}
+	for _, upstream := range upstreams {
+		route.Upstreams = append(route.Upstreams, &agentv1.Upstream{
+			Container: upstream.Container, Port: uint32(upstream.Port), Address: upstream.Address, Weight: uint32(upstream.Weight), //nolint:gosec // weights are from 1 to 100 (journal)
+		})
+	}
+	template, _, _, _, err := caddyRoute(route)
+	if err != nil {
+		return nil, false
+	}
+	built, err := json.Marshal(template.Match)
+	if err != nil {
+		return nil, false
+	}
+	held, err := json.Marshal(match)
+	if err != nil || !bytes.Equal(built, held) {
+		return nil, false
+	}
+	encoded, err := proto.MarshalOptions{Deterministic: true}.Marshal(route)
+	return encoded, err == nil
+}
+
+// restore writes again a recorded route that Caddy does not have, as the route action would write
+// it with its containers where they are now: a container that does not run gets no traffic, and a
+// route none of whose containers runs answers 503. The record names the dials first, as for any
+// write. A record without the route as asked is left for the control plane.
+func (r RouteRefresher) restore(ctx context.Context, id string, record journal.RouteRecord, wanted []string, weights []int) error {
+	if len(record.Route) == 0 {
+		return nil
+	}
+	var asked agentv1.Route
+	if err := proto.Unmarshal(record.Route, &asked); err != nil {
+		return fmt.Errorf("decode recorded route: %w", err)
+	}
+	route, _, plain, _, err := caddyRoute(&asked)
+	if err != nil || route.ID != id {
+		return errors.New("recorded route is not valid")
+	}
+	hosts := hostsOf(route)
+	for _, host := range hosts {
+		if slices.ContainsFunc(r.Reserved, func(name string) bool { return covers(host, name) }) {
+			return errors.New("recorded route takes a reserved host name")
+		}
+	}
+	if !asked.GetMaintenance() {
+		route.Handle = []caddy.Handler{caddy.UnavailableHandler()}
+		if len(wanted) > 0 {
+			upstreams := make([]caddy.Upstream, 0, len(wanted))
+			for _, dial := range wanted {
+				upstreams = append(upstreams, caddy.Upstream{Dial: dial})
+			}
+			weighted := slices.ContainsFunc(record.Upstreams, func(u journal.RouteUpstream) bool { return u.Weight != 1 })
+			route.Handle = []caddy.Handler{proxyHandler(upstreams, weights, weighted)}
+		}
+	}
+	add, remove := []string{}, hosts
+	if plain {
+		add, remove = hosts, []string{}
+	}
+	if err := r.Router.EnsureServer(ctx); err != nil {
+		return fmt.Errorf("ensure caddy server: %w", err)
+	}
+	next := record
+	next.Written = [][]string{dials(route)}
+	_, err = r.Router.RestoreRoute(ctx, route, add, remove, func() error {
+		return r.Book.Store.SetRouteRecord(ctx, id, next, r.now())
+	})
+	if err != nil {
+		return fmt.Errorf("restore route: %w", err)
+	}
+	return nil
 }
 
 // resolve lists the dials the route should hold now, with their weights, in the route's order:

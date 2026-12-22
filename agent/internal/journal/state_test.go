@@ -276,6 +276,24 @@ func TestRouteRecordsAreRecordedReplacedAndForgotten(t *testing.T) {
 	if err := store.SetRouteRecord(ctx, "../route", record, now); err == nil {
 		t.Error("invalid route id accepted")
 	}
+	// With the route as asked (#904), a record also keeps a route to addresses only, and the
+	// maintenance page, which has no upstream; the route itself is bounded.
+	asked := []byte{0x0a, 0x03, 'w', 'e', 'b'}
+	for name, good := range map[string]RouteRecord{
+		"addresses":   {Upstreams: []RouteUpstream{{Address: "10.210.0.4:8080", Weight: 1}}, Written: [][]string{{"10.210.0.4:8080"}}, Route: asked},
+		"maintenance": {Written: [][]string{{}}, Route: asked},
+	} {
+		if err := store.SetRouteRecord(ctx, "sk-route-"+name, good, now); err != nil {
+			t.Errorf("%s refused: %v", name, err)
+		}
+		if got, found, err := store.RouteRecord(ctx, "sk-route-"+name); err != nil || !found || !reflect.DeepEqual(got, good) {
+			t.Errorf("%s read back as %+v %v %v", name, got, found, err)
+		}
+	}
+	oversized := RouteRecord{Written: [][]string{{}}, Route: make([]byte, 16<<10+1)}
+	if err := store.SetRouteRecord(ctx, "sk-route-big", oversized, now); err == nil {
+		t.Error("oversized route accepted")
+	}
 }
 
 func TestLogCursorsOnlyMoveForward(t *testing.T) {

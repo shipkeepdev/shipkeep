@@ -1093,3 +1093,54 @@ func TestUpdateRouteLeavesAnAbsentRouteAloneWithoutTheHTTPApp(t *testing.T) {
 		t.Fatalf("update without the http app: %v, called %v", err, called)
 	}
 }
+
+// #904: a route Caddy lost is written again in one write of the server, with its hosts without
+// TLS, after ready; one that is there is left as it is, and a failed ready writes nothing.
+func TestRestoreRouteWritesOnlyAnAbsentRoute(t *testing.T) {
+	ctx := context.Background()
+	client, fake := admin(t)
+	fake.apps, fake.server = true, true
+	fake.routes[RouteID("other")] = json.RawMessage(`{"@id":"sk-route-other","match":[{"host":["other.example.com"],"protocol":"https"}],"handle":[],"terminal":true}`)
+	fake.order = []string{RouteID("other")}
+	route := Route{ID: RouteID("app"), Match: []Match{{Host: []string{"app.example.com"}}}, Handle: []Handler{{Handler: "reverse_proxy", Upstreams: []Upstream{{Dial: "10.0.0.3:80"}}}}, Terminal: true}
+	failed := errors.New("journal: disk I/O error")
+	if wrote, err := client.RestoreRoute(ctx, route, []string{"app.example.com"}, nil, func() error { return failed }); wrote || !errors.Is(err, failed) {
+		t.Fatalf("a failed ready: wrote %v, %v", wrote, err)
+	}
+	if fake.routes[RouteID("app")] != nil || fake.skip != nil {
+		t.Fatalf("written although ready failed: %v, skip %v", fake.ordered(), fake.skip)
+	}
+	readies := 0
+	before := len(fake.requests)
+	wrote, err := client.RestoreRoute(ctx, route, []string{"app.example.com"}, nil, func() error { readies++; return nil })
+	if err != nil || !wrote || readies != 1 {
+		t.Fatalf("restore: wrote %v, %v, ready ran %d times", wrote, err, readies)
+	}
+	writes := []string{}
+	for _, request := range fake.requests[before:] {
+		if !strings.HasPrefix(request, "GET ") {
+			writes = append(writes, request)
+		}
+	}
+	if !slices.Equal(writes, []string{"PATCH " + serverPath}) {
+		t.Fatalf("a restore wrote %v", writes)
+	}
+	if !slices.Equal(fake.ordered(), []string{RouteID("other"), RouteID("app")}) || !slices.Equal(fake.skip, []string{"app.example.com"}) ||
+		!strings.Contains(string(fake.routes[RouteID("app")]), "10.0.0.3:80") {
+		t.Fatalf("after the restore: order %v, skip %v, route %s", fake.ordered(), fake.skip, fake.routes[RouteID("app")])
+	}
+	// There now: never written over, whatever it holds.
+	moved := route
+	moved.Handle = []Handler{{Handler: "reverse_proxy", Upstreams: []Upstream{{Dial: "10.0.0.9:80"}}}}
+	if wrote, err := client.RestoreRoute(ctx, moved, nil, nil, func() error { readies++; return nil }); err != nil || wrote || readies != 1 {
+		t.Fatalf("a route that is there: wrote %v, %v, ready ran %d times", wrote, err, readies)
+	}
+	if !strings.Contains(string(fake.routes[RouteID("app")]), "10.0.0.3:80") {
+		t.Fatalf("a route that is there was written over: %s", fake.routes[RouteID("app")])
+	}
+	// Without the Shipkeep server, nothing is created here: the refresher ensures it first.
+	client, _ = admin(t)
+	if wrote, err := client.RestoreRoute(ctx, route, nil, nil, func() error { return nil }); wrote || err == nil {
+		t.Fatalf("without the server: wrote %v, %v", wrote, err)
+	}
+}

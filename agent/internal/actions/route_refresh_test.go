@@ -2,10 +2,13 @@ package actions
 
 import (
 	"context"
+	"maps"
 	"reflect"
 	"slices"
 	"testing"
 	"time"
+
+	"google.golang.org/protobuf/proto"
 
 	"github.com/shipkeepdev/shipkeep/agent/internal/caddy"
 	"github.com/shipkeepdev/shipkeep/agent/internal/journal"
@@ -46,6 +49,16 @@ func oneContainer() journal.RouteRecord {
 	}
 }
 
+// asked is a route as its record keeps it.
+func asked(t *testing.T, route *agentv1.Route) []byte {
+	t.Helper()
+	encoded, err := proto.MarshalOptions{Deterministic: true}.Marshal(route)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return encoded
+}
+
 func refresh(t *testing.T, router *fakeRouter, containers Containers) error {
 	t.Helper()
 	return RouteRefresher{Router: router, Containers: containers, Book: router.book}.Refresh(context.Background())
@@ -77,17 +90,21 @@ func TestRoutesRecordTheirContainersBeforeCaddyGetsThem(t *testing.T) {
 	want := journal.RouteRecord{
 		Upstreams: []journal.RouteUpstream{{Container: "sk-api-1", Port: 8080, Weight: 3}, {Address: "10.210.0.4:8080", Weight: 1}},
 		Written:   [][]string{{"172.18.0.5:8080", "10.210.0.4:8080"}},
+		Route:     asked(t, route),
 	}
 	if got := records.record(routeKey); !reflect.DeepEqual(got, want) {
 		t.Fatalf("recorded %+v, want %+v", got, want)
 	}
 	router.onWrite = nil
+	// The maintenance page is recorded too, with nothing to follow, so that it can be written
+	// again (#904).
 	maintenance := validRoute("")
 	maintenance.Upstreams, maintenance.Maintenance = nil, true
-	if !succeeded(routeRequest(t, router, &slept, upsert(maintenance))) || len(records.routes) != 0 {
-		t.Fatalf("the maintenance page kept a record: %v", records.routes)
+	want = journal.RouteRecord{Upstreams: []journal.RouteUpstream{}, Written: [][]string{{}}, Route: asked(t, maintenance)}
+	if !succeeded(routeRequest(t, router, &slept, upsert(maintenance))) || !reflect.DeepEqual(records.record(routeKey), want) {
+		t.Fatalf("the maintenance page recorded as %+v", records.record(routeKey))
 	}
-	if !succeeded(routeRequest(t, router, &slept, upsert(route))) || len(records.routes) != 1 {
+	if !succeeded(routeRequest(t, router, &slept, upsert(route))) || len(records.routes) != 1 || len(records.record(routeKey).Upstreams) != 2 {
 		t.Fatal("route not recorded again")
 	}
 	remove := &agentv1.ActionRequest{Action: &agentv1.ActionRequest_RemoveRoute{RemoveRoute: &agentv1.RemoveRoute{RouteId: "api-prod"}}}
@@ -351,5 +368,195 @@ func TestRouteWritesAndTheirRecordsShareOneLock(t *testing.T) {
 	}
 	if writes < 3 {
 		t.Fatalf("only %d writes seen", writes)
+	}
+}
+
+// lostRoutes applies routes through the action, then empties the router as Caddy is after losing
+// its saved configuration: no Shipkeep server, no route, no host without TLS (#904). It returns the
+// routes as Caddy had them.
+func lostRoutes(t *testing.T, router *fakeRouter, routes ...*agentv1.Route) map[string]caddy.Route {
+	t.Helper()
+	var slept []time.Duration
+	for _, route := range routes {
+		if !succeeded(routeRequest(t, router, &slept, upsert(route))) {
+			t.Fatalf("route %s not applied", route.GetRouteId())
+		}
+	}
+	router.mu.Lock()
+	defer router.mu.Unlock()
+	applied := router.routes
+	router.routes, router.plain, router.server = map[string]caddy.Route{}, nil, false
+	return applied
+}
+
+// A route Caddy lost with its saved configuration is written again from its record within one
+// pass, without the control plane: proxying to its container where it runs now, with its weights
+// and TLS setting, or as the maintenance page (#904, CLAUDE.md rule 10).
+func TestARouteCaddyLostIsWrittenAgainFromItsRecord(t *testing.T) {
+	records := &fakeRecords{}
+	router := &fakeRouter{routes: map[string]caddy.Route{}, book: &RouteBook{Store: records}, containers: fakeContainers{
+		"sk-api-1": runningContainer(true, at("172.18.0.5")),
+	}}
+	weighted := validRoute("")
+	weighted.Upstreams = []*agentv1.Upstream{{Container: "sk-api-1", Port: 8080, Weight: 3}, {Address: "10.210.0.4:8080"}}
+	plain := &agentv1.Route{RouteId: "docs", Hosts: []string{"docs.acme.example.com"}, TlsMode: agentv1.TlsMode_TLS_MODE_OFF,
+		Upstreams: []*agentv1.Upstream{{Address: "10.210.0.7:3000"}}}
+	maintenance := &agentv1.Route{RouteId: "shop", Hosts: []string{"shop.acme.example.com"}, Maintenance: true}
+	applied := lostRoutes(t, router, weighted, plain, maintenance)
+
+	// sk-api-1 came back at another address meanwhile.
+	moved := fakeContainers{"sk-api-1": runningContainer(true, at("172.18.0.9"))}
+	if err := refresh(t, router, moved); err != nil {
+		t.Fatal(err)
+	}
+	if !router.server {
+		t.Fatal("the Shipkeep server was not created again")
+	}
+	want := routedTo([]string{"172.18.0.9:8080", "10.210.0.4:8080"}, 3, 1)
+	if got := router.routes[routeKey]; !reflect.DeepEqual(got.Handle, want.Handle) || !reflect.DeepEqual(got.Match, applied[routeKey].Match) {
+		t.Fatalf("route to the container restored as %#v, want handle %#v", got, want.Handle)
+	}
+	if record := records.record(routeKey); !reflect.DeepEqual(record.Written, [][]string{{"172.18.0.9:8080", "10.210.0.4:8080"}}) {
+		t.Fatalf("record after the restore: %+v", record)
+	}
+	for _, id := range []string{caddy.RouteID("docs"), caddy.RouteID("shop")} {
+		if got := router.routes[id]; !reflect.DeepEqual(got, applied[id]) {
+			t.Errorf("%s restored as %+v, want %+v", id, got, applied[id])
+		}
+	}
+	if !slices.Equal(router.plain, []string{"docs.acme.example.com"}) {
+		t.Errorf("hosts without TLS after the restore: %v", router.plain)
+	}
+	// The next pass finds them all there and writes nothing.
+	writes := 0
+	router.onWrite = func() { writes++ }
+	if err := refresh(t, router, moved); err != nil {
+		t.Fatal(err)
+	}
+	router.mu.Lock()
+	defer router.mu.Unlock()
+	if len(router.routes) != 3 {
+		t.Fatalf("routes after a second pass: %v", slices.Collect(maps.Keys(router.routes)))
+	}
+	if writes != 3 {
+		t.Fatalf("%d writes on the second pass, want the 3 reads of UpdateRoute only", writes)
+	}
+}
+
+// A restored route sends nothing to a container that does not run: it answers 503 until the
+// container runs again, as any refreshed route does.
+func TestARestoredRouteSendsNothingToAStoppedContainer(t *testing.T) {
+	records := &fakeRecords{}
+	router := &fakeRouter{routes: map[string]caddy.Route{}, book: &RouteBook{Store: records}, containers: fakeContainers{
+		"sk-api-1": runningContainer(true, at("172.18.0.5")),
+	}}
+	route := validRoute("")
+	route.Upstreams = []*agentv1.Upstream{{Container: "sk-api-1", Port: 8080}}
+	lostRoutes(t, router, route)
+	if err := refresh(t, router, stoppedContainer("172.18.0.5")); err != nil {
+		t.Fatal(err)
+	}
+	if got := router.routes[routeKey]; len(got.Handle) != 1 || !caddy.IsUnavailable(got.Handle[0]) {
+		t.Fatalf("restored route with its container stopped: %+v", got.Handle)
+	}
+	if err := refresh(t, router, fakeContainers{"sk-api-1": runningContainer(true, at("172.18.0.8"))}); err != nil {
+		t.Fatal(err)
+	}
+	if got := dialsOf(router); !slices.Equal(got, []string{"172.18.0.8:8080"}) {
+		t.Fatalf("restored route not back on its container: %v", got)
+	}
+}
+
+// What the refresher writes again passes the route action's checks: a record without the route
+// as asked (agents up to 0.1.0-beta.6), one that does not decode or validate, one for another id
+// and one that takes a reserved host are never written. A record that cannot be updated stops the
+// write.
+func TestOnlyAValidRecordedRouteIsWrittenAgain(t *testing.T) {
+	good := validRoute("")
+	good.Upstreams = []*agentv1.Upstream{{Container: "sk-api-1", Port: 8080}}
+	traversal := validRoute("")
+	traversal.Upstreams = []*agentv1.Upstream{{Container: "../sk-api-1", Port: 8080}}
+	injected := validRoute("172.18.0.5:8080")
+	injected.Hosts = []string{"api.acme.example.com\"},{\"host\":[\"*"}
+	other := validRoute("172.18.0.5:8080")
+	other.RouteId = "other-app"
+	reserved := validRoute("172.18.0.5:8080")
+	reserved.Hosts = []string{"*.shipkeep.example.com"}
+	running := fakeContainers{"sk-api-1": runningContainer(true, at("172.18.0.5"))}
+	cases := map[string]struct {
+		route    []byte
+		failSet  []bool
+		reported bool
+	}{
+		"no route as asked":   {},
+		"not a route":         {route: []byte{0xff, 0xff, 0xff}, reported: true},
+		"path traversal":      {route: asked(t, traversal), reported: true},
+		"injected host":       {route: asked(t, injected), reported: true},
+		"another id":          {route: asked(t, other), reported: true},
+		"reserved host":       {route: asked(t, reserved), reported: true},
+		"record not updated":  {route: asked(t, good), failSet: []bool{true}, reported: true},
+		"oversized host list": {route: asked(t, &agentv1.Route{RouteId: "api-prod", Hosts: slices.Repeat([]string{"a.example.com"}, 33), Maintenance: true}), reported: true},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			record := oneContainer()
+			record.Route = c.route
+			records := &fakeRecords{routes: map[string]journal.RouteRecord{routeKey: record}, failSet: c.failSet}
+			router := &fakeRouter{routes: map[string]caddy.Route{}, book: &RouteBook{Store: records}}
+			err := RouteRefresher{Router: router, Containers: running, Book: router.book, Reserved: []string{"cp.shipkeep.example.com"}}.Refresh(context.Background())
+			if (err != nil) != c.reported {
+				t.Fatalf("error %v, reported %v", err, c.reported)
+			}
+			if len(router.routes) != 0 {
+				t.Fatalf("written: %+v", router.routes)
+			}
+		})
+	}
+}
+
+// A record written by an agent up to 0.1.0-beta.6 has no route as asked. The refresh takes it from
+// the route Caddy holds when that is exactly what the route action writes, so that the route comes
+// back if Caddy loses it later; a route that holds anything else is not taken as asked.
+func TestAnOlderRecordTakesItsRouteFromCaddy(t *testing.T) {
+	held := routedTo([]string{"172.18.0.5:8080"})
+	held.Match, held.Terminal = []caddy.Match{caddy.HostMatch([]string{"api.acme.example.com"}, caddy.HTTPS)}, true
+	router, records := recordedRoute(held, oneContainer())
+	running := fakeContainers{"sk-api-1": runningContainer(true, at("172.18.0.5"))}
+	if err := refresh(t, router, running); err != nil {
+		t.Fatal(err)
+	}
+	var route agentv1.Route
+	if err := proto.Unmarshal(records.record(routeKey).Route, &route); err != nil {
+		t.Fatal(err)
+	}
+	if route.GetRouteId() != "api-prod" || !slices.Equal(route.GetHosts(), []string{"api.acme.example.com"}) || route.GetTlsMode() != agentv1.TlsMode_TLS_MODE_AUTO_HTTP ||
+		len(route.GetUpstreams()) != 1 || route.GetUpstreams()[0].GetContainer() != "sk-api-1" || route.GetUpstreams()[0].GetPort() != 8080 {
+		t.Fatalf("taken as asked: %v", &route)
+	}
+	// Caddy loses it: it comes back as it was.
+	router.mu.Lock()
+	router.routes, router.server = map[string]caddy.Route{}, false
+	router.mu.Unlock()
+	if err := refresh(t, router, running); err != nil {
+		t.Fatal(err)
+	}
+	if got := router.routes[routeKey]; !reflect.DeepEqual(got, held) {
+		t.Fatalf("restored as %+v, want %+v", got, held)
+	}
+
+	for name, match := range map[string]caddy.Match{
+		"no host bound":   {Host: []string{"api.acme.example.com"}, Protocol: caddy.HTTPS},
+		"a path":          {Host: []string{"api.acme.example.com"}, Path: []string{"/admin"}, Protocol: caddy.HTTPS, HeaderRegexp: caddy.HostMatch(nil, "").HeaderRegexp},
+		"an invalid host": caddy.HostMatch([]string{"api acme"}, caddy.HTTPS),
+	} {
+		other := held
+		other.Match = []caddy.Match{match}
+		router, records := recordedRoute(other, oneContainer())
+		if err := refresh(t, router, running); err != nil {
+			t.Fatal(err)
+		}
+		if got := records.record(routeKey).Route; got != nil {
+			t.Errorf("%s: taken as asked", name)
+		}
 	}
 }

@@ -37,23 +37,31 @@ type RouteUpstream struct {
 	Weight    int    `json:"weight"`
 }
 
-// RouteRecord is what the agent keeps of a route that proxies to local containers: its upstreams
-// as asked, and the dial lists it wrote to Caddy or is about to write, one or two. Reconciliation
-// rewrites the route only while Caddy holds one of those lists: a route the agent did not write
-// is left alone, and a write cut short is found again on the next pass.
+// RouteRecord is what the agent keeps of a route it wrote: its upstreams as asked, the dial lists
+// it wrote to Caddy or is about to write, one or two, and the route as the action asked for it.
+// Reconciliation rewrites the route only while Caddy holds one of those lists: a route the agent
+// did not write is left alone, and a write cut short is found again on the next pass. A route
+// Caddy no longer has, after its saved configuration was lost, is written again from Route
+// (#904), so that routing keeps working without the control plane (CLAUDE.md rule 10).
 type RouteRecord struct {
 	Upstreams []RouteUpstream `json:"upstreams"`
 	Written   [][]string      `json:"written"`
+	// Route is the agentv1.Route of the action, in its binary form. Records that agents up to
+	// 0.1.0-beta.6 wrote lack it, and only follow their containers; they exist only for routes to
+	// local containers.
+	Route []byte `json:"route,omitempty"`
 }
 
-// A record is bounded as UpsertRoute bounds a route.
+// A record is bounded as UpsertRoute bounds a route: 32 host names of 253 bytes and 64 upstreams
+// fit in maxRouteBytes.
 const (
 	maxRouteUpstreams = 64
 	maxRouteWritten   = 2
 	maxDialBytes      = 64
+	maxRouteBytes     = 16 << 10
 )
 
-// SetRouteRecord records a route that proxies to local containers, replacing its record.
+// SetRouteRecord records a route the agent wrote, replacing its record.
 func (s *Store) SetRouteRecord(ctx context.Context, route string, record RouteRecord, now time.Time) error {
 	if !identifier.MatchString(route) || !validRouteRecord(record) {
 		return errors.New("invalid route record")
@@ -68,7 +76,8 @@ func (s *Store) SetRouteRecord(ctx context.Context, route string, record RouteRe
 	return nil
 }
 
-// ClearRouteRecord forgets a route: removed, or no longer proxying to a local container.
+// ClearRouteRecord forgets a route: removed, or written by an action that failed and had no record
+// before.
 func (s *Store) ClearRouteRecord(ctx context.Context, route string) error {
 	if _, err := s.db.ExecContext(ctx, "DELETE FROM route_records WHERE route_id=?", route); err != nil {
 		return fmt.Errorf("forget route record: %w", err)
@@ -113,8 +122,12 @@ func (s *Store) RecordedRoutes(ctx context.Context) ([]string, error) {
 	return routes, nil
 }
 
+// validRouteRecord accepts a record with the route as asked, whatever its upstreams (none for the
+// maintenance page), and an older one without it only for a route to at least one container.
 func validRouteRecord(record RouteRecord) bool {
-	if len(record.Upstreams) == 0 || len(record.Upstreams) > maxRouteUpstreams || len(record.Written) == 0 || len(record.Written) > maxRouteWritten {
+	asked := len(record.Route) > 0
+	if len(record.Route) > maxRouteBytes || !asked && len(record.Upstreams) == 0 || len(record.Upstreams) > maxRouteUpstreams ||
+		len(record.Written) == 0 || len(record.Written) > maxRouteWritten {
 		return false
 	}
 	containers := 0
@@ -134,7 +147,7 @@ func validRouteRecord(record RouteRecord) bool {
 			return false
 		}
 	}
-	return containers > 0
+	return asked || containers > 0
 }
 
 // PutDesired stores a typed container specification, stripping every debug_redact field recursively.

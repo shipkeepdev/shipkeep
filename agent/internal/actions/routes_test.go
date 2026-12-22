@@ -55,7 +55,7 @@ func (f *fakeRecords) SetRouteRecord(_ context.Context, route string, record jou
 	if f.routes == nil {
 		f.routes = map[string]journal.RouteRecord{}
 	}
-	f.routes[route] = journal.RouteRecord{Upstreams: slices.Clone(record.Upstreams), Written: slices.Clone(record.Written)}
+	f.routes[route] = journal.RouteRecord{Upstreams: slices.Clone(record.Upstreams), Written: slices.Clone(record.Written), Route: slices.Clone(record.Route)}
 	return nil
 }
 
@@ -167,6 +167,30 @@ func (f *fakeRouter) ApplyRoute(_ context.Context, route caddy.Route, add, remov
 	f.setPlain(add, remove)
 	return nil
 }
+
+// RestoreRoute writes a route the fake does not have, in one write after ready, as the Caddy
+// client does; without the Shipkeep server it writes nothing.
+func (f *fakeRouter) RestoreRoute(_ context.Context, route caddy.Route, add, remove []string, ready func() error) (bool, error) {
+	f.wrote()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if _, ok := f.routes[route.ID]; ok {
+		return false, nil
+	}
+	if !f.server {
+		return false, errors.New("caddy has no shipkeep server")
+	}
+	if err := ready(); err != nil {
+		return false, err
+	}
+	if f.failUpsert {
+		return false, errors.New("caddy PATCH: status 400")
+	}
+	f.routes[route.ID] = route
+	f.setPlain(add, remove)
+	return true, nil
+}
+
 func (f *fakeRouter) RemoveRoute(_ context.Context, id string, remove []string) error {
 	f.wrote()
 	f.mu.Lock()

@@ -133,6 +133,10 @@ func (a *Agent) Run(ctx context.Context) (runErr error) {
 	var reconciling sync.WaitGroup
 	reconciling.Go(func() {
 		refresher := actions.RouteRefresher{Router: router, Containers: engine, Book: routes}
+		if host := a.cfg.ControlPlane.Route.Host; host != "" {
+			// As for the route actions (WithReservedHosts): no application takes this name.
+			refresher.Reserved = []string{host}
+		}
 		reconcile.Reconciler{Engine: engine, State: store, Routes: refresher, Locks: &a.locks, Logger: a.logger}.Run(reconcileCtx)
 	})
 	defer func() {

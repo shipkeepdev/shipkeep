@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptrace"
 	"os"
@@ -473,5 +474,105 @@ func TestRealCaddyRestoresThePreviousHostnamesAfterAFailedSwitch(t *testing.T) {
 	// And the old replica is not reachable through the new hostname either.
 	if got := reaches(newHost); got == "r1" {
 		t.Fatalf("the new hostname reaches the previous release after the restore")
+	}
+}
+
+// #904: Caddy that lost its saved configuration starts with its admin endpoint and nothing else.
+// With the control plane away, one pass of the refresher brings every application route of the
+// server back from the agent's records: a route to a container, and the maintenance page.
+func TestRealCaddyGetsItsRoutesBackAfterLosingItsConfiguration(t *testing.T) {
+	socket, address := os.Getenv("SHIPKEEP_IT_CADDY_ADMIN"), os.Getenv("SHIPKEEP_IT_CADDY_ADDRESS")
+	if socket == "" || address == "" {
+		t.Skip("SHIPKEEP_IT_CADDY_ADMIN and SHIPKEEP_IT_CADDY_ADDRESS name the Caddy to test against")
+	}
+	router, err := caddy.New(socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	agent := newRealAgent(t, nil)
+	book := &RouteBook{Store: agent.store}
+	for kind, handler := range RouteHandlers(router, agent.engine, book, nil) {
+		agent.dispatcher.Handlers[kind] = handler
+	}
+	const (
+		replica           = "sk-it-lost-r1-0"
+		webHost, shopHost = "lost.example.test", "lost-shop.example.test"
+	)
+	agent.forget([]string{replica}, nil)
+	t.Cleanup(func() {
+		for _, id := range []string{"it-lost", "it-lost-shop"} {
+			agent.send(&agentv1.ActionRequest{Action: &agentv1.ActionRequest_RemoveRoute{RemoveRoute: &agentv1.RemoveRoute{RouteId: id, DrainTimeout: durationpb.New(0)}}}, time.Minute)
+		}
+	})
+	agent.prepare()
+	ctx := context.Background()
+	// What a host answers: its whoami name, the maintenance page, or what went wrong.
+	answer := func(host string) string {
+		t.Helper()
+		request, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+address+"/", nil) //nolint:gosec // the CI job names Caddy's address
+		if err != nil {
+			t.Fatal(err)
+		}
+		request.Host = host
+		response, err := (&http.Client{Timeout: 5 * time.Second}).Do(request) //nolint:gosec // the CI job names Caddy's address
+		if err != nil {
+			return "error"
+		}
+		defer response.Body.Close() //nolint:errcheck // read-only body
+		body, _ := io.ReadAll(io.LimitReader(response.Body, 64<<10))
+		if response.StatusCode == http.StatusServiceUnavailable && strings.HasPrefix(response.Header.Get("Content-Type"), "text/html") {
+			return "maintenance"
+		}
+		if name := whoamiName(string(body)); name != "?" {
+			return name
+		}
+		return fmt.Sprintf("status %d", response.StatusCode)
+	}
+	id := agent.must("create", itCreate(whoamiSpec(replica, "r1")), time.Minute).GetResult().GetContainerId()
+	agent.must("start", itStart(id), time.Minute)
+	agent.must("health", itHealth(id), 2*time.Minute)
+	agent.must("route the replica", &agentv1.ActionRequest{Action: &agentv1.ActionRequest_UpsertRoute{UpsertRoute: &agentv1.UpsertRoute{Route: &agentv1.Route{
+		RouteId: "it-lost", Hosts: []string{webHost}, TlsMode: agentv1.TlsMode_TLS_MODE_OFF,
+		Upstreams: []*agentv1.Upstream{{Container: replica, Port: 8080}},
+	}}}}, time.Minute)
+	agent.must("route the maintenance page", &agentv1.ActionRequest{Action: &agentv1.ActionRequest_UpsertRoute{UpsertRoute: &agentv1.UpsertRoute{Route: &agentv1.Route{
+		RouteId: "it-lost-shop", Hosts: []string{shopHost}, TlsMode: agentv1.TlsMode_TLS_MODE_OFF, Maintenance: true,
+	}}}}, time.Minute)
+	if got, shop := answer(webHost), answer(shopHost); got != "r1" || shop != "maintenance" {
+		t.Fatalf("before: %s answered %q, %s %q", webHost, got, shopHost, shop)
+	}
+
+	// The configuration Caddy starts with when its autosave is gone: no HTTP app at all.
+	admin := http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "unix", socket)
+	}}}
+	request, err := http.NewRequestWithContext(ctx, http.MethodDelete, "http://caddy/config/apps", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response, err := admin.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("Caddy answered %d to the removal of its apps", response.StatusCode)
+	}
+	if got := answer(webHost); got != "error" {
+		t.Fatalf("without its configuration Caddy still answered %q", got)
+	}
+
+	// One pass, as the agent runs every 30 s without a control plane.
+	if err := (RouteRefresher{Router: router, Containers: agent.engine, Book: book}).Refresh(ctx); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(15 * time.Second)
+	got, shop := answer(webHost), answer(shopHost)
+	for (got != "r1" || shop != "maintenance") && time.Now().Before(deadline) {
+		time.Sleep(200 * time.Millisecond)
+		got, shop = answer(webHost), answer(shopHost)
+	}
+	if got != "r1" || shop != "maintenance" {
+		t.Fatalf("after one pass: %s answered %q, %s %q", webHost, got, shopHost, shop)
 	}
 }

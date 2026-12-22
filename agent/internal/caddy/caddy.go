@@ -429,6 +429,45 @@ func (c *Client) ApplyRoute(ctx context.Context, route Route, plainAdd, plainRem
 	return nil
 }
 
+// RestoreRoute writes a route the Shipkeep server does not have, with its hosts moved in or out of
+// the hosts without TLS, in one write as ApplyRoute does, and reports whether it wrote it. A route
+// with its id that is there already is left as it is. ready runs just before the write, under the
+// lock, and a failure of it stops the write; it may run again if the write is made again after a
+// change in between. The route refresher uses it to write again a route Caddy lost with its saved
+// configuration (#904).
+func (c *Client) RestoreRoute(ctx context.Context, route Route, plainAdd, plainRemove []string, ready func() error) (bool, error) {
+	c.routes.Lock()
+	defer c.routes.Unlock()
+	if present, err := c.exists(ctx, "/id/"+route.ID); err != nil || present {
+		return false, err
+	}
+	if !metricsSafe([]Route{route}) {
+		// Per-host metrics stop before the route exists: see EnableRequestMetrics.
+		if err := c.setPerHost(ctx, false); err != nil {
+			return false, err
+		}
+	}
+	written, err := json.Marshal(route)
+	if err != nil {
+		return false, fmt.Errorf("encode caddy route: %w", err)
+	}
+	wrote := false
+	err = c.writeServer(ctx, maxServer, func(routes []json.RawMessage, skip []string) ([]json.RawMessage, []string, bool, error) {
+		if routeIndex(routes, route.ID) >= 0 {
+			return routes, skip, false, nil
+		}
+		if err := ready(); err != nil {
+			return nil, nil, false, err
+		}
+		wrote = true
+		return append(routes, written), plainHosts(skip, plainAdd, plainRemove), true, nil
+	})
+	if err != nil {
+		return false, fmt.Errorf("restore route: %w", err)
+	}
+	return wrote, nil
+}
+
 func (c *Client) upsertRoute(ctx context.Context, route Route) error {
 	if !metricsSafe([]Route{route}) {
 		// Per-host metrics stop before the route exists: see EnableRequestMetrics.
