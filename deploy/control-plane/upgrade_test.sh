@@ -236,8 +236,9 @@ hold=$(line_of '^\[hold\] .* up -d control-plane$') open=$(line_of '^compose .* 
 grep -qxF "PathExists=$work/agent/request" "$work/units/shipkeep-upgrade.path" || die 'the path unit watches something else'
 grep -qxF "ExecStart=$work/libexec/shipkeep-upgrade --requested --dir $work/opt" "$work/units/shipkeep-upgrade.service" || die 'the service runs something else'
 # A run a signal stops starts again a minute later, to finish what was cut short; an exit never does.
-grep -qxF 'Restart=on-abnormal' "$work/units/shipkeep-upgrade.service" && grep -qxF 'RestartSec=1min' "$work/units/shipkeep-upgrade.service" ||
-  die 'a killed upgrade would leave the control plane closed until someone acts'
+for restart in 'Restart=on-abnormal' 'RestartSec=1min'; do
+  grep -qxF "$restart" "$work/units/shipkeep-upgrade.service" || die 'a killed upgrade would leave the control plane closed until someone acts'
+done
 # An older systemd refuses Restart= on a oneshot service: the unit leaves it out there.
 FAKE_SYSTEMD_VERSION=239 as_root bash "$work/libexec/shipkeep-upgrade" --enable --dir "$work/opt" >"$work/output" 2>&1 || die 'enable failed on an older systemd'
 ! grep -q '^Restart=' "$work/units/shipkeep-upgrade.service" || die 'an older systemd would refuse the unit'
