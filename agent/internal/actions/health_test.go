@@ -278,8 +278,12 @@ func TestReleaseTaskRefusesASpecWithoutLimits(t *testing.T) {
 	}
 }
 
-// slowProber answers its first probes, then holds the next one until the deadline ends it.
-type slowProber struct{ answered, calls int }
+// slowProber answers its first probes, then holds the next one until the deadline ends it, and
+// then fails it with late, or with the deadline's own error.
+type slowProber struct {
+	answered, calls int
+	late            error
+}
 
 func (p *slowProber) HTTP(ctx context.Context, _ netip.AddrPort, _ string) error {
 	p.calls++
@@ -287,6 +291,9 @@ func (p *slowProber) HTTP(ctx context.Context, _ netip.AddrPort, _ string) error
 		return nil
 	}
 	<-ctx.Done()
+	if p.late != nil {
+		return p.late
+	}
 	return fmt.Errorf("probe: %w", ctx.Err())
 }
 func (p *slowProber) TCP(ctx context.Context, address netip.AddrPort) error {
@@ -301,5 +308,10 @@ func TestADeadlineDuringAProbeKeepsWhatTheProbesMet(t *testing.T) {
 	prober := &slowProber{answered: 2}
 	if update := probe(t, healthEngine("172.18.0.5", "8080/tcp"), prober, spec, 2500*time.Millisecond); update.GetError() != "the health check passed, but not enough times in a row before its deadline" {
 		t.Fatalf("said %q after %d probes", update.GetError(), prober.calls)
+	}
+	// A status it got as the deadline came still counts: its body stalled, its 503 did not.
+	answered := &slowProber{answered: 2, late: probeStatusError{code: 503}}
+	if update := probe(t, healthEngine("172.18.0.5", "8080/tcp"), answered, spec, 2500*time.Millisecond); update.GetError() != "the health check's path answered with a 5xx status" {
+		t.Fatalf("said %q", update.GetError())
 	}
 }

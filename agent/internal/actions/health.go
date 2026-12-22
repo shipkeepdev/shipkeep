@@ -203,8 +203,9 @@ func probeUntil(ctx context.Context, prober Prober, address netip.AddrPort, poli
 			err = prober.TCP(attempt, address)
 		}
 		stop()
-		if err != nil && ctx.Err() != nil {
-			// The deadline ended this probe: what the probes before it met stands.
+		if ctx.Err() != nil && (errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled)) {
+			// The deadline ended this probe: what the probes before it met stands. An answer it
+			// got, such as a 503, still counts.
 			return journal.Outcome{}, unhealthyError{cause: cause}
 		}
 		if err == nil {
