@@ -2119,6 +2119,18 @@ export const FR: Readonly<Record<string, string>> = {
   'refused · lease superseded': 'refusé · bail remplacé',
   'registry certificate not trusted': 'certificat du registre non reconnu',
   'registry refused the pull': 'le registre a refusé le pull',
+  'Stopping the application': "Arrêt de l'application",
+  '{done} of {total} steps done': '{done} étapes faites sur {total}',
+  'Remove its route on {server}': 'Retirer sa route sur {server}',
+  'Stop a replica on {server}': 'Arrêter une réplique sur {server}',
+  'Remove the stopped replica on {server}': 'Retirer la réplique arrêtée sur {server}',
+  'Change its route on {server}': 'Changer sa route sur {server}',
+  'under way': 'en cours',
+  done: 'fait',
+  'Queued: its servers are told in a moment.':
+    'En file : ses serveurs sont prévenus dans un instant.',
+  'Its servers are removing what they still hold of it: its routes and containers. It is deleted as soon as they confirm.':
+    "Ses serveurs retirent ce qu'ils gardent encore d'elle : ses routes et ses conteneurs. Elle est supprimée dès qu'ils le confirment.",
   'command not in the image': "commande absente de l'image",
   'command not executable': 'commande non exécutable',
   'stopped before it was healthy': 'arrêté avant d’être en bonne santé',

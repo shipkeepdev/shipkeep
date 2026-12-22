@@ -295,9 +295,6 @@ const IDLE_POLL_MS = 60_000;
                 >
                   <sk-icon [name]="x.icon ?? 'point'" />
                   <span class="flex-1">{{ x.label | t }}</span>
-                  @if (x.ours) {
-                    <span class="size-[5px] rounded-full bg-coral" title="Shipkeep"></span>
-                  }
                 </a>
               </div>
             }
@@ -308,9 +305,6 @@ const IDLE_POLL_MS = 60_000;
               <div>
                 <div class="flex flex-wrap items-center gap-2.5">
                   <span class="sec-title">{{ copy.title | t }}</span>
-                  @if (copy.ours) {
-                    <span class="tag-ours">Shipkeep</span>
-                  }
                 </div>
                 <div class="sec-desc max-w-[620px]">{{ copy.desc | t }}</div>
               </div>
@@ -361,6 +355,8 @@ const IDLE_POLL_MS = 60_000;
                 [domain]="!!firstDomain()"
                 [volumes]="volumes.items()"
                 (start)="startAgain()"
+                [stopRun]="activeStop()"
+                [revision]="reloads()"
                 (stopped)="refresh()"
                 (maintenanceChanged)="refresh()"
                 (deleted)="leave()"
@@ -865,6 +861,11 @@ export class ApplicationPage {
   protected readonly active = computed(() =>
     this.deployments.items().find((deployment) => !FINISHED.has(deployment.state)),
   );
+  /** The deployment of a stop under way, whose steps the Danger zone shows. */
+  protected readonly activeStop = computed(() => {
+    const run = this.active();
+    return run && deploymentKind(run) === 'stop' ? run.id : null;
+  });
   private timer: ReturnType<typeof setTimeout> | undefined;
   private refreshing = false;
   private refreshAgain = false;

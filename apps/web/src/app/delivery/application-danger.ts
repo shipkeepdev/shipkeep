@@ -9,11 +9,13 @@ import {
   type WritableSignal,
 } from '@angular/core';
 
+import { IdentityRequestError } from '../identity/identity-api';
 import { MutationRunner } from '../identity/mutation-runner';
 import { I18n, T } from '../ui/i18n';
 import { ConfirmByName } from '../workspace/confirm-by-name';
 
 import { type Application, DeliveryApi, type EnvironmentRef, type Volume } from './delivery-api';
+import { OperationProgress } from './operation-progress';
 import { volumeUse } from './volume-view';
 
 /**
@@ -21,9 +23,13 @@ import { volumeUse } from './volume-view';
  * it. Entering maintenance and stopping ask once more in place; deleting asks for the
  * application's name, which the server checks before it issues the confirmation.
  */
+/** How long a deletion waits for its servers' cleanup: 40 tries, 3 seconds apart. */
+const CLEANUP_ATTEMPTS = 40;
+const CLEANUP_WAIT_MS = 3_000;
+
 @Component({
   selector: 'sk-application-danger',
-  imports: [ConfirmByName, T],
+  imports: [ConfirmByName, OperationProgress, T],
   providers: [MutationRunner],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'flex min-w-0 flex-col gap-3.5' },
@@ -130,6 +136,18 @@ import { volumeUse } from './volume-view';
           </button>
         }
       </div>
+      <!-- What a stop under way asks its servers, step by step. -->
+      @if (stopRun(); as run) {
+        <div class="px-5 pb-4">
+          <sk-operation-progress
+            [environment]="environment()"
+            [applicationId]="application().id"
+            [deploymentId]="run"
+            [title]="'Stopping the application'"
+            [revision]="revision()"
+          />
+        </div>
+      }
       <div
         class="flex items-center justify-between gap-4 border-t border-line2 px-5 py-4 max-sm:flex-wrap"
       >
@@ -168,6 +186,14 @@ import { volumeUse } from './volume-view';
         (confirmed)="remove($event)"
         (cancelled)="ask(deleting, false)"
       >
+        @if (cleaning()) {
+          <p role="status" class="text-fg2">
+            {{
+              'Its servers are removing what they still hold of it: its routes and containers. It is deleted as soon as they confirm.'
+                | t
+            }}
+          </p>
+        }
         @if (volumes().length) {
           <p>
             {{
@@ -205,6 +231,10 @@ export class ApplicationDanger {
   readonly deploying = input.required<boolean>();
   /** A stop was queued: the page reloads the deployments and follows it. */
   readonly stopped = output();
+  /** The deployment of a stop under way, whose steps are shown; null when none runs. */
+  readonly stopRun = input<string | null>(null);
+  /** Moves when the page learnt that something changed. */
+  readonly revision = input(0);
   /** The application no longer exists. */
   readonly deleted = output();
   /** True when visitors see the maintenance page (ADR 0025). */
@@ -227,6 +257,8 @@ export class ApplicationDanger {
     return 'Caddy serves a maintenance page; containers keep running.';
   });
   protected readonly deleting = signal(false);
+  /** Its servers were asked to remove what they still hold of it; the deletion follows. */
+  protected readonly cleaning = signal(false);
 
   protected busy(): boolean {
     return this.runner.busy() || !!this.runner.cooldown();
@@ -274,14 +306,32 @@ export class ApplicationDanger {
 
   protected async remove(name: string): Promise<void> {
     const application = this.application();
-    const outcome = await this.runner.run({ delete: application.id, name }, async () => {
-      const confirmation = await this.api.confirmDeletion(
-        this.environment().organizationId,
-        application,
-        name,
-      );
-      await this.api.deleteApplication(this.environment(), application.id, confirmation);
-    });
+    const outcome = await this.runner.run(
+      { delete: application.id, name },
+      async (_key, isCurrent) => {
+        const confirmation = await this.api.confirmDeletion(
+          this.environment().organizationId,
+          application,
+          name,
+        );
+        // A server that may still hold its containers or routes is asked to remove them first,
+        // and the deletion waits for it (#474): the same confirmation, unspent, asks again.
+        for (let attempt = 1; ; attempt++) {
+          try {
+            await this.api.deleteApplication(this.environment(), application.id, confirmation);
+            return;
+          } catch (error: unknown) {
+            const pending =
+              error instanceof IdentityRequestError &&
+              error.problem?.code === 'application_cleanup_pending';
+            if (!pending || attempt >= CLEANUP_ATTEMPTS || !isCurrent()) throw error;
+            this.cleaning.set(true);
+            await new Promise((resolve) => setTimeout(resolve, CLEANUP_WAIT_MS));
+          }
+        }
+      },
+    );
+    this.cleaning.set(false);
     if (outcome.ok) this.deleted.emit();
     else this.deleting.set(false);
   }

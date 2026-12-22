@@ -154,9 +154,6 @@ const COLUMNS =
                     >
                       <sk-icon [name]="x.icon" />
                       <span class="flex-1">{{ x.label | t }}</span>
-                      @if (x.ours) {
-                        <span class="size-[5px] rounded-full bg-coral" title="Shipkeep"></span>
-                      }
                     </a>
                   </div>
                 }
@@ -168,7 +165,6 @@ const COLUMNS =
                     <div>
                       <div class="flex items-center gap-2.5">
                         <h2 class="sec-title">{{ 'Shipkeep agent' | t }}</h2>
-                        <span class="tag-ours">Shipkeep</span>
                       </div>
                       <p class="sec-desc">
                         {{

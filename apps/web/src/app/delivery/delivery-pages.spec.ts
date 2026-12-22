@@ -359,6 +359,22 @@ describe('delivery screens', () => {
         (b) => b.textContent.trim() === label,
       ) as HTMLButtonElement | undefined;
     const posts = () => requests.filter((r) => r.method === 'POST').map((r) => r.path);
+    const stopAction = (id: string, kind: string, outcome: string) => ({
+      id,
+      kind,
+      nodeId: 'n-1',
+      nodeName: 'edge-1',
+      state: outcome === 'in_progress' ? 'running' : 'succeeded',
+      step: 'started',
+      attempts: 1,
+      outcome,
+      reason: null,
+      result: null,
+      deploymentId: 'd-stop',
+      createdAt: '2026-11-06T09:00:00Z',
+      updatedAt: '2026-11-06T09:00:00Z',
+      completedAt: null,
+    });
 
     it('stops a running application after asking once more, and never offers to delete it', async () => {
       const live = { ...deployment('succeeded'), id: 'd-new', releaseId: 'r-new', stop: false };
@@ -383,6 +399,16 @@ describe('delivery screens', () => {
           deployments = [stopping, live];
           return json(stopping, 201);
         },
+        // Newest first, as the API lists them; one of another deployment.
+        [`GET ${BASE}/applications/${APP}/agent-actions`]: () =>
+          json({
+            items: [
+              stopAction('x-3', 'stopContainer', 'in_progress'),
+              stopAction('x-2', 'removeRoute', 'succeeded'),
+              { ...stopAction('x-1', 'startContainer', 'succeeded'), deploymentId: 'd-new' },
+            ],
+            nextCursor: null,
+          }),
       };
       await harness.navigateByUrl(danger);
       await settle();
@@ -406,6 +432,16 @@ describe('delivery screens', () => {
       // The page follows the stop like any deployment, and says what it is.
       expect(element().querySelector('[role="status"]')?.textContent).toContain('stopping');
       expect(button('Stop')?.disabled).toBe(true);
+      // Its steps, in the order they were asked, where the stop was clicked.
+      const progress = element().querySelector('sk-operation-progress')?.textContent ?? '';
+      expect(progress).toContain('Stopping the application');
+      expect(progress).toContain('1 of 2 steps done');
+      expect(progress.indexOf('Remove its route on edge-1')).toBeLessThan(
+        progress.indexOf('Stop a replica on edge-1'),
+      );
+      expect(progress).toMatch(/Remove its route on edge-1\s*done/);
+      expect(progress).toMatch(/Stop a replica on edge-1\s*under way/);
+      expect(progress).not.toContain('StartContainer');
 
       deployments = [
         { ...deployment('succeeded'), id: 'd-stop', releaseId: 'r-new', stop: true },
@@ -692,6 +728,56 @@ describe('delivery screens', () => {
         `/orgs/${ORG}/projects/${PROJECT}/environments/${ENV}`,
       );
     });
+
+    // #474: a server may still hold its routes; it is asked to remove them, and the deletion is
+    // asked again with the same confirmation until it goes through.
+    it('waits for its servers to remove what they hold, then deletes it', async () => {
+      let pending = 1;
+      routes = {
+        [`GET ${BASE}/applications/${APP}`]: () => json(application),
+        [`GET ${BASE}/applications/${APP}/deployments`]: () => json({ items: [] }),
+        [`GET ${BASE}/applications/${APP}/replicas`]: () => json({ items: [] }),
+        [`POST /api/v1/organizations/${ORG}/confirmations`]: () =>
+          json(
+            { id: 'c-1', token: 'signed.confirmation.token', expiresAt: '2026-11-06T09:05:00Z' },
+            201,
+          ),
+        [`POST ${BASE}/applications/${APP}/delete`]: () =>
+          pending-- > 0
+            ? json(
+                {
+                  type: 'about:blank',
+                  title: 'Conflict',
+                  status: 409,
+                  code: 'application_cleanup_pending',
+                },
+                409,
+              )
+            : new Response(null, { status: 204 }),
+        [`GET ${BASE}`]: () => json(environment),
+        [`GET ${BASE}/applications`]: () => json({ items: [] }),
+      };
+      await harness.navigateByUrl(danger);
+      await settle();
+      await click('Delete');
+      fill('confirm-name', 'billing-api');
+      harness.fixture.detectChanges();
+      const deleted = submit(0);
+      await settle();
+      expect(configText()).toContain('Its servers are removing what they still hold of it');
+      await deleted;
+      await new Promise((resolve) => setTimeout(resolve, 3_100));
+      await settle();
+      const sent = requests.filter((r) => r.method === 'POST').map((r) => r.path);
+      expect(sent).toEqual([
+        `/api/v1/organizations/${ORG}/confirmations`,
+        `${BASE}/applications/${APP}/delete`,
+        `${BASE}/applications/${APP}/delete`,
+      ]);
+      expect(TestBed.inject(Router).url).toBe(
+        `/orgs/${ORG}/projects/${PROJECT}/environments/${ENV}`,
+      );
+    }, 10_000);
 
     it('lists a stopped application as stopped, never as live', async () => {
       routes = {
