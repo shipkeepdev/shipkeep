@@ -1,6 +1,6 @@
 // Grains: the ship, the sky and the sea are drawn from grains of light, and the ship becomes solid with
-// the deployment under it. Each floor of the server has its own cloud of grains. The pictures are the ones
-// the style sheet shows: where WebGL is missing, they simply stay as they are.
+// the deployment under it. The hand that keeps the key is made of grains too. The pictures are the ones the
+// page shows: where WebGL is missing, they simply stay as they are.
 (() => {
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
   const root = document.documentElement;
@@ -65,6 +65,25 @@ void main(){
     return image;
   };
 
+  const link = (gl, vertex, fragment) => {
+    const program = gl.createProgram();
+    for (const [type, source] of [
+      [gl.VERTEX_SHADER, vertex],
+      [gl.FRAGMENT_SHADER, fragment],
+    ]) {
+      const shader = gl.createShader(type);
+      gl.shaderSource(shader, source);
+      gl.compileShader(shader);
+      gl.attachShader(program, shader);
+    }
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return null;
+    gl.useProgram(program);
+    return program;
+  };
+  const places = (gl, program, names) =>
+    Object.fromEntries(names.map((name) => [name, gl.getUniformLocation(program, name)]));
+
   /** Draws `host`'s own background picture in grains, on a canvas over it, calmer behind `words`. */
   const scene = (host, horizon, words) => {
     const canvas = document.createElement('canvas');
@@ -75,33 +94,26 @@ void main(){
       failIfMajorPerformanceCaveat: true,
     });
     if (!gl) return;
-    const program = gl.createProgram();
-    for (const [type, source] of [
-      [gl.VERTEX_SHADER, VERTEX],
-      [gl.FRAGMENT_SHADER, FRAGMENT],
-    ]) {
-      const shader = gl.createShader(type);
-      gl.shaderSource(shader, source);
-      gl.compileShader(shader);
-      gl.attachShader(program, shader);
-    }
-    gl.linkProgram(program);
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return;
-    gl.useProgram(program);
+    const program = link(gl, VERTEX, FRAGMENT);
+    if (!program) return;
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
     const corner = gl.getAttribLocation(program, 'at');
     gl.enableVertexAttribArray(corner);
     gl.vertexAttribPointer(corner, 2, gl.FLOAT, false, 0, 0);
-    const uniform = (name) => gl.getUniformLocation(program, name);
-    const at = Object.fromEntries(
-      ['uSize', 'uFit', 'uTime', 'uEdge', 'uHorizon', 'uPx', 'uDay', 'uLit', 'uWords'].map((n) => [
-        n,
-        uniform(n),
-      ]),
-    );
+    const at = places(gl, program, [
+      'uSize',
+      'uFit',
+      'uTime',
+      'uEdge',
+      'uHorizon',
+      'uPx',
+      'uDay',
+      'uLit',
+      'uWords',
+    ]);
     const textures = ['uPicture', 'uLamps', 'uShip'].map((name, unit) => {
-      gl.uniform1i(uniform(name), unit);
+      gl.uniform1i(gl.getUniformLocation(program, name), unit);
       return gl.createTexture();
     });
     const fill = (unit, image) => {
@@ -246,72 +258,121 @@ void main(){
   const sea = document.querySelector('.sea');
   if (sea) scene(sea, () => 0.554, all('.fc ul,.fb .word,.fb .dim').slice(0, 8));
 
-  // The server: beside each floor's picture, the same floor in grains, shown while another one is chosen.
-  const cloud = async (floor) => {
-    // A few milliseconds at a time leave the page free to scroll.
-    let since = performance.now();
-    const breathe = async () => {
-      if (performance.now() - since < 6) return;
-      await new Promise((done) => setTimeout(done));
-      since = performance.now();
-    };
-    const image = floor.querySelector('img');
+  // The hand that keeps the key: its grains rise from the wrist and gather, then stay still.
+  const HAND = `#version 300 es
+in vec3 at; uniform vec2 uSize; uniform float uTime,uStep,uPx,uDay; out float radius; out vec3 ink; out float shown;
+vec4 rnd(vec2 p){ vec4 q=fract(vec4(p.xyxy)*vec4(.1031,.1030,.0973,.1099)); q+=dot(q,q.wzxy+33.33); return fract((q.xxyz+q.yzzw)*q.zywx); }
+void main(){
+  vec4 r=rnd(at.xy*7.); vec2 p=at.xy, part=p/uSize; float away=clamp(distance(part,vec2(1.))/1.05,0.,1.);
+  float t=clamp((uTime-away*.75-r.x*.3)/.95,0.,1.), left=pow(1.-t,3.);
+  p+=left*(vec2(cos(r.y*6.283),sin(r.y*6.283))*(14.+80.*r.z*r.z)+vec2(46.,74.)*(.5+r.w));
+  float v=at.z, dense=uDay>.5 ? pow(1.-v,1.15)*.94+.05 : pow(v,1.25)*1.02;
+  radius=uStep*.56*sqrt(clamp(dense,0.,1.))*uPx; shown=smoothstep(0.,.35,t)*step(uDay>.5?-1.:.06,v);
+  // The brass throws a little of its colour on the fingers that hold it.
+  float warm=exp(-pow(distance(part*vec2(.72,1.),vec2(.455,.31))/.17,2.));
+  ink=uDay>.5 ? mix(vec3(.09,.09,.1),vec3(.3,.19,.05),warm*.8) : (.42+.6*v)*mix(vec3(1.),vec3(1.,.83,.52),warm*.75);
+  gl_Position=vec4(p.x/uSize.x*2.-1.,1.-p.y/uSize.y*2.,0.,1.); gl_PointSize=2.*radius+2.;
+}`;
+  const DOT = `#version 300 es
+precision highp float; in float radius; in vec3 ink; in float shown; out vec4 color;
+void main(){ float a=smoothstep(radius+.6,radius-.6,length(gl_PointCoord-.5)*(2.*radius+2.))*shown; color=vec4(min(ink,1.)*a,a); }`;
+  const hand = async (host, section) => {
+    const image = host.querySelector('.hand');
     await image.decode();
     const [w, h] = [image.naturalWidth, image.naturalHeight];
-    const canvas = document.createElement('canvas');
-    canvas.width = w;
-    canvas.height = h;
-    const pen = canvas.getContext('2d', { willReadFrequently: true });
+    const pen = Object.assign(document.createElement('canvas'), { width: w, height: h }).getContext(
+      '2d',
+    );
     pen.drawImage(image, 0, 0);
-    const sharp = pen.getImageData(0, 0, w, h).data;
-    // Around each place, how bright it is on the whole: what differs from it is a detail to keep.
-    const small = document.createElement('canvas');
-    small.width = w / 20;
-    small.height = h / 20;
-    small.getContext('2d').drawImage(image, 0, 0, small.width, small.height);
-    pen.clearRect(0, 0, w, h);
-    pen.drawImage(small, 0, 0, w, h);
-    const soft = pen.getImageData(0, 0, w, h).data;
-    const light = (d, i) =>
-      ((0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]) / 255) * (d[i + 3] / 255);
-    // A dark body first, so that what stands behind a floor does not show through it.
-    const body = pen.createImageData(w, h);
-    for (let i = 0; i < sharp.length; i += 4) {
-      if (i % (w * 64) === 0) await breathe();
-      body.data.fill(light(sharp, i) * 62, i, i + 3);
-      body.data[i + 3] = sharp[i + 3];
-    }
-    pen.putImageData(body, 0, 0);
-    pen.globalCompositeOperation = 'source-atop';
-    const step = 4.4;
-    let seed = 7;
-    const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-    for (let y = step / 2; y < h; y += step) {
-      await breathe();
-      for (let x = step / 2; x < w; x += step) {
-        const [gx, gy] = [x + (random() - 0.5) * 2.4, y + (random() - 0.5) * 2.4];
-        const i = 4 * (Math.min(h - 1, Math.max(0, gy | 0)) * w + Math.min(w - 1, gx | 0));
-        if (sharp[i + 3] < 128) continue;
-        const l = light(sharp, i);
-        const value = Math.min(1, Math.max(0.03, 0.3 * l + 1.9 * (l - light(soft, i)) + 0.04));
-        const tone = Math.round(64 + 116 * Math.min(1, value * 1.5));
-        pen.fillStyle = `rgb(${tone},${tone},${tone})`;
-        pen.beginPath();
-        pen.arc(gx, gy, step * 0.6 * Math.sqrt(value), 0, 7);
-        pen.fill();
-      }
-    }
-    floor.append(canvas);
-    floor.classList.add('grained');
+    const { data } = pen.getImageData(0, 0, w, h);
+    const canvas = document.createElement('canvas');
+    const gl = canvas.getContext('webgl2', { antialias: false });
+    const program = gl && link(gl, HAND, DOT);
+    if (!program) return;
+    const at = places(gl, program, ['uSize', 'uTime', 'uStep', 'uPx', 'uDay']);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    const corner = gl.getAttribLocation(program, 'at');
+    gl.enableVertexAttribArray(corner);
+    gl.vertexAttribPointer(corner, 3, gl.FLOAT, false, 0, 0);
+    let count = 0;
+    let time = 0;
+    host.append(canvas);
+    // One grain per cell of a grid, every other row shifted, each a little out of place.
+    const sow = () => {
+      const [wide, high] = [canvas.clientWidth, canvas.clientHeight];
+      const [left, top] = [-canvas.offsetLeft + host.clientWidth * 0.1163, -canvas.offsetTop];
+      const [width, height] = [host.clientWidth * 0.8818, host.clientHeight];
+      const step = width > 260 ? 2.6 : 2.2;
+      const density = Math.min(devicePixelRatio || 1, 2);
+      const grains = [];
+      let seed = 7;
+      const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+      for (let y = step / 2, row = 0; y < height; y += step * 0.88, row += 1)
+        for (let x = (step * (1 + (row % 2))) / 2; x < width; x += step) {
+          const [gx, gy] = [x + (random() - 0.5) * step * 0.3, y + (random() - 0.5) * step * 0.3];
+          const [px, py] = [Math.floor((gx / width) * w), Math.floor((gy / height) * h)];
+          if (px < 0 || py < 0 || px >= w || py >= h) continue;
+          const i = 4 * (py * w + px);
+          if (data[i + 3] > 127) grains.push(left + gx, top + gy, data[i] / 255);
+        }
+      count = grains.length / 3;
+      canvas.width = Math.round(wide * density);
+      canvas.height = Math.round(high * density);
+      gl.viewport(0, 0, canvas.width, canvas.height);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(grains), gl.STATIC_DRAW);
+      gl.uniform2f(at.uSize, wide, high);
+      gl.uniform1f(at.uStep, step);
+      gl.uniform1f(at.uPx, density);
+    };
+    const draw = () => {
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.uniform1f(at.uTime, time);
+      gl.uniform1f(at.uDay, root.dataset.theme === 'light' ? 1 : 0);
+      gl.drawArrays(gl.POINTS, 0, count);
+    };
+    const gather = () => {
+      let from = 0;
+      const rise = (now) => {
+        from ||= now;
+        time = (now - from) / 1000;
+        draw();
+        if (time < 2.1) requestAnimationFrame(rise);
+      };
+      requestAnimationFrame(rise);
+    };
+    sow();
+    host.classList.add('grained');
+    // site.js marks the section when it comes into view, only where motion is allowed.
+    if (section.classList.contains('reveal') && !section.classList.contains('shown')) {
+      const seen = new MutationObserver(() => {
+        if (!section.classList.contains('shown')) return;
+        seen.disconnect();
+        gather();
+      });
+      seen.observe(section, { attributeFilter: ['class'] });
+    } else time = 9;
+    draw();
+    new ResizeObserver(() => {
+      sow();
+      draw();
+    }).observe(host);
+    new MutationObserver(draw).observe(root, { attributeFilter: ['data-theme'] });
+    canvas.addEventListener('webglcontextlost', () => {
+      host.classList.remove('grained');
+      canvas.remove();
+    });
   };
-  const stack = document.querySelector('.stack');
-  if (stack)
+  const keyart = document.querySelector('.keyart');
+  if (keyart)
     new IntersectionObserver(
-      async (entries, watch) => {
+      (entries, watch) => {
         if (!entries.some((entry) => entry.isIntersecting)) return;
         watch.disconnect();
-        for (const floor of stack.children) await cloud(floor).catch(() => {});
+        // Without its picture, there is nothing to draw it from.
+        hand(keyart, keyart.closest('.card')).catch(() => {});
       },
-      { rootMargin: '600px' },
-    ).observe(stack);
+      { rootMargin: '900px' },
+    ).observe(keyart);
 })();

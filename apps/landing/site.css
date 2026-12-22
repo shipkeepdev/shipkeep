@@ -51,7 +51,8 @@ html[data-theme="light"]{filter:invert(1)}
 html[data-theme="light"] .glow{display:none}
 /* The page is black, white and grey, and inverts itself in light mode. What has colours of its own is inverted back, which gives them
    whole: a sponsor's mark, its offer, the demo's ship. A hue-rotate beside the invert would clip the bright ones. */
-html[data-theme="light"] :is(.hsp .sp-l,.stub,.steel,.aboard .card,.scene,.sea,.floor img){filter:invert(1)}
+html[data-theme="light"] :is(.hsp .sp-l,.stub,.steel,.aboard .card,.scene,.sea,.floor,.keyart :is(img,canvas,.glint)){filter:invert(1)}
+html[data-theme="light"] .floor.far{filter:contrast(.32) brightness(1.5) invert(1)}
 html[data-theme="light"] .hsp .sp-d{display:none}
 html[data-theme="light"] .hsp .sp-l{display:block}
 a{color:#F2F2F3;text-decoration:none}
@@ -221,17 +222,13 @@ a.step .v .ti{margin-left:5px;font-size:14px;vertical-align:-2px}
 .fig .draw{position:absolute;inset:40px 10px 42px;container-type:size}
 /* Five pictures of one size, seen from the same place: to move a floor up is to move its picture up. */
 .stack{position:absolute;left:50%;bottom:0;width:min(88cqw,78cqh);aspect-ratio:1000/720;transform:translateX(-50%)}
-.floor{position:absolute;inset:0;transition:transform .7s cubic-bezier(.3,.8,.3,1)}
-.floor :is(img,canvas){position:absolute;inset:0;width:100%;height:100%;transition:opacity .6s}
-/* Beside the chosen floor, the others are only grains (grain.js). Until those are drawn, they fade. */
-.floor canvas,.grained.far img{opacity:0}
-.far img{opacity:.35}
-.grained.far canvas{opacity:1}
+.floor{position:absolute;inset:0;width:100%;height:100%;transition:transform .7s cubic-bezier(.3,.8,.3,1),filter .5s}
+.floor.far{filter:brightness(.4)}
 .floor:nth-child(2){transform:translateY(-21.6%)}
 .floor:nth-child(3){transform:translateY(-50.9%)}
 .floor:nth-child(4){transform:translateY(-67.5%)}
 .floor:nth-child(5){transform:translateY(-88.3%)}
-@media (prefers-reduced-motion:reduce){.floor,.floor :is(img,canvas),.lamps{transition:none}}
+@media (prefers-reduced-motion:reduce){.floor,.lamps{transition:none}}
 .fig .foot{position:absolute;left:16px;right:16px;bottom:14px;display:flex;justify-content:space-between;gap:10px;font-size:11px;color:#8E8E94}
 .fig .ro{color:#F2F2F3}
 
@@ -389,11 +386,17 @@ a.step .v .ti{margin-left:5px;font-size:14px;vertical-align:-2px}
 .cmd .ti{font-size:15px}
 .cb .btn-o{align-self:center;margin-top:12px;border-color:rgba(255,255,255,0.25);padding:10.75px 17px}
 .strip{position:relative;border-top:1px solid #232326;padding:14px 20px;display:flex;justify-content:center;gap:10px 28px;flex-wrap:wrap;font-size:12px;letter-spacing:0.04em;color:#EDEDEF}
-/* The hand that keeps the key, its orbit lines, and the dotted marks on the left, after the mockup */
+/* The hand that keeps the key, its orbit lines, and the dotted marks on the left, after the mockup.
+   grain.js draws the hand in grains over its picture; the key is a picture of its own, cut where the thumb holds it. */
 .keyart{position:absolute;right:0;bottom:0;z-index:1;width:min(375px,calc((50% - 288px) / 0.845));aspect-ratio:516/717;pointer-events:none}
-.keyart svg,.keyart img{position:absolute;display:block}
+.keyart :is(svg,img,canvas,.glint){position:absolute;display:block}
 .keyart svg{inset:0;width:100%;height:100%;overflow:visible}
-.keyart img{left:11.63%;top:0;width:88.18%;height:100%}
+.keyart .hand{left:11.63%;top:0;width:88.18%;height:100%}
+.keyart canvas{left:-90px;top:-40px;width:calc(100% + 90px);height:calc(100% + 40px)}
+.keyart.grained .hand{visibility:hidden}
+.keyart :is(.key,.glint){left:40.08%;top:0;width:54.3%;height:39.03%}
+/* A light that runs along the key once it is held. */
+.glint{opacity:0}
 .marks{position:absolute;left:0;top:0;width:251.5px;height:449.1px;pointer-events:none}
 /* Narrower screens: the hand comes under the buttons, on the right, and rests on the strip's line;
    the dotted marks shrink into the top left corner, without their arc, which would cross the text. */
@@ -402,6 +405,8 @@ a.step .v .ti{margin-left:5px;font-size:14px;vertical-align:-2px}
    draw themselves and the dotted marks unroll. site.js adds .reveal only when motion is allowed. */
 @keyframes skRise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
 @keyframes skHand{from{opacity:0;transform:translate(36px,64px) rotate(5deg)}to{opacity:1;transform:none}}
+@keyframes skKey{from{opacity:0;transform:translate(26px,-46px) rotate(16deg)}to{opacity:1;transform:none}}
+@keyframes skGlint{0%{opacity:1;background-position:130% 0}22%,100%{opacity:1;background-position:-30% 0}}
 @keyframes skDraw{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
 @keyframes skPop{from{transform:scale(0)}to{transform:none}}
 @keyframes skWipe{from{clip-path:inset(0 0 100% 0)}to{clip-path:inset(0)}}
@@ -413,7 +418,9 @@ a.step .v .ti{margin-left:5px;font-size:14px;vertical-align:-2px}
 .reveal.shown .cb>:nth-child(2){animation-delay:80ms}
 .reveal.shown .cb>:nth-child(3){animation-delay:160ms}
 .reveal.shown .cb>:nth-child(4){animation-delay:240ms}
-.reveal.shown .keyart img{transform-origin:100% 100%;animation:skHand 1100ms cubic-bezier(.2,.7,.2,1) 150ms both}
+.reveal.shown .keyart .hand{transform-origin:100% 100%;animation:skHand 1100ms cubic-bezier(.2,.7,.2,1) 150ms both}
+.reveal.shown .keyart .key{transform-origin:22% 78%;animation:skKey 800ms cubic-bezier(.2,.8,.2,1) 1150ms both}
+.reveal.shown .glint{background:linear-gradient(112deg,rgba(255,255,255,0) 47.6%,rgba(255,248,225,.75) 50%,rgba(255,255,255,0) 52.4%) 130% 0/320% 100% no-repeat;-webkit-mask:url(/art/key.webp) 0 0/100% 100% no-repeat;mask:url(/art/key.webp) 0 0/100% 100% no-repeat;animation:skGlint 6s ease-in-out 2100ms 3 both}
 .reveal.shown .keyart path{animation:skDraw 1400ms cubic-bezier(.4,0,.2,1) 450ms both}
 .reveal.shown .keyart path:nth-of-type(2){animation-delay:600ms}
 .reveal.shown .keyart path:nth-of-type(3){animation-delay:750ms}
