@@ -5,7 +5,9 @@ import (
 	"errors"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"testing"
@@ -153,5 +155,42 @@ func TestFactsReadTheHostsNetworks(t *testing.T) {
 		if err != nil || !prefix.Addr().Is4() || prefix != prefix.Masked() || !prefix.Addr().IsPrivate() && !netip.MustParsePrefix("100.64.0.0/10").Contains(prefix.Addr()) {
 			t.Fatalf("reported %q", text)
 		}
+	}
+}
+
+func TestFactsReadCaddysVersionFromItsBinaryWithoutRunningIt(t *testing.T) {
+	cases := []struct {
+		name string
+		info debug.BuildInfo
+		want string
+	}{
+		{"the apt package: a caddy main module that depends on Caddy", debug.BuildInfo{
+			Main: debug.Module{Path: "caddy", Version: "(devel)"},
+			Deps: []*debug.Module{{Path: "cel.dev/expr", Version: "v0.25.3"}, {Path: caddyModule, Version: "v2.11.9"}},
+		}, "2.11.9"},
+		{"Caddy built from its own repository", debug.BuildInfo{Main: debug.Module{Path: caddyModule, Version: "v2.12.0"}}, "2.12.0"},
+		{"a replaced Caddy", debug.BuildInfo{
+			Main: debug.Module{Path: "caddy"},
+			Deps: []*debug.Module{{Path: caddyModule, Version: "v2.11.9", Replace: &debug.Module{Path: "../caddy", Version: "v2.11.10"}}},
+		}, "2.11.10"},
+		{"a development build names no version", debug.BuildInfo{Main: debug.Module{Path: caddyModule, Version: "(devel)"}}, ""},
+		{"another program", debug.BuildInfo{Main: debug.Module{Path: "example.com/other", Version: "v1.0.0"}}, ""},
+		{"an oversized version is cut", debug.BuildInfo{Main: debug.Module{Path: caddyModule, Version: "v" + strings.Repeat("9", 100)}}, strings.Repeat("9", 64)},
+	}
+	for _, c := range cases {
+		if got := caddyVersionOf(&c.info); got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+	// No binary, or a file that is not a Go program: nothing is reported, and nothing fails.
+	if got := caddyVersion(filepath.Join(t.TempDir(), "missing")); got != "" {
+		t.Errorf("missing binary: %q", got)
+	}
+	text := filepath.Join(t.TempDir(), "caddy")
+	if err := os.WriteFile(text, []byte("#!/bin/sh\necho v9\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := caddyVersion(text); got != "" {
+		t.Errorf("not a Go binary: %q", got)
 	}
 }

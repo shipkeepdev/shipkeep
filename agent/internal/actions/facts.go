@@ -3,9 +3,11 @@ package actions
 import (
 	"bufio"
 	"context"
+	gobuildinfo "debug/buildinfo"
 	"os"
 	"regexp"
 	"runtime"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"time"
@@ -92,8 +94,49 @@ func Facts(ctx context.Context, stateDir string, versions Versions, reservation 
 			facts.DockerVersion = truncate(version, 64)
 		}
 	}
+	facts.CaddyVersion = caddyVersion(caddyBinary)
 	facts.PrivatePrefixes = privatePrefixes(ctx)
 	return facts
+}
+
+// caddyBinary is where the installer puts Caddy, from Caddy's own apt repository; tests replace it.
+var caddyBinary = "/usr/bin/caddy"
+
+// caddyModule is Caddy's Go module: its version is the version of Caddy.
+const caddyModule = "github.com/caddyserver/caddy/v2"
+
+// caddyVersion is the version of Caddy built into its binary, read from the Go build information
+// the binary carries, as `go version -m` reads it: nothing runs. Empty without a binary, as on a
+// machine that only runs the control plane, or for a build that names no version of Caddy.
+func caddyVersion(path string) string {
+	info, err := gobuildinfo.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	return caddyVersionOf(info)
+}
+
+// caddyVersionOf finds Caddy's version in build information, as Caddy itself does: the main module
+// when Caddy was built from its own repository, else its dependency in a build such as the apt
+// package's, whose main module is a small `caddy` program.
+func caddyVersionOf(info *debug.BuildInfo) string {
+	version := ""
+	if info.Main.Path == caddyModule {
+		version = info.Main.Version
+	}
+	for _, dependency := range info.Deps {
+		if dependency.Path != caddyModule {
+			continue
+		}
+		version = dependency.Version
+		if dependency.Replace != nil && dependency.Replace.Version != "" {
+			version = dependency.Replace.Version
+		}
+	}
+	if version == "" || version == "(devel)" {
+		return ""
+	}
+	return truncate(strings.TrimPrefix(version, "v"), 64)
 }
 
 // ubuntuSignature is how Ubuntu signs its kernels: its name, its own version, then kernel.org's.
