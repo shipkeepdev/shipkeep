@@ -21,23 +21,30 @@ vec3 picture(vec2 u,float on){ vec3 c=texture(uPicture,u).rgb; return uLit>.5 ? 
 // Near the words the grains settle into the smooth picture, so that they stay easy to read.
 float calm(vec2 p){ float c=1.; for(int i=0;i<8;i++){ vec4 b=uWords[i]; c*=smoothstep(4.*uPx,120.*uPx,length(max(max(b.xy-p,p-b.zw),0.))); } return 1.-c; }
 float disc(float d,float r){ return smoothstep(r+.6,r-.6,d)*step(.22,r); }
+// Light as grains: an even background, and on each cell a grain as large as the light there.
+vec3 grains(vec2 p,vec3 here,bool sea){
+  vec2 cell=uPx*(sea?vec2(6.2,2.7):vec2(3.5)); float s=uPx*(sea?2.7:3.5);
+  vec3 o=uDay>.5 ? mix(vec3(1.),here,.72) : here*.42;
+  vec2 k=floor(p/cell-.5);
+  for(int j=0;j<2;j++) for(int i=0;i<2;i++){
+    vec2 id=k+vec2(i,j); vec4 r=rnd(id+(sea?71.:0.)); vec2 c=(id+.5+(r.xy-.5)*.42)*cell, q=place(c);
+    vec3 g=picture(q,solid(q,r.z)); float l=lum(g), v=uDay>.5 ? (1.-l)*.85 : l*.8;
+    float beat=.5+.5*sin(uTime*(.5+r.z*1.7)+r.w*6.283);
+    if(sea) v*=mix(.6,1.3,beat*beat); else if(uDay<.5&&r.w>.9965) v+=.42*beat;
+    vec2 d=p-c; if(sea) d.x*=.46;
+    float a=disc(length(d),s*.62*sqrt(clamp(v,0.,1.1)));
+    vec3 ink=uDay>.5 ? g*.7 : g/max(l,.03)*pow(l,.62)*.94;
+    o=uDay>.5 ? mix(o,ink,a*.62) : max(o,ink*a);
+  }
+  return o;
+}
 void main(){
   vec2 p=vec2(gl_FragCoord.x,uSize.y-gl_FragCoord.y), u=place(p);
   float ship=texture(uShip,u).r; vec3 o=vec3(0.);
-  if(ship<.98){ // the sky in round grains, the sea in flat ones that glitter
-    bool sea=u.y>uHorizon; vec2 cell=uPx*(sea?vec2(6.2,2.7):vec2(3.5)); float s=uPx*(sea?2.7:3.5);
-    vec3 here=picture(u,solid(u,.5)); o=uDay>.5 ? mix(vec3(1.),here,.72) : here*.42;
-    vec2 k=floor(p/cell-.5);
-    for(int j=0;j<2;j++) for(int i=0;i<2;i++){
-      vec2 id=k+vec2(i,j); vec4 r=rnd(id+(sea?71.:0.)); vec2 c=(id+.5+(r.xy-.5)*.42)*cell, q=place(c);
-      vec3 g=picture(q,solid(q,r.z)); float l=lum(g), v=uDay>.5 ? (1.-l)*.85 : l*.8;
-      float beat=.5+.5*sin(uTime*(.5+r.z*1.7)+r.w*6.283);
-      if(sea) v*=mix(.6,1.3,beat*beat); else if(uDay<.5&&r.w>.9965) v+=.42*beat;
-      vec2 d=p-c; if(sea) d.x*=.46;
-      float a=disc(length(d),s*.62*sqrt(clamp(v,0.,1.1)));
-      vec3 ink=uDay>.5 ? g*.7 : g/max(l,.03)*pow(l,.62)*.94;
-      o=uDay>.5 ? mix(o,ink,a*.62) : max(o,ink*a);
-    }
+  if(ship<.98){ // round grains in the sky, flat ones that glitter on the sea, and both where they meet
+    vec3 here=picture(u,solid(u,.5)); float sea=smoothstep(uHorizon-.05,uHorizon+.13,u.y);
+    if(sea<1.) o=grains(p,here,false);
+    if(sea>0.) o=mix(o,grains(p,here,true),sea);
     o=mix(o,uDay>.5?here:here*.74,calm(p)*.9);
   }
   if(ship>.02){ // the ship: a cloud of grains first, then itself
