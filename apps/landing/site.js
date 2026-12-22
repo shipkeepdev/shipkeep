@@ -86,7 +86,9 @@
     steps.forEach((step, i) => {
       step.classList.toggle('cur', i === current || (current > 4 && i === 4));
       step.classList.toggle('done', i < current);
-      step.querySelector('.v').textContent = i <= current ? step.dataset.v : '…';
+      // The last step is a link to the live demo: its words stay.
+      if (step.dataset.v)
+        step.querySelector('.v').textContent = i <= current ? step.dataset.v : '…';
     });
   };
   let step = motion.matches ? 6 : 0;
@@ -95,6 +97,26 @@
   // When motion is turned off, the rail shows the finished deployment and stays there.
   motion.addEventListener('change', () => {
     if (motion.matches) showStep((step = 6));
+  });
+
+  // A code to copy. Where the browser refuses, the code is selected instead.
+  $$('[data-copy]').forEach((button) => {
+    const text = $('span', button);
+    const icon = $('.ti', button);
+    button.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(button.dataset.copy);
+      } catch {
+        getSelection().selectAllChildren(text);
+        return;
+      }
+      text.textContent = button.dataset.copied;
+      icon.className = 'ti ti-check';
+      setTimeout(() => {
+        text.textContent = button.dataset.copy;
+        icon.className = 'ti ti-copy';
+      }, 1600);
+    });
   });
 
   // Anatomy: an exploded view of the five layers, which open one by one.
