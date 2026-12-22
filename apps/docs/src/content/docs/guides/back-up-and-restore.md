@@ -10,7 +10,7 @@ Shipkeep backs your databases up to an S3 storage of yours. Each backup is encry
 This page is about databases. For the files of an application, see [Keep files](/guides/application-volumes/). To back up Shipkeep itself, see [Back up](/start/install/#back-up-and-restore).
 
 :::note[New, and not tried on real servers yet]
-New in `v0.1.0-beta.4`. It is tested with real engines, a real Docker and an S3 storage, in continuous integration. It has not run on a real server with a real provider yet.
+New in `v0.1.0-beta.4`. It is tested with real engines, a real Docker and an S3 storage, in continuous integration. With `v0.1.0-beta.6`, on a real server with a real S3-compatible bucket, every engine was backed up; PostgreSQL was restored into a new database and in place, MySQL, MariaDB and Redis in place, each read back with what it held at the backup. A MongoDB restore has not run on a real server yet.
 :::
 
 ## 1. Connect a storage
