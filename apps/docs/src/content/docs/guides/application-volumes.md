@@ -10,7 +10,7 @@ What a container writes is lost when it is replaced, at the next deployment. To 
 For a database, do not use a volume of your own: [create a database](/guides/databases/) instead. The files of a running database are no good backup of it.
 
 :::note[New, and not tried on real servers yet]
-New in `v0.1.0-beta.4`. It is tested with real engines, a real Docker and an S3 storage, in continuous integration. It has not run on a real server with a real provider yet.
+New in `v0.1.0-beta.4`. It is tested with real engines, a real Docker and an S3 storage, in continuous integration. With `v0.1.0-beta.6`, on a real server with a real S3-compatible bucket, a volume was backed up and restored in place, with the same files byte for byte.
 :::
 
 ## Add a volume
