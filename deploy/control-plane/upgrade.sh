@@ -526,8 +526,20 @@ requested_by_hand() {
 upgrade_path() {
   printf '[Unit]\nDescription=Shipkeep: an upgrade of the control plane was asked for\n[Path]\nPathExists=%s/request\n[Install]\nWantedBy=multi-user.target\n' "$asked"
 }
+# A run that a signal stops (the out-of-memory killer, a stray kill) is started again a minute later,
+# and finishes or undoes what it was doing, as after a power cut: the control plane is not left closed
+# until someone acts. An exit, even a failed one, is not abnormal: a refused or undone upgrade is not
+# tried again. systemd 244 or later accepts this for a oneshot service; older ones keep the timer.
 upgrade_service() {
-  printf '[Unit]\nDescription=Shipkeep: upgrade the control plane, when asked\nRequires=docker.service\nAfter=docker.service\n[Service]\nType=oneshot\nExecStart=%s --requested --dir %s\nTimeoutStartSec=4h\nTimeoutStopSec=15min\n' "$program" "$directory"
+  printf '[Unit]\nDescription=Shipkeep: upgrade the control plane, when asked\nRequires=docker.service\nAfter=docker.service\nStartLimitIntervalSec=1h\nStartLimitBurst=10\n[Service]\nType=oneshot\nExecStart=%s --requested --dir %s\nTimeoutStartSec=4h\nTimeoutStopSec=15min\n' "$program" "$directory"
+  (($(systemd_version) >= 244)) || return 0
+  printf 'Restart=on-abnormal\nRestartSec=1min\n'
+}
+# The version of systemd, as a number; 0 when it cannot be read.
+systemd_version() {
+  local version
+  version=$(systemctl --version 2>/dev/null | awk 'NR == 1 && $2 ~ /^[0-9]+$/ { print $2 }')
+  printf '%s\n' "${version:-0}"
 }
 # After each boot too: an upgrade a power cut stopped is finished or undone then.
 upgrade_timer() {
