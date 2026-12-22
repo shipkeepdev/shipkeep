@@ -14,8 +14,8 @@ import type { StepOutcome } from '../../deployments/domain/pipeline';
 import type { NodeView } from '../../deployments/domain/placement';
 import { MAX_ACTION_LIFETIME_MS } from '../../fleet/domain/agent-action';
 import { type NodeStatus, observedStatus } from '../../fleet/domain/node';
-import { type Database, type DatabasePlace, operationKey, VOLUME_NAME } from '../domain/database';
-import { restoredVolume, setAside } from '../domain/database-restore';
+import { type Database, type DatabasePlace, operationKey } from '../domain/database';
+import { restoredVolume, setAsideData } from '../domain/database-restore';
 import { planBeside, planEviction, planRedeploy, planSwitch } from '../domain/database-switch';
 import { engineRuntime } from '../domain/engine-runtime';
 
@@ -135,7 +135,13 @@ export class DatabaseInPlace {
     const operation = database.operation + 1;
     const next = { state: 'switching', failure: null, operation } as const;
     if (!(await this.store.move(database, next, now))) return 'continue';
-    await this.places.swap(database, previous, place, setAside(VOLUME_NAME, now, operation), now);
+    await this.places.swap(
+      database,
+      previous,
+      place,
+      setAsideData(database.name, now, operation),
+      now,
+    );
     await this.restores.change(
       restore.id,
       {

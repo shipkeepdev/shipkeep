@@ -3,7 +3,7 @@ import { InvalidInputError } from '@shipkeep/domain';
 import type { DatabaseBackup } from '../../backups/domain/backup';
 import type { Restore } from '../../backups/domain/restore';
 
-import { type DatabaseRequest, type NewDatabase, newDatabase } from './database';
+import { type DatabaseRequest, type NewDatabase, newDatabase, VOLUME_NAME } from './database';
 import { engineRuntime } from './engine-runtime';
 
 /**
@@ -63,6 +63,16 @@ function olderMajor(major: string, than: string): boolean {
 /** What a volume that a restore set aside is called: with its date, never twice for a database. */
 export function setAside(name: string, at: Date, suffix: number | string): string {
   return `${name}-${at.toISOString().slice(0, 10).replaceAll('-', '')}-${String(suffix)}`;
+}
+
+/**
+ * What the data volume of a database that a restore set aside is called: its database's name, then
+ * the date. Two databases of an environment each set theirs aside the same day, and the list of
+ * volumes nothing uses names them apart. Cut to the 63 characters a volume name may have.
+ */
+export function setAsideData(database: string, at: Date, suffix: number | string): string {
+  const tail = setAside(VOLUME_NAME, at, suffix);
+  return `${database.slice(0, Math.max(1, 63 - tail.length - 1))}-${tail}`;
 }
 
 /** What the volume of a restore in place is called while it does not serve. */

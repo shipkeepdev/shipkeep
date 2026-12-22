@@ -1,6 +1,6 @@
 import type { Backup } from '../../backups/domain/backup';
 
-import { databaseToRestore, restoreRoomBytes, setAside } from './database-restore';
+import { databaseToRestore, restoreRoomBytes, setAside, setAsideData } from './database-restore';
 
 const GiB = 2 ** 30;
 const backup = {
@@ -85,5 +85,11 @@ describe('the database a backup is restored into (ADR 0038, section 7)', () => {
     const at = new Date('2026-12-19T23:59:00Z');
     expect(setAside('data', at, 3)).toBe('data-20261219-3');
     expect(setAside('data', at, 4)).not.toBe(setAside('data', at, 3));
+    // Two databases' set the same day never look alike, and the name keeps to 63 characters.
+    expect(setAsideData('pg-db', at, 2)).toBe('pg-db-data-20261219-2');
+    expect(setAsideData('mysql-db', at, 2)).not.toBe(setAsideData('pg-db', at, 2));
+    const long = setAsideData('a'.repeat(40), at, 123456789);
+    expect(long.length).toBeLessThanOrEqual(63);
+    expect(long.endsWith('-data-20261219-123456789')).toBe(true);
   });
 });

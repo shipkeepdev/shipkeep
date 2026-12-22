@@ -30,7 +30,7 @@ import {
   isUnderway,
   VOLUME_NAME,
 } from '../domain/database';
-import { databaseToRestore, restoredVolume, setAside } from '../domain/database-restore';
+import { databaseToRestore, restoredVolume, setAsideData } from '../domain/database-restore';
 
 import { DatabaseCreation } from './database-creation';
 import {
@@ -221,7 +221,7 @@ export class DatabaseRestores {
       // Its number is the operation's: a name in Docker is never used twice.
       const operation = database.operation + 1;
       const dockerName = dockerVolumeName(database.id, `${VOLUME_NAME}-${String(operation)}`);
-      detachedVolume = setAside(VOLUME_NAME, now, operation);
+      detachedVolume = setAsideData(database.name, now, operation);
       await this.store.replaceVolume(database, detachedVolume, { id: volumeId, dockerName }, now);
     }
     await this.creation.restore(database, volumeId, backup.id, now);

@@ -437,7 +437,7 @@ describe('a backup restored into a new database', () => {
     expect(second).not.toEqual(first);
     const day = new Date(now).toISOString().slice(0, 10).replaceAll('-', '');
     expect(await volumes()).toEqual([
-      { name: `data-${day}-3`, docker_name: first[0], detached: true },
+      { name: `${database.name}-data-${day}-3`, docker_name: first[0], detached: true },
       { name: 'data', docker_name: second[0], detached: false },
     ]);
     expect(asked.find((action) => action.case === 'ensureVolume')?.value).toMatchObject({
@@ -446,7 +446,7 @@ describe('a backup restored into a new database', () => {
     });
     expect((await audited()).at(-2)).toMatchObject({
       action: 'database.restore_requested',
-      detachedVolume: `data-${day}-3`,
+      detachedVolume: `${database.name}-data-${day}-3`,
     });
     // It starts like any other from then on, on the volume that holds the data.
     await fixture.post(`${path(database)}/restart`, 'owner', {}).expect(200);
