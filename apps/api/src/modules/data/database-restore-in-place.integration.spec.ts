@@ -323,7 +323,8 @@ describe('a backup restored in place of a database', () => {
       ['data', null],
       [old.name, { what: 'replaced', backupId, at: expect.any(String) as string }],
     ]);
-    expect(old).toMatchObject({ name: `data-${day()}-2`, detached: true });
+    // Named after its database: two databases restored the same day keep apart.
+    expect(old).toMatchObject({ name: `orders-db-data-${day()}-2`, detached: true });
     expect(data).toMatchObject({ name: 'data', detached: false });
     expect(servers.held(edge).get(old.docker_name)).toBe(OLD);
     expect(servers.held(edge).get(data.docker_name)).toBe(BACKUP);

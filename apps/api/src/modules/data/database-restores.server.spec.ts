@@ -281,7 +281,8 @@ describe('a restore on a real server', () => {
       expect(await world.psql(source.id, SUMS)).toBe(sums);
       expect(await world.psql(source.id, "SELECT to_regclass('later') IS NULL")).toBe('t');
       const kept = (await volumes(source.id)).filter(({ detachedAt }) => detachedAt !== null);
-      expect(kept.map(({ name }) => name.replace(/-.*/, ''))).toEqual([
+      // What it held is named after it (orders-db-data-…), the restores' own volumes restored-….
+      expect(kept.map(({ name }) => name.replace('orders-db-', '').replace(/-.*/, ''))).toEqual([
         'data',
         'restored',
         'restored',
