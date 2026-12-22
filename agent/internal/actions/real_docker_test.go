@@ -376,8 +376,8 @@ func TestRealDockerRunsEveryContainerAction(t *testing.T) {
 // or that stopped, says so instead of "action failed".
 func TestRealDockerSaysWhyAReplicaDidNotRun(t *testing.T) {
 	agent := newRealAgent(t, nil)
-	const missing, exits = "sk-it-why-missing", "sk-it-why-exits"
-	agent.forget([]string{missing, exits}, nil)
+	const missing, exits, again = "sk-it-why-missing", "sk-it-why-exits", "sk-it-why-again"
+	agent.forget([]string{missing, exits, again}, nil)
 	agent.prepare()
 	// An image without an entrypoint, as builds make: the command is what runs.
 	spec := whoamiSpec(missing, "why")
@@ -387,6 +387,14 @@ func TestRealDockerSaysWhyAReplicaDidNotRun(t *testing.T) {
 	agent.must("start", itStart(id), time.Minute)
 	if update := agent.send(itHealth(id), 2*time.Minute); update.GetError() != "the container's command is not in its image" {
 		t.Fatalf("health check said %q", update.GetError())
+	}
+	// The same end, seen by the second probe while Docker runs the container again: its state says 0.
+	spec = whoamiSpec(again, "why")
+	spec.ImageRef, spec.Command = busyboxImage, []string{"sh", "-c", "sleep 0.7; exit 127"}
+	id = agent.must("create ending later", itCreate(spec), time.Minute).GetResult().GetContainerId()
+	agent.must("start ending later", itStart(id), time.Minute)
+	if update := agent.send(itHealth(id), 2*time.Minute); update.GetError() != "the container's command is not in its image" {
+		t.Fatalf("health check of a container started again said %q", update.GetError())
 	}
 	// A process that ends at once: the health check says it stopped.
 	spec = whoamiSpec(exits, "why")

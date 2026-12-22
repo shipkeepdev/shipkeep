@@ -157,6 +157,18 @@ func TestAFailedHealthCheckSaysWhatItMet(t *testing.T) {
 			t.Fatalf("exit %d said %q", exitCode, update.GetError())
 		}
 	}
+	// Docker has already started it again: its state is the new process's, whose exit code is 0
+	// until it ends the same way.
+	again := &restartingEngine{fakeEngine: healthEngine("172.18.0.5", "8080/tcp"), runs: 3}
+	if update := probe(t, again, &fakeProber{results: []error{refused}}, spec, 30*time.Second); update.GetError() != "the container's command is not in its image" {
+		t.Fatalf("started again, said %q", update.GetError())
+	}
+	// Started again and running for longer than the agent waits: it did stop, for a cause unknown.
+	lasting := &restartingEngine{fakeEngine: healthEngine("172.18.0.5", "8080/tcp"), runs: 1 << 20}
+	began := time.Now()
+	if update := probe(t, lasting, &fakeProber{results: []error{refused}}, spec, 30*time.Second); update.GetError() != "the container stopped before it was healthy" || time.Since(began) > 10*time.Second {
+		t.Fatalf("running again, said %q after %s", update.GetError(), time.Since(began))
+	}
 	// Out of time before any probe failed: no answer in time.
 	slow := fast(&agentv1.HealthCheckSpec{Probe: &agentv1.HealthCheckSpec_HttpPath{HttpPath: "/"}, StartPeriod: durationpb.New(5 * time.Second)})
 	if update := probe(t, healthEngine("172.18.0.5", "8080/tcp"), &fakeProber{}, slow, time.Second); update.GetError() != "the health check got no answer in time" {
@@ -314,4 +326,23 @@ func TestADeadlineDuringAProbeKeepsWhatTheProbesMet(t *testing.T) {
 	if update := probe(t, healthEngine("172.18.0.5", "8080/tcp"), answered, spec, 2500*time.Millisecond); update.GetError() != "the health check's path answered with a 5xx status" {
 		t.Fatalf("said %q", update.GetError())
 	}
+}
+
+// restartingEngine is a container whose command is not in its image, under a restart policy: Docker
+// has started it again by the second inspection, and its new process runs for that many more of them.
+type restartingEngine struct {
+	*fakeEngine
+	runs, inspected int
+}
+
+func (e *restartingEngine) Container(ctx context.Context, ref string) (docker.Container, error) {
+	container, err := e.fakeEngine.Container(ctx, ref)
+	e.inspected++
+	if e.inspected > 1 {
+		container.RestartCount = 1
+	}
+	if e.inspected > 1+e.runs {
+		container.State.Restarting, container.State.ExitCode = true, 127
+	}
+	return container, err
 }
