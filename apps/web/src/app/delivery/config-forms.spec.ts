@@ -101,7 +101,7 @@ function setup(application: Application, section: string) {
   document.body.append(fixture.nativeElement as HTMLElement);
   const root = fixture.nativeElement as HTMLElement;
   const settle = async () => {
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 10; i++) {
       await Promise.resolve();
       fixture.detectChanges();
     }
@@ -257,6 +257,74 @@ describe('the forms of the configuration', () => {
     });
   });
 
+  it('leaves alone, on the latest version, what was put back as it was', async () => {
+    const page = setup(image, 'limits');
+    await page.settle();
+    await page.press('Edit settings');
+    await page.type('Memory', '256Mi');
+    page.show('general');
+    await page.settle();
+    await page.type('Exposed port', '8080');
+    await page.type('Exposed port', '3000');
+    await page.press('Review changes');
+    page.api.updateConfig.mockRejectedValueOnce(conflict());
+    await page.press('Save configuration');
+
+    const newer = {
+      ...image,
+      configSha: 'c'.repeat(64),
+      config: { ...config, run: { port: 9000 } },
+    };
+    page.api.application.mockResolvedValueOnce(newer);
+    await page.press('Load latest version');
+    expect((page.field('Exposed port') as HTMLInputElement).value).toBe('9000');
+    await page.press('Review changes');
+    await page.press('Save configuration');
+    expect(page.api.updateConfig).toHaveBeenLastCalledWith(env, image.id, newer.configSha, {
+      ...newer.config,
+      resources: { memory: '256Mi' },
+    });
+  });
+
+  it('names the changes that the latest version has no place for', async () => {
+    const checked = {
+      ...image,
+      config: { ...config, run: { port: 3000, healthcheck: { path: '/health' } } },
+    } as unknown as Application;
+    const page = setup(checked, 'health');
+    await page.settle();
+    await page.press('Edit settings');
+    await page.type('Interval', '10s');
+    await page.type('Path', '/ready');
+    await page.type('Path', '/health');
+    page.show('limits');
+    await page.settle();
+    await page.type('Memory', '256Mi');
+    await page.press('Review changes');
+    page.api.updateConfig.mockRejectedValueOnce(conflict());
+    await page.press('Save configuration');
+
+    page.api.application.mockResolvedValueOnce({ ...image, configSha: 'c'.repeat(64) });
+    await page.press('Load latest version');
+    expect(page.text()).toContain(
+      'Latest version loaded. These changes no longer apply to it and were left out: Health check, Interval.',
+    );
+    expect(page.text()).toContain('1 change to shipkeep.yml');
+  });
+
+  it('marks the line a problem of the whole list is about', async () => {
+    const page = setup(image, 'env');
+    await page.settle();
+    await page.press('Edit settings');
+    await page.press('Add a variable');
+    await page.type('Variables, value of line 2', 'lost');
+    await page.press('Review changes');
+    const name = page.field('Variables, name of line 2');
+    expect(name.getAttribute('aria-invalid')).toBe('true');
+    expect(page.field('Variables, name of line 1').getAttribute('aria-invalid')).toBeNull();
+    expect(document.activeElement).toBe(name);
+  });
+
   it('drops the changes on Discard, and those of another application', async () => {
     const page = setup(image, 'env');
     await page.settle();
@@ -292,6 +360,28 @@ describe('the forms of the configuration', () => {
     expect(page.api.updateConfig).not.toHaveBeenCalled();
     expect(page.text()).toContain('Pull request #12 opened.');
     expect(page.button('Edit settings')).toBeDefined();
+  });
+
+  it('takes no change while it reads the file again after writing it', async () => {
+    const page = setup(git, 'placement');
+    await page.settle();
+    await page.press('Edit settings');
+    await page.type('Replicas', '3');
+    await page.press('Review changes');
+    const file = await page.api.repositoryConfig();
+    let read = (): void => undefined;
+    page.api.repositoryConfig.mockReturnValueOnce(
+      new Promise((resolve) => {
+        read = () => {
+          resolve(file);
+        };
+      }),
+    );
+    await page.press('Open a pull request');
+    expect((page.field('Replicas') as HTMLInputElement).readOnly).toBe(true);
+    read();
+    await page.settle();
+    expect(page.text()).toContain('Pull request #12 opened.');
   });
 
   it('says when no form can start from the file of the repository', async () => {

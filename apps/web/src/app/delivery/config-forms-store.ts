@@ -4,14 +4,14 @@ import { parseShipkeepConfig, type ShipkeepConfig } from '@shipkeep/config-schem
 import { configYaml } from './config-diff';
 import {
   applyEdits,
-  CONFIG_FORMS,
+  changedFields,
   type ConfigField,
   editIssues,
   type Edits,
   type FieldIssue,
   type FieldValue,
+  type PlacedField,
   placeIssue,
-  sameValue,
   sectionFields,
 } from './config-form';
 import { ConfigurationEditorStore } from './configuration-editor-store';
@@ -33,6 +33,9 @@ export class ConfigFormsStore {
   private readonly edits = signal<Edits>(new Map());
   private readonly refused = signal<readonly FieldIssue[]>([]);
   readonly editing = signal(false);
+  /** Saving or loading again takes several requests: no change is taken until the last one. */
+  private readonly working = signal(false);
+  readonly busy = computed(() => this.working() || this.runner.busy());
 
   readonly repository = computed(() => this.application()?.repository ?? null);
   private readonly editor = computed(() => (this.repository() ? this.git : this.image));
@@ -52,21 +55,19 @@ export class ConfigFormsStore {
     const base = this.base();
     return base && applyEdits(base, this.edits());
   });
-  /** How many values changed, those of a health check turned off not counted. */
-  readonly changes = computed(() => {
+  private readonly changed = computed((): readonly PlacedField[] => {
     const base = this.base();
-    const next = this.next();
-    if (!base || !next) return 0;
-    let count = 0;
-    for (const section of Object.keys(CONFIG_FORMS))
-      for (const field of sectionFields(section, next))
-        if (!sameValue(this.value(field), field.read(base))) count++;
-    return count;
+    return base ? changedFields(base, this.edits()) : [];
   });
+  /** How many values changed, those of a health check turned off not counted. */
+  readonly changes = computed(() => this.changed().length);
   readonly conflict = computed(() => this.editor().conflict());
   readonly notice = computed(() => this.editor().notice());
-  /** The latest version was read after a conflict: the changes are on it, and to review again. */
-  readonly reloaded = signal(false);
+  /**
+   * The latest version was read after a conflict: the changes are on it, and to review again. The
+   * ones listed are not: that version no longer has what they were for.
+   */
+  readonly reloaded = signal<readonly PlacedField[] | null>(null);
   readonly written = this.git.written;
   readonly preview = this.git.preview;
   readonly issues = computed((): readonly FieldIssue[] => {
@@ -98,7 +99,7 @@ export class ConfigFormsStore {
     this.application.set(application);
     this.edits.set(new Map());
     this.refused.set([]);
-    this.reloaded.set(false);
+    this.reloaded.set(null);
     this.editing.set(true);
     if (application.repository) void this.git.open(environment, application);
     else this.image.open(environment, application);
@@ -112,17 +113,17 @@ export class ConfigFormsStore {
   }
 
   set(field: ConfigField, value: FieldValue): void {
-    if (this.runner.busy()) return;
+    if (this.busy()) return;
     this.edits.update((edits) => new Map(edits).set(field.path, value));
     this.refused.set([]);
-    this.reloaded.set(false);
+    this.reloaded.set(null);
     this.handOver();
   }
 
   async review(): Promise<void> {
     const next = this.next();
-    if (!next || this.runner.busy() || this.conflict()) return;
-    this.reloaded.set(false);
+    if (!next || this.busy() || this.conflict()) return;
+    this.reloaded.set(null);
     this.handOver();
     this.refused.set(editIssues(next, this.edits()).map((issue) => placeIssue(issue, next)));
     if (this.refused().length) return;
@@ -131,8 +132,10 @@ export class ConfigFormsStore {
 
   /** Saves what was reviewed; the application as it is then, or null when nothing was saved here. */
   async save(): Promise<Application | null> {
+    if (this.busy()) return null;
     if (this.repository()) {
-      await this.git.write();
+      // Written, then read again: a change made in between would be dropped with the others.
+      await this.work(() => this.git.write());
       if (this.git.written()) this.stop();
       return null;
     }
@@ -146,19 +149,37 @@ export class ConfigFormsStore {
 
   /** Back to the forms from a review, everything still in them. */
   back(): void {
-    if (!this.runner.busy()) this.handOver();
+    if (!this.busy()) this.handOver();
   }
 
   /** After a conflict: the latest version, with the same changes on it. */
   async reload(): Promise<void> {
-    await this.editor().reload();
-    if (this.conflict() || this.unread()) return;
+    if (this.busy()) return;
+    const kept = this.changed();
+    // What was put back as it was is no change: the latest version's own value stays.
+    const paths = new Set(kept.map(({ field }) => field.path));
+    if (this.base())
+      this.edits.update((edits) => new Map([...edits].filter(([path]) => paths.has(path))));
+    await this.work(() => this.editor().reload());
+    const next = this.next();
+    if (!next || this.conflict() || this.unread()) return;
     this.handOver();
-    this.reloaded.set(true);
+    this.reloaded.set(
+      kept.filter(({ section, field }) => !sectionFields(section, next).includes(field)),
+    );
   }
 
   readAgain(): void {
     void this.git.load(true);
+  }
+
+  private async work(steps: () => Promise<void>): Promise<void> {
+    this.working.set(true);
+    try {
+      await steps();
+    } finally {
+      this.working.set(false);
+    }
   }
 
   /** The editor's draft is the document the forms make: a change to them drops its review. */

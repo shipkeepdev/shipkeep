@@ -87,7 +87,8 @@ function textField(
   };
 }
 
-function commandField(path: string, label: string, hint: string): ConfigField {
+/** `block`: what goes with the command when it is emptied, for a block that is nothing without it. */
+function commandField(path: string, label: string, hint: string, block = path): ConfigField {
   return {
     path,
     kind: 'text',
@@ -99,7 +100,8 @@ function commandField(path: string, label: string, hint: string): ConfigField {
     },
     write: (config, value) => {
       const words = parseCommand(text(value)) ?? [];
-      setIn(config, path, words.length ? words : undefined);
+      if (words.length) setIn(config, path, words);
+      else setIn(config, block, undefined);
     },
   };
 }
@@ -209,7 +211,7 @@ export const CONFIG_FORMS: Readonly<Record<string, readonly ConfigField[]>> = {
       'Start command',
       'Empty: the image default. No shell reads it: quote an argument that has a space',
     ),
-    commandField('/release/command', 'Release command', 'Runs once before switchover'),
+    commandField('/release/command', 'Release command', 'Runs once before switchover', '/release'),
     textField('/deploy/strategy', 'Deploy strategy', {
       hint: 'Recreate stops the previous release first: a short interruption',
       options: [
@@ -352,10 +354,19 @@ function tidy(value: FieldValue): FieldValue {
     .filter((item) => (typeof item === 'string' ? item : item[0] || item[1])) as FieldValue;
 }
 
+const isCommand = (field: ConfigField): boolean => field.path.endsWith('/command');
+
 /** Whether two values of a field would write the same thing. */
-export function sameValue(a: FieldValue, b: FieldValue): boolean {
-  return JSON.stringify(tidy(a)) === JSON.stringify(tidy(b));
+export function sameValue(field: ConfigField, a: FieldValue, b: FieldValue): boolean {
+  // A command by its words. One with an open quote has none: its text stays, never equal to words.
+  const written = (value: FieldValue) =>
+    JSON.stringify((isCommand(field) ? parseCommand(text(value)) : null) ?? tidy(value));
+  return written(a) === written(b);
 }
+
+// A Compose application's containers come from its Compose file: none of these forms applies.
+const applies = (field: ConfigField, config: ShipkeepConfig): boolean =>
+  !config.compose && (!field.when || field.when(config));
 
 /** The configuration with the changes made to it. The one it starts from stays as it is. */
 export function applyEdits(base: ShipkeepConfig, edits: Edits): ShipkeepConfig {
@@ -363,26 +374,42 @@ export function applyEdits(base: ShipkeepConfig, edits: Edits): ShipkeepConfig {
   for (const field of FIELDS) {
     const value = edits.get(field.path);
     // In order: a health check turned on is there before its own fields are written.
-    if (value === undefined || (field.when && !field.when(next))) continue;
-    if (!sameValue(value, field.read(base))) field.write(next, value);
+    if (value === undefined || !applies(field, next)) continue;
+    if (!sameValue(field, value, field.read(base))) field.write(next, value);
   }
   return next;
 }
 
 /** The fields of a section that mean something in this configuration. */
 export function sectionFields(section: string, config: ShipkeepConfig): readonly ConfigField[] {
-  // A Compose application's containers come from its Compose file: none of these forms applies.
-  if (config.compose) return [];
-  return (CONFIG_FORMS[section] ?? []).filter((field) => !field.when || field.when(config));
+  return (CONFIG_FORMS[section] ?? []).filter((field) => applies(field, config));
+}
+
+export interface PlacedField {
+  readonly section: string;
+  readonly field: ConfigField;
+}
+
+/** The changes that write something: those not put back as they were, on a field that applies. */
+export function changedFields(base: ShipkeepConfig, edits: Edits): readonly PlacedField[] {
+  const next = applyEdits(base, edits);
+  return Object.keys(CONFIG_FORMS).flatMap((section) =>
+    sectionFields(section, next)
+      .filter((field) => {
+        const value = edits.get(field.path);
+        return value !== undefined && !sameValue(field, value, field.read(base));
+      })
+      .map((field) => ({ section, field })),
+  );
 }
 
 /** What a form can hold and a configuration cannot: it would be lost before the validator sees it. */
 export function editIssues(config: ShipkeepConfig, edits: Edits): ConfigIssue[] {
   return FIELDS.flatMap((field): ConfigIssue[] => {
     const value = edits.get(field.path);
-    if (value === undefined || (field.when && !field.when(config))) return [];
+    if (value === undefined || !applies(field, config)) return [];
     const { path } = field;
-    if (path.endsWith('/command') && parseCommand(text(value)) === null)
+    if (isCommand(field) && parseCommand(text(value)) === null)
       return [{ path, message: 'has a quote that is never closed' }];
     if (field.kind !== 'pairs') return [];
     const names = (tidy(value) as readonly Pair[]).map(([name]) => name);

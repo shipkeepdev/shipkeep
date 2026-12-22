@@ -19,6 +19,8 @@ export const FR: Readonly<Record<string, string>> = {
   'Inside the build context': 'Dans le contexte de build',
   'Latest version loaded, with your changes on it. Review them again.':
     'Dernière version chargée, avec vos changements dessus. Vérifiez-les à nouveau.',
+  'Latest version loaded. These changes no longer apply to it and were left out: {names}.':
+    'Dernière version chargée. Ces changements ne s’y appliquent plus et ont été laissés de côté : {names}.',
   'line {n}': 'ligne {n}',
   'Names only. Their values are set in the environment, under Variables and secrets':
     'Les noms seulement. Leurs valeurs se règlent dans l’environnement, sous Variables et secrets',

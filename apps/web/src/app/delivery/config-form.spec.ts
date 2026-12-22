@@ -95,16 +95,46 @@ describe('applyEdits', () => {
         '/domains': ['app.example.com', ' '],
       }),
     ).toEqual(base);
+  });
+
+  it('compares two values by what they write', () => {
+    const same = (path: string, a: FieldValue, b: FieldValue) => {
+      const field = Object.values(CONFIG_FORMS)
+        .flat()
+        .find((one) => one.path === path);
+      return field && sameValue(field, a, b);
+    };
+    const line = ['A', '1'] as const;
     expect(
-      sameValue(
-        [['A', '1']],
+      same(
+        '/env',
+        [line],
         [
           ['A ', '1'],
           ['', ''],
         ],
       ),
     ).toBe(true);
-    expect(sameValue([['A', '1']], [['A', '1 ']])).toBe(false);
+    expect(same('/env', [line], [['A', '1 ']])).toBe(false);
+    expect(same('/run/command', 'node server.js', " node  'server.js' ")).toBe(true);
+    expect(same('/run/command', 'echo "a b"', 'echo a b')).toBe(false);
+    // A quote left open writes nothing, and is still a change to correct.
+    expect(same('/run/command', '', '"')).toBe(false);
+    expect(same('/build/context', 'a b', 'a  b')).toBe(false);
+  });
+
+  it('removes a release with its command, which it cannot do without', () => {
+    const releasing: ShipkeepConfig = {
+      ...base,
+      release: { command: ['npm', 'run', 'migrate'], timeout: '5m' },
+    };
+    expect(applyEdits(releasing, edits({ '/release/command': '' }))).toEqual(base);
+    expect(applyEdits(releasing, edits({ '/release/command': 'npm run seed' })).release).toEqual({
+      command: ['npm', 'run', 'seed'],
+      timeout: '5m',
+    });
+    // The port next to a start command stays.
+    expect(applyEdits(releasing, edits({ '/run/command': '' })).run?.port).toBe(3000);
   });
 
   it('turns a health check on with its path', () => {

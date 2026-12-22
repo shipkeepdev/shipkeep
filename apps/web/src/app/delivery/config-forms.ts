@@ -20,7 +20,7 @@ import { BlockView } from '../dashboard/block-view';
 import { MutationRunner } from '../identity/mutation-runner';
 import { Icon } from '../shell/icon';
 import { IssueText } from '../ui/config-issue';
-import { Count, T } from '../ui/i18n';
+import { Count, I18n, T } from '../ui/i18n';
 import { instanceIds } from '../ui/instance-ids';
 import { Select, SelectOption } from '../ui/select';
 
@@ -30,6 +30,7 @@ import {
   type FieldIssue,
   type FieldValue,
   type Pair,
+  type PlacedField,
   sectionFields,
 } from './config-form';
 import { ConfigFormsStore } from './config-forms-store';
@@ -213,7 +214,7 @@ import { RepositoryConfigStore } from './repository-config-store';
                           [attr.aria-label]="
                             '{field}, line {n}' | t: { field: (field.label | t), n: $index + 1 }
                           "
-                          [attr.aria-invalid]="atFault(problems, item) || null"
+                          [attr.aria-invalid]="atFault(problems, items(field), $index) || null"
                           (input)="setItem(field, $index, line.value)"
                         />
                         <button
@@ -265,7 +266,7 @@ import { RepositoryConfigStore } from './repository-config-store';
                             '{field}, name of line {n}'
                               | t: { field: (field.label | t), n: $index + 1 }
                           "
-                          [attr.aria-invalid]="atFault(problems, pair[0]) || null"
+                          [attr.aria-invalid]="atFault(problems, pairs(field), $index) || null"
                           (input)="setPair(field, $index, [key.value, pair[1]])"
                         />
                         <input
@@ -404,9 +405,16 @@ import { RepositoryConfigStore } from './repository-config-store';
       @if (forms.runner.problem(); as problem) {
         <p class="alert m-0" role="alert">{{ problem | t }}</p>
       }
-      @if (forms.reloaded()) {
+      @if (forms.reloaded(); as left) {
         <p class="note m-0" role="status">
-          {{ 'Latest version loaded, with your changes on it. Review them again.' | t }}
+          @if (left.length) {
+            {{
+              'Latest version loaded. These changes no longer apply to it and were left out: {names}.'
+                | t: { names: namesOf(left) }
+            }}
+          } @else {
+            {{ 'Latest version loaded, with your changes on it. Review them again.' | t }}
+          }
         </p>
       } @else if (forms.notice()) {
         <p class="note m-0" role="status">{{ forms.notice() ?? '' | t }}</p>
@@ -496,6 +504,7 @@ import { RepositoryConfigStore } from './repository-config-store';
 })
 export class ConfigForms {
   protected readonly forms = inject(ConfigFormsStore);
+  private readonly i18n = inject(I18n);
   private readonly injector = inject(Injector);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   private readonly uid = instanceIds('config-form');
@@ -508,7 +517,7 @@ export class ConfigForms {
   /** The application as the configuration saved here makes it. */
   readonly saved = output<Application>();
 
-  protected readonly busy = this.forms.runner.busy;
+  protected readonly busy = this.forms.busy;
   protected readonly branch = computed(() => this.application().repository?.branch ?? '');
   protected readonly editable = computed(
     () =>
@@ -567,8 +576,27 @@ export class ConfigForms {
     return ids.join(' ') || null;
   }
 
-  protected atFault(problems: readonly FieldIssue[], line: string): boolean {
-    return problems.some((problem) => problem.at === line.trim());
+  /** A problem that names no line is about the values without a name, or shown on the first line. */
+  protected atFault(
+    problems: readonly FieldIssue[],
+    lines: readonly (string | Pair)[],
+    index: number,
+  ): boolean {
+    const names = lines.map((line) => (typeof line === 'string' ? line : line[0]).trim());
+    const nameless = lines.flatMap((line, i) =>
+      typeof line !== 'string' && !names[i] && line[1] ? [i] : [],
+    );
+    return problems.some(({ at }) =>
+      at === null ? (nameless.length ? nameless : [0]).includes(index) : names[index] === at,
+    );
+  }
+
+  protected namesOf(fields: readonly PlacedField[]): string {
+    return fields
+      .map(({ section, field }) =>
+        [this.sectionLabel(section), field.label].map((label) => this.i18n.t(label)).join(', '),
+      )
+      .join('; ');
   }
 
   protected sectionLabel(section: string): string {
