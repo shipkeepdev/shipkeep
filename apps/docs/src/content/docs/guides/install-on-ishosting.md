@@ -50,7 +50,7 @@ Then, on the server, check the system and install its updates:
 apt update && apt upgrade -y
 ```
 
-The first line must print `Ubuntu 24.04`. If the updates ask for a restart, run `reboot` and sign in again.
+The first line must start with `Ubuntu 24.04`: a point release, such as `Ubuntu 24.04.3 LTS`, is the same system. If the updates ask for a restart, run `reboot` and sign in again.
 
 ## 3. Point the domains at it
 
@@ -100,7 +100,9 @@ A Medium leaves room for several small applications. Give each one its [`resourc
 
 ## 7. Keep it safe
 
-- **Back up off the server.** Set up [nightly backups](/start/install/#nightly-backups) to an S3-compatible storage at another provider. A copy kept on the same VPS goes away with it.
+- **Back up off the server,** to an S3-compatible storage at another provider: a copy kept on the same VPS goes away with it. There are two kinds, and you need both.
+  - [Nightly backups](/start/install/#nightly-backups) save Shipkeep itself: its settings, its users and its secrets.
+  - [Backups of databases and volumes](/guides/back-up-and-restore/) save what your applications store. The nightly ones do not hold it.
 - **Upgrade from the web interface.** The server's page in **Servers** offers each new release. See [Upgrade](/start/install/#upgrade).
 - **If you filter ports**, on the server or at the provider, leave 80 and 443 open to everyone. Open 7443, and UDP 51820 for the private network, only when you [add a second server](/start/install/#add-a-server).
 
@@ -110,7 +112,7 @@ On 21 and 22 December 2026, on a Medium VPS in Germany (Ubuntu 24.04, IPv4 only)
 
 - the installation from the bundle of `v0.1.0-beta.5`, in 3 minutes 54 seconds, with its public certificate;
 - the upgrade to `0.1.0-beta.6` from the web interface, in 30 seconds, of which the interface was unavailable for about 14 while the application kept answering;
-- an upgrade stopped halfway, which put the previous release back in 20 seconds;
+- an upgrade whose service we killed during its check, then started again by hand: it put the previous release back in 20 seconds. From `0.1.0-beta.7` on, that service [starts again by itself](/start/install/#upgrade);
 - a restart of the server, after which everything answered again within 42 seconds.
 
 If something differs on yours, open a [test report](https://github.com/shipkeepdev/shipkeep/issues/new?template=test-report.yml).
