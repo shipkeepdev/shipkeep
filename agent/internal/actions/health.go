@@ -108,6 +108,35 @@ func stoppedCause(exitCode int) string {
 	return causeHealthExited
 }
 
+// How long, and how often, the agent looks for the end of a container Docker has started again.
+const (
+	restartedWait  = 2 * time.Second
+	restartedEvery = 50 * time.Millisecond
+)
+
+// lastExitCode is the exit code a container that went down ended with. Once Docker has started it
+// again, its state is the new process's and says 0: a process that ends at once, such as a command
+// that is not in the image, soon says it again. 0 when it runs on, or can no longer be read.
+func lastExitCode(ctx context.Context, engine Engine, ref string, container docker.Container) int {
+	ctx, cancel := context.WithTimeout(ctx, restartedWait)
+	defer cancel()
+	ticker := time.NewTicker(restartedEvery)
+	defer ticker.Stop()
+	for container.State.Running && !container.State.Restarting {
+		select {
+		case <-ctx.Done():
+			return 0
+		case <-ticker.C:
+		}
+		current, err := managed(ctx, engine, ref)
+		if err != nil {
+			return 0
+		}
+		container = current
+	}
+	return container.State.ExitCode
+}
+
 // unhealthyError is errUnhealthy with the cause of the last failed probe, when the agent can name it.
 type unhealthyError struct{ cause string }
 
@@ -171,7 +200,10 @@ func healthCheck(engine Engine, prober Prober, action *agentv1.HealthCheck) (jou
 				if errors.Is(err, docker.ErrNotFound) {
 					return true, 0
 				}
-				return err == nil && down(current, container.RestartCount), current.State.ExitCode
+				if err != nil || !down(current, container.RestartCount) {
+					return false, 0
+				}
+				return true, lastExitCode(ctx, engine, ref, current)
 			}
 			return probeUntil(ctx, prober, address, policy, stopped)
 		},
