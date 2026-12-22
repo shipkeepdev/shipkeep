@@ -273,27 +273,29 @@ const COLUMNS =
                       @for (f of v.machine; track f.label) {
                         <div class="field-row">
                           <div class="field-label">{{ f.label | t }}</div>
-                          <div
-                            class="min-w-0 flex-1 truncate text-[13px]"
-                            [class.font-mono]="f.mono && f.value"
-                            [class.text-dim]="!f.value"
-                          >
-                            {{ f.value ?? (f.none ?? 'Not reported' | t) }}
-                          </div>
-                          <!-- The addresses its domains are checked against are set here too, not only in the list. -->
-                          @if (f.label === 'Public addresses' && node(); as n) {
-                            <button
-                              type="button"
-                              class="btn btn-xs shrink-0"
-                              [disabled]="addressesSaving()"
-                              [attr.aria-label]="
-                                'Edit the public addresses of {name}' | t: { name: n.name }
-                              "
-                              (click)="editingAddresses.set(true)"
+                          <div class="flex min-w-0 items-center gap-3">
+                            <div
+                              class="min-w-0 flex-1 truncate text-[13px]"
+                              [class.font-mono]="f.mono && f.value"
+                              [class.text-dim]="!f.value"
                             >
-                              {{ (n.publicAddresses.length ? 'Change' : 'Set') | t }}
-                            </button>
-                          }
+                              {{ f.value ?? (f.none ?? 'Not reported' | t) }}
+                            </div>
+                            <!-- The addresses its domains are checked against are set here too, not only in the list. -->
+                            @if (f.label === 'Public addresses' && node(); as n) {
+                              <button
+                                type="button"
+                                class="btn btn-xs shrink-0"
+                                [disabled]="addressesSaving()"
+                                [attr.aria-label]="
+                                  'Edit the public addresses of {name}' | t: { name: n.name }
+                                "
+                                (click)="editingAddresses.set(true)"
+                              >
+                                {{ (n.publicAddresses.length ? 'Change' : 'Set') | t }}
+                              </button>
+                            }
+                          </div>
                         </div>
                       }
                       <div class="field-row">
