@@ -94,6 +94,15 @@ const REASONS: Readonly<Record<NonNullable<AgentAction['reason']>, string | null
   pause_failed: 'container not paused',
   pause_too_long: 'pause too long',
   scratch_refused: 'not a scratch volume',
+  command_not_found: 'command not in the image',
+  command_not_executable: 'command not executable',
+  health_exited: 'stopped before it was healthy',
+  health_refused: 'nothing answers on its port',
+  health_timeout: 'health check unanswered',
+  health_not_found: 'health check path not found',
+  health_client_error: 'health check answered 4xx',
+  health_server_error: 'health check answered 5xx',
+  health_no_port: 'no single port to check',
   unknown: 'unknown error',
 };
 
