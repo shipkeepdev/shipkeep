@@ -47,6 +47,14 @@ const FILTERS = [
   },
 ] as const;
 
+type View = 'people' | 'all';
+const VIEWS: readonly { value: View; label: string }[] = [
+  { value: 'people', label: "People's changes" },
+  { value: 'all', label: 'Everything' },
+];
+/** Members, their API tokens, and the installation's operators: people, not agents or Shipkeep. */
+const PEOPLE: AuditQuery = { actorKinds: 'user,api_token,operator' };
+
 const isoTime = (local: string): string | undefined => {
   const time = new Date(local);
   return local && !Number.isNaN(time.getTime()) ? time.toISOString() : undefined;
@@ -188,6 +196,28 @@ function filterForm() {
       @if (store.problem(); as problem) {
         <div class="alert" role="alert">{{ problem | t }}</div>
       }
+      <!-- People's changes first: agents and the system record many more events than people do. -->
+      <div class="flex flex-wrap items-center gap-3">
+        <div class="seg" role="group" [attr.aria-label]="'Show' | t">
+          @for (choice of views; track choice.value) {
+            <button
+              type="button"
+              [attr.aria-pressed]="view() === choice.value"
+              (click)="show(choice.value)"
+            >
+              {{ choice.label | t }}
+            </button>
+          }
+        </div>
+        <p class="m-0 text-[12px] text-dim">
+          {{
+            (view() === 'people'
+              ? 'What members and their API tokens did.'
+              : 'With what agents and Shipkeep itself did.'
+            ) | t
+          }}
+        </p>
+      </div>
       <div
         class="card overflow-x-auto"
         role="region"
@@ -268,7 +298,9 @@ function filterForm() {
                   {{
                     (filtered()
                       ? 'No events match these filters.'
-                      : 'Nothing has been recorded in this organization yet.'
+                      : view() === 'people' && store.page() === 1
+                        ? 'Nobody has changed anything here yet. Everything shows what agents and Shipkeep did.'
+                        : 'Nothing has been recorded in this organization yet.'
                     ) | t
                   }}
                 </p>
@@ -277,17 +309,28 @@ function filterForm() {
           }
         </div>
       </div>
-      @if (store.hasMore()) {
-        <div>
+      @if (store.hasNewer() || store.hasOlder()) {
+        <nav class="flex flex-wrap items-center gap-2.5" [attr.aria-label]="'Pages of events' | t">
           <button
             class="btn btn-sm"
             type="button"
-            [disabled]="store.loadingMore()"
-            (click)="store.more()"
+            [disabled]="!store.hasNewer() || store.turning()"
+            (click)="turn('newer')"
           >
-            {{ (store.loadingMore() ? 'Loading…' : 'Load older events') | t }}
+            <sk-icon name="chevron-left" />{{ 'Newer' | t }}
           </button>
-        </div>
+          <span class="text-[12px] text-mute" aria-live="polite">{{
+            (store.turning() ? 'Loading…' : 'Page {page}') | t: { page: store.page() }
+          }}</span>
+          <button
+            class="btn btn-sm"
+            type="button"
+            [disabled]="!store.hasOlder() || store.turning()"
+            (click)="turn('older')"
+          >
+            {{ 'Older' | t }}<sk-icon name="chevron-right" />
+          </button>
+        </nav>
       }
     </div>
   `,
@@ -301,6 +344,9 @@ export class AuditPage {
   protected readonly truncated = signal(false);
   protected readonly filtering = signal(false);
   protected readonly open = signal<string | null>(null);
+  protected readonly views = VIEWS;
+  /** People's changes by default; Everything adds what agents and Shipkeep itself did. */
+  protected readonly view = signal<View>('people');
   protected readonly columns =
     'grid-cols-[minmax(0,0.8fr)_minmax(0,0.9fr)_minmax(0,1.3fr)_minmax(0,1.3fr)_minmax(0,0.7fr)]';
   private readonly shell = inject(ShellContext);
@@ -311,12 +357,25 @@ export class AuditPage {
       const id = this.organizationId();
       this.form.reset();
       this.truncated.set(false);
-      void this.store.open(id, {});
+      this.view.set('people');
+      void this.store.open(id, PEOPLE);
     });
   }
 
   protected filtered(): boolean {
-    return Object.keys(this.store.query()).length > 0;
+    return Object.keys(this.store.query()).some((key) => key !== 'actorKinds');
+  }
+  protected show(view: View): void {
+    if (view === this.view()) return;
+    this.view.set(view);
+    this.open.set(null);
+    void this.store.open(this.organizationId(), { ...this.withoutView(), ...this.viewQuery() });
+  }
+  protected async turn(direction: 'newer' | 'older'): Promise<void> {
+    this.open.set(null);
+    await (direction === 'older' ? this.store.older() : this.store.newer());
+    // Back to the top of the list, which also tells a screen reader where the new page is.
+    this.document.querySelector<HTMLElement>('[aria-label="Audit events"]')?.focus();
   }
   protected actor(event: AuditEvent): string {
     if (event.actorKind === 'system') return this.i18n.t('system');
@@ -339,12 +398,21 @@ export class AuditPage {
   protected apply(): void {
     if (this.form.invalid) return;
     this.truncated.set(false);
-    void this.store.open(this.organizationId(), this.selection());
+    void this.store.open(this.organizationId(), { ...this.selection(), ...this.viewQuery() });
   }
   protected clear(): void {
     this.form.reset();
     this.truncated.set(false);
-    void this.store.open(this.organizationId(), {});
+    void this.store.open(this.organizationId(), this.viewQuery());
+  }
+
+  private viewQuery(): AuditQuery {
+    return this.view() === 'people' ? PEOPLE : {};
+  }
+  /** The filters applied, without the view's. */
+  private withoutView(): AuditQuery {
+    const { actorKinds: _view, ...query } = this.store.query();
+    return query;
   }
 
   protected async export(): Promise<void> {

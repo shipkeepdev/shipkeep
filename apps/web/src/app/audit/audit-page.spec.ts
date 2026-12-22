@@ -64,6 +64,8 @@ describe('audit page', () => {
     ...element().querySelectorAll('[aria-label="Audit events"] button[aria-expanded]'),
   ];
   const listed = () => element().querySelector('[aria-label="Audit events"]')?.textContent ?? '';
+  /** The last read of the audit log: the shell around the page reads other things too. */
+  const lastRead = () => urls.filter((url) => url.pathname === PAGE).at(-1);
   function element(): HTMLElement {
     const element = harness.routeNativeElement;
     if (!element) throw new Error('missing route');
@@ -147,31 +149,76 @@ describe('audit page', () => {
     expect(urls).toHaveLength(before);
   });
 
-  it('loads older events after the shown ones and keeps them when that fails', async () => {
-    answer = (url) =>
-      url.searchParams.has('cursor')
-        ? json({ items: [event('e2', 'project.created')], nextCursor: null })
-        : json({ items: [event('e1')], nextCursor: CURSOR });
+  it('turns pages back and forth, and keeps the page shown when one fails', async () => {
+    const SECOND = '0190f5a8-7b1c-7e2d-8f3a-0000000000dd';
+    answer = (url) => {
+      const cursor = url.searchParams.get('cursor');
+      if (cursor === CURSOR)
+        return json({ items: [event('e2', 'project.created')], nextCursor: SECOND });
+      if (cursor === SECOND)
+        return json({ items: [event('e3', 'node.removed')], nextCursor: null });
+      return json({ items: [event('e1')], nextCursor: CURSOR });
+    };
     await open();
-    button('Load older events').click();
+    expect(element().textContent).toContain('Page 1');
+    expect(button('Newer').disabled).toBe(true);
+    button('Older').click();
     await settle();
-    expect(urls.at(-1)?.searchParams.get('cursor')).toBe(CURSOR);
-    const text = listed();
-    expect(text).toContain('application.created');
-    expect(text).toContain('project.created');
-    expect(element().textContent).not.toContain('Load older events');
+    expect(lastRead()?.searchParams.get('cursor')).toBe(CURSOR);
+    // One page at a time: the newer events are no longer listed below.
+    expect(listed()).toContain('project.created');
+    expect(listed()).not.toContain('application.created');
+    expect(element().textContent).toContain('Page 2');
+    button('Older').click();
+    await settle();
+    expect(listed()).toContain('node.removed');
+    expect(button('Older').disabled).toBe(true);
+    button('Newer').click();
+    await settle();
+    expect(lastRead()?.searchParams.get('cursor')).toBe(CURSOR);
+    expect(element().textContent).toContain('Page 2');
+    button('Newer').click();
+    await settle();
+    expect(lastRead()?.searchParams.has('cursor')).toBe(false);
+    expect(listed()).toContain('application.created');
+    expect(button('Newer').disabled).toBe(true);
 
     answer = (url) =>
       url.searchParams.has('cursor')
         ? json({}, 500)
         : json({ items: [event('e1')], nextCursor: CURSOR });
-    button('Clear').click();
-    await settle();
-    button('Load older events').click();
+    button('Older').click();
     await settle();
     expect(element().querySelector('[role="alert"]')).not.toBeNull();
     expect(listed()).toContain('application.created');
-    expect(button('Load older events').disabled).toBe(false);
+    expect(element().textContent).toContain('Page 1');
+    expect(button('Older').disabled).toBe(false);
+  });
+
+  it("shows people's changes first, and everything on demand, with the filters kept", async () => {
+    await open();
+    expect(lastRead()?.searchParams.get('actorKinds')).toBe('user,api_token,operator');
+    fill('audit-action', 'deployment.created');
+    await apply();
+    expect(lastRead()?.searchParams.get('actorKinds')).toBe('user,api_token,operator');
+    button('Everything').click();
+    await settle();
+    expect(lastRead()?.searchParams.has('actorKinds')).toBe(false);
+    expect(lastRead()?.searchParams.get('action')).toBe('deployment.created');
+    expect(button('Everything').getAttribute('aria-pressed')).toBe('true');
+    button('Clear').click();
+    await settle();
+    expect([...(lastRead()?.searchParams.keys() ?? [])]).toEqual(['limit']);
+    button("People's changes").click();
+    await settle();
+    expect(lastRead()?.searchParams.get('actorKinds')).toBe('user,api_token,operator');
+    // With nobody's change yet, the empty page says where the rest is.
+    answer = () => json({ items: [], nextCursor: null });
+    button('Everything').click();
+    await settle();
+    button("People's changes").click();
+    await settle();
+    expect(listed()).toContain('Everything shows what agents and Shipkeep did.');
   });
 
   it('ignores an answer for filters that were replaced in the meantime', async () => {
@@ -205,6 +252,9 @@ describe('audit page', () => {
     await apply();
     expect(element().textContent).toContain('No events match these filters.');
     button('Clear').click();
+    await settle();
+    expect(element().textContent).toContain('Nobody has changed anything here yet.');
+    button('Everything').click();
     await settle();
     expect(element().textContent).toContain('Nothing has been recorded');
   });

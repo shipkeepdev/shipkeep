@@ -24,6 +24,7 @@ export class PrismaAuditEventReader implements AuditEventReader {
           ...(filter.targetType ? { targetType: filter.targetType } : {}),
           ...(filter.targetId ? { targetId: filter.targetId } : {}),
           ...(filter.actorId ? { actorId: filter.actorId } : {}),
+          ...(filter.actorKinds ? { actorKind: { in: [...filter.actorKinds] } } : {}),
           ...(filter.from || filter.to
             ? {
                 createdAt: {

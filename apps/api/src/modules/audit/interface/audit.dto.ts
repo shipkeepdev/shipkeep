@@ -1,4 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import type { ActorKind } from '@shipkeep/domain';
 import { Type } from 'class-transformer';
 import { IsInt, IsISO8601, Length, Matches, Max, Min, ValidateIf } from 'class-validator';
 
@@ -6,6 +7,10 @@ import type { AuditFilter } from '../application/audit-event-reader';
 import type { AuditRecord } from '../domain/audit-record';
 
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-7[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
+const ACTOR_KINDS = ['user', 'api_token', 'system', 'node', 'operator'] as const;
+const ACTOR_KIND = `(?:${ACTOR_KINDS.join('|')})`;
+/** One to five actor kinds, separated by commas. */
+const ACTOR_KIND_LIST = new RegExp(`^${ACTOR_KIND}(?:,${ACTOR_KIND}){0,4}$`);
 const optional = () => ValidateIf((_object: unknown, value: unknown) => value !== undefined);
 
 export class AuditOrganizationPathDto {
@@ -29,6 +34,15 @@ export class AuditFilterDto {
   @optional()
   @Matches(/^[A-Za-z0-9._:/-]{1,128}$/)
   actorId?: string;
+  @ApiPropertyOptional({
+    description:
+      'Actor kinds, separated by commas: `user,api_token,operator` shows what people did.',
+    example: 'user,api_token,operator',
+    pattern: ACTOR_KIND_LIST.source,
+  })
+  @optional()
+  @Matches(ACTOR_KIND_LIST)
+  actorKinds?: string;
   @ApiPropertyOptional({ format: 'date-time', description: 'Inclusive lower bound.' })
   @optional()
   @IsISO8601({ strict: true, strictSeparator: true })
@@ -73,6 +87,13 @@ export function auditFilter(query: AuditFilterDto): AuditFilter {
     ...(query.targetType ? { targetType: query.targetType } : {}),
     ...(query.targetId ? { targetId: query.targetId } : {}),
     ...(query.actorId ? { actorId: query.actorId } : {}),
+    ...(query.actorKinds
+      ? {
+          actorKinds: [...new Set(query.actorKinds.split(','))].filter((kind): kind is ActorKind =>
+            (ACTOR_KINDS as readonly string[]).includes(kind),
+          ),
+        }
+      : {}),
     ...(query.from ? { from: new Date(query.from) } : {}),
     ...(query.to ? { to: new Date(query.to) } : {}),
   };

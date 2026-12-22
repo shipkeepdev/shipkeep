@@ -128,6 +128,8 @@ export const ICONS = {
   ],
   check: ['M5 12l5 5l10 -10'],
   'chevron-down': ['M6 9l6 6l6 -6'],
+  'chevron-left': ['M15 6l-6 6l6 6'],
+  'chevron-right': ['M9 6l6 6l-6 6'],
   'clock-plus': ['M20.984 12.535a9 9 0 1 0 -8.468 8.45', 'M16 19h6', 'M19 16v6', 'M12 7v5l3 3'],
   clock: ['M3 12a9 9 0 1 0 18 0a9 9 0 0 0 -18 0', 'M12 7v5l3 3'],
   cloud: [

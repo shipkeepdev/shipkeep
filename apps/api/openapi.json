@@ -138,6 +138,17 @@
             }
           },
           {
+            "name": "actorKinds",
+            "required": false,
+            "in": "query",
+            "description": "Actor kinds, separated by commas: `user,api_token,operator` shows what people did.",
+            "schema": {
+              "pattern": "^(?:user|api_token|system|node|operator)(?:,(?:user|api_token|system|node|operator)){0,4}$",
+              "example": "user,api_token,operator",
+              "type": "string"
+            }
+          },
+          {
             "name": "from",
             "required": false,
             "in": "query",
@@ -252,6 +263,17 @@
             "schema": {
               "maxLength": 128,
               "pattern": "^[A-Za-z0-9._:/-]{1,128}$",
+              "type": "string"
+            }
+          },
+          {
+            "name": "actorKinds",
+            "required": false,
+            "in": "query",
+            "description": "Actor kinds, separated by commas: `user,api_token,operator` shows what people did.",
+            "schema": {
+              "pattern": "^(?:user|api_token|system|node|operator)(?:,(?:user|api_token|system|node|operator)){0,4}$",
+              "example": "user,api_token,operator",
               "type": "string"
             }
           },

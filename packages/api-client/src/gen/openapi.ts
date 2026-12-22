@@ -5791,6 +5791,8 @@ export interface operations {
             readonly query?: {
                 readonly action?: string;
                 readonly actorId?: string;
+                /** @description Actor kinds, separated by commas: `user,api_token,operator` shows what people did. */
+                readonly actorKinds?: string;
                 readonly cursor?: string;
                 /** @description Inclusive lower bound. */
                 readonly from?: string;
@@ -5823,6 +5825,8 @@ export interface operations {
             readonly query?: {
                 readonly action?: string;
                 readonly actorId?: string;
+                /** @description Actor kinds, separated by commas: `user,api_token,operator` shows what people did. */
+                readonly actorKinds?: string;
                 /** @description Inclusive lower bound. */
                 readonly from?: string;
                 readonly targetId?: string;

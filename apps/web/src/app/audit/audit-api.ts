@@ -8,6 +8,8 @@ export interface AuditQuery {
   readonly targetType?: string;
   readonly targetId?: string;
   readonly actorId?: string;
+  /** Kinds of actor, separated by commas, such as `user,api_token,operator`. */
+  readonly actorKinds?: string;
   /** ISO 8601, inclusive. */
   readonly from?: string;
   /** ISO 8601, exclusive. */

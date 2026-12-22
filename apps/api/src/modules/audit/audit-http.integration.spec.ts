@@ -7,6 +7,7 @@ import { AUDIT_EVENT_READER, type AuditEventReader } from './application/audit-e
 interface AuditItem {
   id: string;
   action: string;
+  actorKind: string;
   targetId: string;
 }
 interface AuditPage {
@@ -49,7 +50,25 @@ describe('audit events over HTTP', () => {
     expect(second.items[0]?.id).not.toBe(first.items[0]?.id);
     const future = (await events('?from=2999-01-01T00:00:00Z').expect(200)).body as AuditPage;
     expect(future.items).toEqual([]);
-    for (const query of ['?action=DROP%20TABLE', '?limit=101', '?from=yesterday', '?cursor=1'])
+    // What people did: the fixture's own changes, never the system's.
+    const people = (await events('?actorKinds=user,api_token,operator').expect(200))
+      .body as AuditPage;
+    expect(people.items.length).toBeGreaterThan(1);
+    expect(
+      people.items.every((item) => ['user', 'api_token', 'operator'].includes(item.actorKind)),
+    ).toBe(true);
+    const system = (await events('?actorKinds=system,node').expect(200)).body as AuditPage;
+    expect(system.items.every((item) => ['system', 'node'].includes(item.actorKind))).toBe(true);
+    for (const query of [
+      '?action=DROP%20TABLE',
+      '?limit=101',
+      '?from=yesterday',
+      '?cursor=1',
+      '?actorKinds=admin',
+      '?actorKinds=user,',
+      "?actorKinds=user'%20OR%201=1",
+      '?actorKinds=user,user,user,user,user,user',
+    ])
       await events(query).expect(400);
   });
 

@@ -1,3 +1,5 @@
+import type { ActorKind } from '@shipkeep/domain';
+
 import type { AuditRecord } from '../domain/audit-record';
 
 export interface AuditFilter {
@@ -5,6 +7,8 @@ export interface AuditFilter {
   readonly targetType?: string;
   readonly targetId?: string;
   readonly actorId?: string;
+  /** Any of these kinds of actor. */
+  readonly actorKinds?: readonly ActorKind[];
   /** Inclusive lower bound of `createdAt`. */
   readonly from?: Date;
   /** Exclusive upper bound of `createdAt`. */
