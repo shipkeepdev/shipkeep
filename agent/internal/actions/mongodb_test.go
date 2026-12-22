@@ -446,25 +446,40 @@ func TestMongoFindsItsKeyBeforeItStarts(t *testing.T) {
 	}
 }
 
-// What is accepted fills names and passwords alone: the rest of the script stays the same.
+// What is accepted fills names and passwords alone: the rest of the script stays the same. The script
+// expected is the one of placeholders, found nowhere else in it, with these names and this password
+// put in their places. Looking for them in the script instead would take a database named w for the
+// 'w' of its fs.openSync.
 func FuzzConfigureMongo(f *testing.F) {
+	const place, holder, held = "placeholder_database", "placeholder_login", "PlaceholderPlaceholderPlaceholderPlacehold1"
 	f.Add("app", "app", dbPassword1)
 	f.Add("app'; db.dropDatabase(); '", "a\\u0027", "');")
-	f.Fuzz(func(t *testing.T, database, login, password string) {
+	f.Add("w", "app", dbPassword1)
+	f.Add("app", "find", dbPassword1)
+	script := func(t *testing.T, database, login, password string) (string, bool) {
+		t.Helper()
 		req := configureMongoRequest(login, password)
 		req.GetConfigureDatabase().Database = database
 		if _, err := configureDatabase(&databaseSettings{}, req.GetConfigureDatabase()); err != nil {
-			return
+			return "", false
 		}
 		mongo := newFakeMongo()
 		if update := onRedis(t, mongo, nil, req); !succeeded(update) {
 			t.Fatal(update)
 		}
-		plain := newFakeMongo()
-		onRedis(t, plain, nil, configureMongoRequest("app", dbPassword1))
-		same := strings.NewReplacer("'"+database+"'", "'app'", "'"+database+".'", "'app.'", "'"+login+"'", "'app'", password, dbPassword1).Replace(mongo.scripts[0])
-		if same != plain.scripts[0] {
-			t.Fatalf("%q, %q and %q change the script:\n%s", database, login, password, mongo.scripts[0])
+		return mongo.scripts[0], true
+	}
+	f.Fuzz(func(t *testing.T, database, login, password string) {
+		got, accepted := script(t, database, login, password)
+		if !accepted {
+			return
+		}
+		fixed, accepted := script(t, place, holder, held)
+		if !accepted || !strings.Contains(fixed, place) || !strings.Contains(fixed, holder) || !strings.Contains(fixed, held) {
+			t.Fatalf("the placeholders are not in the script:\n%s", fixed)
+		}
+		if want := strings.NewReplacer(place, database, holder, login, held, password).Replace(fixed); got != want {
+			t.Fatalf("%q, %q and %q change the script:\n%s", database, login, password, got)
 		}
 	})
 }
