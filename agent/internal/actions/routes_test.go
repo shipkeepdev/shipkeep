@@ -532,7 +532,7 @@ func TestARouteRestoreDoesNotWaitForTheDrainOfTheSwitch(t *testing.T) {
 		case <-release:
 			return nil
 		case <-ctx.Done():
-			return ctx.Err() //nolint:wrapcheck // the test's own wait
+			return ctx.Err()
 		}
 	}
 	d := &Dispatcher{Journal: open(t), Handlers: RouteHandlers(router, router.containers, nil, sleep), Epoch: func() uint64 { return 3 }}
