@@ -92,10 +92,12 @@ export async function browserApp(
         // Only this isolated self-signed HTTPS fixture; production TLS validation is unchanged.
         ignoreHTTPSErrors: true,
         viewport: { width: 1440, height: 1000 },
+        // Nothing leaves the loopback: every other host goes to a proxy that is not there. Not
+        // through request interception (`context.route`): with it, Chromium failed the stylesheet
+        // of a page loaded right after another with net::ERR_TOO_MANY_RETRIES, 3 times out of 4,
+        // and the page rendered without style (#748). A test may still route requests itself.
+        proxy: { server: 'http://127.0.0.1:9', bypass: 'localhost' },
       });
-      await context.route('**/*', (route) =>
-        new URL(route.request().url()).origin === origin ? route.continue() : route.abort(),
-      );
       context.setDefaultTimeout(15_000);
       return context;
     };

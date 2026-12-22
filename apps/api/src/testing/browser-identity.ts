@@ -5,6 +5,9 @@ import type { Locator, Page } from 'playwright';
 // What runs in the page, which this Node project's types do not describe.
 declare const document: {
   getAnimations: () => { playState: string }[];
+  querySelectorAll: (
+    selector: 'link[rel="stylesheet"]',
+  ) => Iterable<{ sheet: unknown; href: string }>;
   fonts: {
     status: string;
     addEventListener: (type: 'loadingdone', listener: () => void) => void;
@@ -139,6 +142,15 @@ async function violations(page: Page, axe: () => AxeBuilder): Promise<string[]> 
   const attempts: string[] = [];
   for (let attempt = 1; ; attempt++) {
     await settled(page);
+    // A page whose stylesheet did not load fails on contrast and target sizes that say nothing of
+    // it (#748): say so instead.
+    const unstyled = await page.evaluate(() =>
+      [...document.querySelectorAll('link[rel="stylesheet"]')]
+        .filter((link) => !link.sheet)
+        .map((link) => new URL(link.href).pathname),
+    );
+    if (unstyled.length)
+      throw new Error(`The page has no style: ${unstyled.join(', ')} did not load.`);
     const moved = await page.evaluateHandle(() => {
       const seen = { moved: false };
       const note = () => {
