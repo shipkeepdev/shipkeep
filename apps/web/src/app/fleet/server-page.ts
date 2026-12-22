@@ -392,6 +392,8 @@ export class ServerPage {
       untracked(() => {
         this.node.set(null);
         this.editing.set(null);
+        // A save under way for the server before ends with its editor: nothing would clear it.
+        this.addressesSaving.set(false);
         this.replicas.set(null);
         this.volumes.set(null);
         this.state.set('loading');
