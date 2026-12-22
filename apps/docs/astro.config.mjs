@@ -20,6 +20,13 @@ export default defineConfig({
         alt: 'Shipkeep',
       },
       favicon: '/favicon.svg',
+      // The picture shown when a page of the documentation is shared. Starlight writes the other tags.
+      head: [
+        ['og:image', 'https://docs.shipkeep.dev/og.jpg'],
+        ['og:image:width', '1200'],
+        ['og:image:height', '630'],
+        ['og:image:alt', 'Shipkeep documentation, over a container ship at night.'],
+      ].map(([property, content]) => ({ tag: 'meta', attrs: { property, content } })),
       social: [
         { icon: 'github', label: 'GitHub', href: 'https://github.com/shipkeepdev/shipkeep' },
       ],
