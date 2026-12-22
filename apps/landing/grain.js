@@ -255,6 +255,8 @@ void main(){
       () => (narrow.matches ? 0.8125 : 0.7805),
       all('.hb .pill,.hb h1,.hb .lead,.hb .ctas,.hb .hsp'),
     );
+  const deck = document.querySelector('.deck');
+  if (deck) scene(deck, () => (narrow.matches ? 0.655 : 0.38), all('.ab>*'));
   const sea = document.querySelector('.sea');
   if (sea) scene(sea, () => 0.554, all('.fc ul,.fb .word,.fb .dim').slice(0, 8));
 

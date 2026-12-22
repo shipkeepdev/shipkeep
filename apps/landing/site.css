@@ -50,8 +50,8 @@ html{transition:filter 250ms}
 html[data-theme="light"]{filter:invert(1)}
 html[data-theme="light"] .glow{display:none}
 /* The page is black, white and grey, and inverts itself in light mode. What has colours of its own is inverted back, which gives them
-   whole: a sponsor's mark, its offer, the demo's ship. A hue-rotate beside the invert would clip the bright ones. */
-html[data-theme="light"] :is(.hsp .sp-l,.stub,.steel,.aboard .card,.scene,.sea,.floor,.keyart :is(img,canvas,.glint)){filter:invert(1)}
+   whole: a sponsor's mark, its offer, the pictures. A hue-rotate beside the invert would clip the bright ones. */
+html[data-theme="light"] :is(.hsp .sp-l,.stub,.steel,.deck,.scene,.sea,.floor,.keyart :is(img,canvas,.glint)){filter:invert(1)}
 html[data-theme="light"] .floor.far{filter:contrast(.32) brightness(1.5) invert(1)}
 html[data-theme="light"] .hsp .sp-d{display:none}
 html[data-theme="light"] .hsp .sp-l{display:block}
@@ -200,7 +200,8 @@ a.step .v .ti{margin-left:5px;font-size:14px;vertical-align:-2px}
 .node .mono{font-size:12.5px}
 .node .dim{font-size:11.5px}
 .callout{margin-top:22px;max-width:420px;padding:12px 16px;border:1px dashed #8E8E94;font-size:13.5px;line-height:1.5;text-align:left}
-.feats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:1px;background:#232326;border:1px solid #232326}
+.feats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:1px;border:1px solid #232326}
+.feats>.feat{box-shadow:0 0 0 1px #232326}
 .feat{padding:32px}
 .feat .ti{font-size:26px;color:#D6D6DA}
 .feat h3{margin-top:20px}
@@ -295,11 +296,13 @@ a.step .v .ti{margin-left:5px;font-size:14px;vertical-align:-2px}
 .cmp-note p+p{margin-top:6px}
 .cmp-note a{color:#A6A6AC;text-decoration:underline;text-underline-offset:2px}
 
-/* The live demo: the ship of the first screen, this time for real. */
-.aboard img{display:block;width:100%;height:auto}
-.ab{position:absolute;inset:0 0 auto;display:flex;flex-direction:column;align-items:flex-start;gap:14px;padding:clamp(28px,4.4vw,56px) clamp(24px,4.6vw,60px) 90px;background:linear-gradient(180deg,rgba(0,0,0,.72),rgba(0,0,0,.42) 58%,transparent)}
+/* The live demo, seen from the bridge of the ship: the visitor is aboard. */
+.aboard .card{isolation:isolate;display:flex;flex-direction:column;justify-content:center;aspect-ratio:2448/1000}
+.deck{position:absolute;inset:0;z-index:-1;background:url(/art/aboard-night.webp) 100% 100%/cover no-repeat}
+html[data-theme="light"] .deck{background-image:url(/art/aboard-day.webp)}
+.ab{display:flex;flex-direction:column;align-items:flex-start;gap:14px;padding:32px clamp(24px,4.6vw,60px)}
 .ab h2{font-size:clamp(34px,5vw,64px);font-weight:400;line-height:1;letter-spacing:-.045em}
-.ab p{max-width:430px;font-size:17px;line-height:1.5;color:#E6E6E9;text-wrap:pretty}
+.ab p{max-width:min(430px,34vw);font-size:17px;line-height:1.5;color:#E6E6E9;text-wrap:pretty}
 .ab .btn{margin-top:8px;display:inline-flex;align-items:center;gap:8px}
 
 /* Offers */
@@ -439,7 +442,7 @@ a.step .v .ti{margin-left:5px;font-size:14px;vertical-align:-2px}
 .fc h2{font-size:19px;font-weight:600;color:#9E9E9F;margin-bottom:16.5px}
 .fc ul{display:flex;flex-direction:column;gap:11px}
 .fc a{font-size:18px;letter-spacing:0.03em;color:#FFFFFF}
-.scene>canvas,.sea>canvas{position:absolute;inset:0;display:block;width:100%;height:100%}
+:is(.scene,.deck,.sea)>canvas{position:absolute;inset:0;display:block;width:100%;height:100%}
 .sea{position:relative;height:clamp(220px,22.2vw,500px);margin-top:-160px;background:#000 url(/art/sea-night.webp) 80% 100%/cover no-repeat}
 html[data-theme="light"] .sea{background:#fff url(/art/sea-day.webp) 80% 100%/cover no-repeat}
 .fc a,.fc h2{text-shadow:0 0 10px #000,0 0 3px #000}
@@ -482,7 +485,7 @@ h1{font-size:34px;letter-spacing:-0.035em}
 .sec{padding-top:80px}
 .btn{padding:12px 20px;font-size:14px}
 .rail .step{padding:12px 10px}
-.hb{padding:30px 16px 250px;gap:18px}
+.hb{padding:30px 16px max(250px,58vw);gap:18px}
 .scene{background-image:url(/art/hero-night-phone.webp)}
 .lamps{background-image:url(/art/hero-night-phone-lamps.webp)}
 html[data-theme="light"] .scene{background-image:url(/art/hero-day-phone.webp)}
@@ -490,11 +493,11 @@ html[data-theme="light"] .scene{background-image:url(/art/hero-day-phone.webp)}
 .steps>a.step{display:flex;align-items:center;justify-content:space-between;padding:14px 16px;border-left:0;border-top:1px solid #232326}
 .steps>a.step .k{font-size:12px}
 .steps>a.step .v{margin:0;font-size:15px}
-.aboard .card{display:flex;flex-direction:column;background:#2B2B32}
-.aboard picture{position:relative;margin-top:-34px}
-.aboard picture::after{content:"";position:absolute;inset:0 0 auto;height:55%;background:linear-gradient(#2B2B32,transparent)}
-.ab{order:-1;position:relative;z-index:1;gap:12px;padding:28px 22px 0;background:none}
-.ab p{font-size:16px}
+.aboard .card{justify-content:flex-start;aspect-ratio:auto;min-height:clamp(600px,154vw,860px)}
+.deck{background-image:url(/art/aboard-night-phone.webp)}
+html[data-theme="light"] .deck{background-image:url(/art/aboard-day-phone.webp)}
+.ab{gap:12px;padding:30px 22px}
+.ab p{max-width:330px;font-size:16px}
 .offer{padding:18px}
 .off{flex-direction:column;align-items:flex-start;gap:16px;padding:38px 30px 24px}
 .off .pct{font-size:88px}
