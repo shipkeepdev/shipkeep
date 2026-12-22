@@ -384,6 +384,33 @@ describe('the forms of the configuration', () => {
     expect(page.text()).toContain('Pull request #12 opened.');
   });
 
+  it('leaves alone what was put back while the latest file could not be read', async () => {
+    const page = setup(git, 'placement');
+    await page.settle();
+    await page.press('Edit settings');
+    await page.type('Replicas', '3');
+    page.show('general');
+    await page.settle();
+    await page.type('Exposed port', '8080');
+    page.api.previewRepositoryConfig.mockRejectedValueOnce(
+      new IdentityRequestError(409, 0, { code: 'config_file_changed' }),
+    );
+    await page.press('Review changes');
+    const file = await page.api.repositoryConfig();
+    page.api.repositoryConfig.mockRejectedValueOnce(new Error('unreachable'));
+    await page.press('Load latest version');
+    await page.type('Exposed port', '3000');
+    page.api.repositoryConfig.mockResolvedValueOnce({
+      ...file,
+      blobSha: 'e'.repeat(40),
+      text: FILE.replace('3000', '9000'),
+    });
+    await page.press('Try again');
+    expect((page.field('Exposed port') as HTMLInputElement).value).toBe('9000');
+    expect(page.text()).toContain('1 change to shipkeep.yml');
+    expect(page.text()).toContain('Latest version loaded, with your changes on it.');
+  });
+
   it('says when no form can start from the file of the repository', async () => {
     const page = setup(git, 'placement');
     page.api.repositoryConfig.mockRejectedValueOnce(new Error('unreachable'));

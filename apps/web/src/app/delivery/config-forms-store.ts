@@ -169,8 +169,9 @@ export class ConfigFormsStore {
     );
   }
 
+  /** After a failed read. That of a conflict's latest version goes on as `reload` does. */
   readAgain(): void {
-    void this.git.load(true);
+    void (this.conflict() ? this.reload() : this.git.load(true));
   }
 
   private async work(steps: () => Promise<void>): Promise<void> {

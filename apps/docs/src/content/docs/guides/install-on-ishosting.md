@@ -112,7 +112,7 @@ On 21 and 22 December 2026, on a Medium VPS in Germany (Ubuntu 24.04, IPv4 only)
 
 - the installation from the bundle of `v0.1.0-beta.5`, in 3 minutes 54 seconds, with its public certificate;
 - the upgrade to `0.1.0-beta.6` from the web interface, in 30 seconds, of which the interface was unavailable for about 14 while the application kept answering;
-- an upgrade whose service we killed during its check, then started again by hand: it put the previous release back in 20 seconds. From `0.1.0-beta.7` on, that service [starts again by itself](/start/install/#upgrade);
+- an upgrade whose service we killed during its check, then started again by hand: it put the previous release back in 20 seconds. The service of `0.1.0-beta.7` or later starts again by itself, and [Upgrade](/start/install/#upgrade) says how an older installation gets it;
 - a restart of the server, after which everything answered again within 42 seconds.
 
 If something differs on yours, open a [test report](https://github.com/shipkeepdev/shipkeep/issues/new?template=test-report.yml).

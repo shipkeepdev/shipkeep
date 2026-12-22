@@ -60,6 +60,10 @@ function setIn(config: ShipkeepConfig, path: string, value: unknown): void {
   set(config as unknown as Node, keysOf(path));
 }
 
+/** The number a numeric field holds, or null when it holds something else. */
+const numberIn = (written: string): number | null =>
+  /^\d{1,9}$/.test(written) ? Number(written) : null;
+
 const text = (value: FieldValue): string => (typeof value === 'string' ? value.trim() : '');
 
 /** `required`: an empty value stays in the document, for the validator to name the field. */
@@ -81,8 +85,8 @@ function textField(
     },
     write: (config, value) => {
       const written = text(value);
-      const number = options.numeric && /^\d{1,9}$/.test(written);
-      setIn(config, path, number ? Number(written) : written || (required ? '' : undefined));
+      const number = options.numeric ? numberIn(written) : null;
+      setIn(config, path, number ?? (written || (required ? '' : undefined)));
     },
   };
 }
@@ -358,9 +362,11 @@ const isCommand = (field: ConfigField): boolean => field.path.endsWith('/command
 
 /** Whether two values of a field would write the same thing. */
 export function sameValue(field: ConfigField, a: FieldValue, b: FieldValue): boolean {
-  // A command by its words. One with an open quote has none: its text stays, never equal to words.
-  const written = (value: FieldValue) =>
-    JSON.stringify((isCommand(field) ? parseCommand(text(value)) : null) ?? tidy(value));
+  // A command by its words, a number by its value. What is neither, such as a command with an open
+  // quote, stays as its text, which equals no words and no number.
+  const parsed = (value: FieldValue) =>
+    isCommand(field) ? parseCommand(text(value)) : field.numeric ? numberIn(text(value)) : null;
+  const written = (value: FieldValue) => JSON.stringify(parsed(value) ?? tidy(value));
   return written(a) === written(b);
 }
 

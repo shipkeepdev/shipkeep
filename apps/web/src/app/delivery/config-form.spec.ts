@@ -121,6 +121,10 @@ describe('applyEdits', () => {
     // A quote left open writes nothing, and is still a change to correct.
     expect(same('/run/command', '', '"')).toBe(false);
     expect(same('/build/context', 'a b', 'a  b')).toBe(false);
+    expect(same('/run/port', '3000', ' 03000 ')).toBe(true);
+    // Not a number: it stays as typed, for the review to refuse it.
+    expect(same('/run/port', '3000', '3000x')).toBe(false);
+    expect(same('/run/port', '', '0')).toBe(false);
   });
 
   it('removes a release with its command, which it cannot do without', () => {
