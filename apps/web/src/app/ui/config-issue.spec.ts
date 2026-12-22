@@ -1,3 +1,5 @@
+import { CONFIG_FORMS } from '../delivery/config-form';
+
 import { frenchIssue } from './config-issue';
 
 describe('configuration messages in French (#273)', () => {
@@ -50,6 +52,20 @@ describe('configuration messages in French (#273)', () => {
       ['document exceeds 65536 bytes', 'le document dépasse 65536 octets'],
     ];
     for (const [english, french] of cases) expect(frenchIssue(english)).toBe(french);
+  });
+
+  it('knows what every form of the configuration says of a wrong value', () => {
+    const said = Object.values(CONFIG_FORMS)
+      .flat()
+      .flatMap(({ expected }) => expected ?? []);
+    expect(said.length).toBeGreaterThan(10);
+    for (const message of [
+      ...said,
+      'has a quote that is never closed',
+      'has a value without a name',
+      'is there twice',
+    ])
+      expect(frenchIssue(message), message).not.toBeNull();
   });
 
   it('leaves unknown messages, such as YAML parser ones, as written', () => {

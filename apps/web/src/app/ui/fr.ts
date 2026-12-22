@@ -1,9 +1,62 @@
 // French texts of the interface, keyed by the English source text. English is the source language
 // (CLAUDE.md); the French copy comes from the design. A text without an entry shows in English.
 export const FR: Readonly<Record<string, string>> = {
+  'Add a domain': 'Ajouter un domaine',
+  'Add a label': 'Ajouter un label',
+  'Add a secret': 'Ajouter un secret',
+  'Add a variable': 'Ajouter une variable',
+  'Answers 2xx or 3xx to GET when the application is ready':
+    'Répond 2xx ou 3xx à GET quand l’application est prête',
+  'Bad answers in a row': 'Mauvaises réponses d’affilée',
+  'Correct shipkeep.yml': 'Corriger shipkeep.yml',
+  'Directory of the repository the image is built from':
+    'Répertoire du dépôt d’où l’image est construite',
+  Discard: 'Abandonner',
+  'Edit settings': 'Modifier les réglages',
+  'Empty: the image default. No shell reads it: quote an argument that has a space':
+    'Vide : celle de l’image. Aucun shell ne la lit : mettez entre guillemets un argument qui contient une espace',
+  'Good answers in a row': 'Bonnes réponses d’affilée',
+  'Inside the build context': 'Dans le contexte de build',
+  'Latest version loaded, with your changes on it. Review them again.':
+    'Dernière version chargée, avec vos changements dessus. Vérifiez-les à nouveau.',
+  'Latest version loaded. These changes no longer apply to it and were left out: {names}.':
+    'Dernière version chargée. Ces changements ne s’y appliquent plus et ont été laissés de côté : {names}.',
+  'line {n}': 'ligne {n}',
+  'Names only. Their values are set in the environment, under Variables and secrets':
+    'Les noms seulement. Leurs valeurs se règlent dans l’environnement, sous Variables et secrets',
+  'No change yet': 'Aucun changement pour l’instant',
+  'node: on as many servers as possible': 'node : sur autant de serveurs que possible',
+  'Only on servers that have all of them': 'Seulement sur les serveurs qui les ont tous',
+  'Only on these. Empty: any server': 'Seulement sur ceux-ci. Vide : n’importe quel serveur',
+  'Point each one at a server that runs the application: the certificate follows':
+    'Faites pointer chacun vers un serveur qui exécute l’application : le certificat suit',
+  'Reading the file in the repository…': 'Lecture du fichier dans le dépôt…',
+  'Recreate stops the previous release first: a short interruption':
+    'recreate arrête d’abord la version précédente : une courte interruption',
+  'Saving deploys nothing: press Deploy when you are ready to apply it.':
+    'L’enregistrement ne déploie rien : cliquez sur Déployer quand vous voulez l’appliquer.',
+  'The configuration changed since you opened it. Your changes have been kept.':
+    'La configuration a changé depuis que vous l’avez ouverte. Vos changements sont conservés.',
+  'The container writes only to /tmp and to its volumes':
+    'Le conteneur n’écrit que dans /tmp et dans ses volumes',
+  'The file changed in the repository since you opened it. Your changes have been kept.':
+    'Le fichier a changé dans le dépôt depuis que vous l’avez ouvert. Vos changements sont conservés.',
+  'The file in the repository is not a valid configuration, so no form can start from it.':
+    'Le fichier du dépôt n’est pas une configuration valide : aucun formulaire ne peut partir de lui.',
+  'The one the application listens on, in its container':
+    'Celui sur lequel l’application écoute, dans son conteneur',
+  'Without it, a replica gets traffic as soon as it runs':
+    'Sans lui, un réplica reçoit du trafic dès qu’il s’exécute',
+  'Written in shipkeep.yml, where everybody who reads the file sees them. A password goes in a secret':
+    'Écrites dans shipkeep.yml, où tous ceux qui lisent le fichier les voient. Un mot de passe va dans un secret',
   '{engine} keeps its data in memory: {size} of this is for it. Once that is full, it refuses writes and still reads.':
     '{engine} garde ses données en mémoire : {size} de celle-ci leur sont réservés. Une fois cette part pleine, les écritures sont refusées et les lectures continuent.',
+  '{field}, line {n}': '{field}, ligne {n}',
+  '{field}, name of line {n}': '{field}, nom de la ligne {n}',
+  '{field}, value of line {n}': '{field}, valeur de la ligne {n}',
   '{free} left of {total}': '{free} libres sur {total}',
+  '{n} change to shipkeep.yml': '{n} changement dans shipkeep.yml',
+  '{n} changes to shipkeep.yml': '{n} changements dans shipkeep.yml',
   '{n} more volumes from 80 % of their size': '{n} autres volumes à partir de 80 % de leur taille',
   '{name}: disk {percent} % full': '{name} : disque plein à {percent} %',
   '{name}: volume {percent} % full': '{name} : volume plein à {percent} %',
@@ -1262,7 +1315,7 @@ export const FR: Readonly<Record<string, string>> = {
     'Votre mot de passe est requis : {name} retrouve ce que cette organisation permet à un serveur.',
   'If this address can receive email, a verification code is on its way. Check your inbox and spam folder.':
     'Si cette adresse peut recevoir des e-mails, un code de vérification arrive. Vérifiez la boîte de réception et les spams.',
-  'Ignored at startup': 'Ignoré au lancement',
+  'Failures during it do not count': 'Les échecs pendant ce délai ne comptent pas',
   Image: 'Image',
   'In place': 'En place',
   'In-memory key-value store: cache, queue, sessions.':
@@ -2685,7 +2738,8 @@ export const FR: Readonly<Record<string, string>> = {
     'Commité sur {branch}. Son push déploie le changement, sauf si l’environnement est protégé.',
   'Changes to write': 'Changements à écrire',
   '− In the repository · + Written': '− Dans le dépôt · + Écrit',
-  '⋯ {count} unchanged lines': '⋯ {count} lignes inchangées',
+  '⋯ {n} unchanged line': '⋯ {n} ligne inchangée',
+  '⋯ {n} unchanged lines': '⋯ {n} lignes inchangées',
   'It is committed to {branch}. If {branch} is protected, a pull request is opened instead.':
     'Il est commité sur {branch}. Si {branch} est protégée, une pull request est ouverte à la place.',
   'It goes to a branch of its own, in a pull request into {branch}.':

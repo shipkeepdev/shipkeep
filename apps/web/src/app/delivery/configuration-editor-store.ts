@@ -31,6 +31,10 @@ export class ConfigurationEditorStore {
   });
 
   open(environment: EnvironmentRef, application: Application): void {
+    const held = this.current();
+    // The page hands back what was just saved here: its draft and its message stay.
+    if (held?.id === application.id && held.configSha === application.configSha && this.notice())
+      return;
     this.runner.reset();
     this.environment = environment;
     this.current.set(application);

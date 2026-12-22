@@ -474,6 +474,9 @@
     outline: 2px solid var(--color-rose);
     outline-offset: 2px;
   }
+  .alert-ok:focus {
+    outline-color: oklch(0.78 0.13 155 / 0.55);
+  }
   .skip-link {
     @apply fixed top-3 left-3 z-50 -translate-y-24 rounded-md bg-fg px-4 py-3 text-black;
   }

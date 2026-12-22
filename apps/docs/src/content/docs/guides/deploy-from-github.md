@@ -7,8 +7,8 @@ sidebar:
 
 An application created from a GitHub repository takes its `shipkeep.yml` from that repository. Shipkeep builds its image from the repository, deploys each push to its branch, and writes a change made in the web UI back to the repository, as a pull request or a commit.
 
-:::caution[Not yet tested against github.com]
-Deploying from GitHub has been tested against a stand-in for GitHub, not yet against github.com. Builds have run against a real BuildKit in continuous integration, not yet on a real server. The [README](https://github.com/shipkeepdev/shipkeep#what-works-today) keeps this status up to date.
+:::note[What has been tested]
+On real servers, with github.com itself: the organization's App created and installed, a public and a private repository built with their Dockerfile, a push that deploys, and the state shown on the commit. Railpack and Nixpacks have built in continuous integration only, and a pull request opened from the web UI has been tested against a stand-in for GitHub. The [README](https://github.com/shipkeepdev/shipkeep#what-works-today) keeps this status up to date.
 :::
 
 ## Before you start

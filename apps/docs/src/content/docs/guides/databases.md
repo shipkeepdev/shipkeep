@@ -8,7 +8,7 @@ sidebar:
 Shipkeep runs databases on your servers, next to your applications. Each one is a container of the engine's official image, with a volume for its data. Shipkeep makes its password, gives it to the applications that need it, and [backs the data up](/guides/back-up-and-restore/) to a storage of yours.
 
 :::note[New, and not tried on real servers yet]
-New in `v0.1.0-beta.4`. It is tested with real engines, a real Docker and an S3 storage, in continuous integration. With `v0.1.0-beta.6`, on a real server with a real S3-compatible bucket, every engine was backed up; PostgreSQL was restored into a new database and in place, MySQL, MariaDB and Redis in place, each read back with what it held at the backup. A MongoDB restore has not run on a real server yet.
+New in `v0.1.0-beta.4`. It is tested with real engines, a real Docker and an S3 storage, in continuous integration. With `v0.1.0-beta.6`, on a real server with a real S3-compatible bucket, every engine was backed up; PostgreSQL was restored into a new database and in place, MySQL, MariaDB and Redis in place, and MongoDB into a new database, each read back with what it held at the backup.
 :::
 
 | Engine     | Versions   | Least memory | Least disk |
