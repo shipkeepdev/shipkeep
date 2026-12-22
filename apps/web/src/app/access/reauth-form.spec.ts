@@ -1,11 +1,11 @@
 import { ChangeDetectionStrategy, Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { FormControl, FormGroup } from '@angular/forms';
+import { FormGroup } from '@angular/forms';
 
 import { ShellContext } from '../shell/shell-context';
 import { I18n } from '../ui/i18n';
 
-import { ReauthForm } from './reauth-form';
+import { ReauthForm, reauthControls } from './reauth-form';
 
 @Component({
   imports: [ReauthForm],
@@ -13,10 +13,7 @@ import { ReauthForm } from './reauth-form';
   template: `<sk-reauth-form [form]="form" prefix="grant" label="Give role" [send]="send" />`,
 })
 class Host {
-  readonly form = new FormGroup({
-    password: new FormControl('', { nonNullable: true }),
-    code: new FormControl('', { nonNullable: true }),
-  });
+  readonly form = new FormGroup(reauthControls());
   readonly sent: unknown[] = [];
   readonly send = (proof: unknown): Promise<void> => {
     this.sent.push(proof);
@@ -25,10 +22,10 @@ class Host {
 }
 
 describe('the form that asks for a fresh password and second factor', () => {
-  function open(mfa: boolean | null) {
+  function open(mfa: boolean | null, state = signal(mfa)) {
     TestBed.configureTestingModule({
       imports: [Host],
-      providers: [{ provide: ShellContext, useValue: { mfa: signal(mfa) } }],
+      providers: [{ provide: ShellContext, useValue: { mfa: state } }],
     });
     TestBed.inject(I18n).use('en');
     const fixture = TestBed.createComponent(Host);
@@ -63,6 +60,21 @@ describe('the form that asks for a fresh password and second factor', () => {
     const { root, type, submit } = open(false);
     expect(root.querySelector('#grant-code')).toBeNull();
     type('grant-password', 'correct horse battery staple');
+    expect(submit()?.disabled).toBe(false);
+  });
+
+  it('forgets a code typed before the account turned out to have no second factor', () => {
+    const mfa = signal<boolean | null>(null);
+    const { root, type, submit, fixture } = open(null, mfa);
+    type('grant-password', 'correct horse battery staple');
+    // Not a valid code: the form waits for a correct one, or none.
+    type('grant-code', '123');
+    expect(submit()?.disabled).toBe(true);
+    mfa.set(false);
+    TestBed.tick();
+    fixture.detectChanges();
+    expect(root.querySelector('#grant-code')).toBeNull();
+    expect(fixture.componentInstance.form.controls.code.value).toBe('');
     expect(submit()?.disabled).toBe(false);
   });
 

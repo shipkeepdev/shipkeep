@@ -44,6 +44,7 @@ export function applicationStatus(
   deployments: readonly (Pick<Deployment, 'state'> & {
     readonly stop?: boolean;
     readonly maintenance?: Deployment['maintenance'];
+    readonly recreate?: boolean;
   })[],
 ): ApplicationStatus | null {
   const latest = deployments.at(0);
@@ -52,6 +53,9 @@ export function applicationStatus(
   const finished = ['succeeded', 'failed', 'cancelled', 'rolled_back'].includes(latest.state);
   const serving = deployments.find((deployment) => deployment.state === 'succeeded');
   if (!finished || !serving) return { ...outcome, last: null };
+  // A failed recreate stopped the release before it (ADR 0038), and putting it back may have been
+  // refused: nothing here says it serves again, so the failure is what shows.
+  if (latest.state === 'failed' && latest.recreate) return { ...outcome, last: null };
   return {
     ...deploymentStatus(serving.state, serving.stop, serving.maintenance),
     last: serving === latest ? null : outcome.label,

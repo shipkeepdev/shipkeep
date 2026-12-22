@@ -7,6 +7,7 @@ import {
   inject,
   input,
   signal,
+  untracked,
 } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
@@ -504,6 +505,13 @@ export class ServersPage {
   ];
 
   constructor() {
+    // A code typed before the account was known to have no second factor goes with its field.
+    effect(() => {
+      if (this.shell.mfa() === false)
+        untracked(() => {
+          this.join.controls.totp.reset('');
+        });
+    });
     recoverOnEdit(this.join, this.runner);
     effect(() => {
       this.organizationId();

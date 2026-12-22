@@ -1,4 +1,12 @@
-import { ChangeDetectionStrategy, Component, effect, inject, input, output } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  effect,
+  inject,
+  input,
+  output,
+  untracked,
+} from '@angular/core';
 import { FormControl, type FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 
 import { passwordValidator } from '../identity/auth-form-store';
@@ -106,6 +114,14 @@ export class ReauthForm {
   readonly done = output();
 
   constructor() {
+    // A code typed while the second factor was not known yet goes once the account has none: the
+    // field is no longer shown, and its value must not keep the form invalid or be sent.
+    effect(() => {
+      if (this.shell.mfa() === false)
+        untracked(() => {
+          this.controls().code.reset('');
+        });
+    });
     effect((onCleanup) => {
       const subscription = this.form().valueChanges.subscribe(() => {
         if (this.runner.restartRequired()) this.runner.reset();

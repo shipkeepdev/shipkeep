@@ -275,6 +275,13 @@ export class NodeReadoptions {
   });
 
   constructor() {
+    // A code typed before the account was known to have no second factor goes with its field.
+    effect(() => {
+      if (this.shell.mfa() === false)
+        untracked(() => {
+          this.proof.controls.totp.reset('');
+        });
+    });
     effect(() => {
       this.organizationId();
       untracked(() => {

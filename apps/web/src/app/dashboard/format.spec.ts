@@ -103,6 +103,18 @@ describe('what an application does now', () => {
     ).toMatchObject({ label: 'in maintenance', last: 'failed' });
   });
 
+  it('never says live after a failed recreate, which stopped the release before it', () => {
+    expect(applicationStatus([{ ...live, state: 'failed', recreate: true }, live])).toMatchObject({
+      label: 'failed',
+      last: null,
+    });
+    // A failed rolling deployment left the release before it serving.
+    expect(applicationStatus([{ ...live, state: 'failed', recreate: false }, live])).toMatchObject({
+      label: 'live',
+      last: 'failed',
+    });
+  });
+
   it('says how the only deployments ended when none succeeded, and nothing without any', () => {
     expect(applicationStatus([{ ...live, state: 'failed' }])).toMatchObject({
       label: 'failed',
