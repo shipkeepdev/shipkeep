@@ -1,5 +1,5 @@
 import { DOCUMENT } from '@angular/common';
-import { inject, Injectable } from '@angular/core';
+import { inject, Injectable, untracked } from '@angular/core';
 import { type components, createShipkeepClient } from '@shipkeep/api-client';
 
 import {
@@ -36,10 +36,12 @@ export class WorkspaceApi {
     fetch: async (input: Request) => {
       // Before it is sent: a refusal of a request older than the last acceptance raises nothing.
       const generation = this.legal.generation();
+      // Untracked: an effect that sends a request must not send it again once the account is known.
+      const account = untracked(this.shown.id);
       return this.legal.observe(
         await this.shown.observe(
           await this.send(
-            browserRequest(input, this.origin, this.document.cookie, undefined, this.shown.id()),
+            browserRequest(input, this.origin, this.document.cookie, undefined, account),
           ),
         ),
         generation,

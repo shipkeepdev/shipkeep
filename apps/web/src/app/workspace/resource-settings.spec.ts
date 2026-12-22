@@ -4,6 +4,7 @@ import { RouterTestingHarness } from '@angular/router/testing';
 
 import { appRoutes } from '../app.routes';
 import { IDENTITY_FETCH } from '../identity/identity-api';
+import { ShownAccount } from '../identity/shown-account';
 import { choose as pick, valueOf } from '../ui/select-testing';
 
 const ORG = '0190f5a8-7b1c-7e2d-8f3a-0000000000aa';
@@ -171,6 +172,25 @@ describe('resource settings', () => {
     await harness.navigateByUrl(`/orgs/${ORG}/organization`);
     await settle();
     expect(element().querySelector('.note-warn')).toBeNull();
+  });
+
+  // The page reads its organization before the session has answered (#692 names the account in every
+  // request): the account, once known, must not have it read again over what was typed meanwhile.
+  it('keeps what is typed when the session answers after the organization', async () => {
+    let reads = 0;
+    routes[`GET ${ORG_PATH}`] = () => {
+      reads += 1;
+      return json(organization);
+    };
+    await harness.navigateByUrl(`/orgs/${ORG}/organization`);
+    await settle();
+    fill('organization-settings-slug', 'other');
+    const before = reads;
+    TestBed.inject(ShownAccount).id.set('0190f5a8-7b1c-7e2d-8f3a-0000000000ee');
+    await settle();
+    expect(control('organization-settings-slug').value).toBe('other');
+    expect(saveButton().disabled).toBe(false);
+    expect(reads).toBe(before);
   });
 
   it('refuses names and slugs the API would refuse', async () => {
