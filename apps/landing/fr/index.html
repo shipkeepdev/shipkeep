@@ -120,8 +120,6 @@
 <link rel="stylesheet" href="/site.css">
 <script src="/theme.js"></script>
 <script src="/site.js" defer></script>
-<script src="/hero-art.js" defer></script>
-<script src="/footer-art.js" defer></script>
 </head>
 <body>
 <p id="sk-status" role="status">En développement : essayez la <a href="https://docs.shipkeep.dev/start/install/">bêta v0.1.0</a> sur des serveurs de test. Tout n’est pas encore construit.</p>
@@ -144,8 +142,8 @@
 <div class="rule"></div>
 <main>
 <section class="frame hero" aria-labelledby="hero-t"><div class="card">
+  <div class="scene" id="sk-scene" aria-hidden="true"><div class="lamps"></div></div>
   <div class="hb">
-    <canvas class="art" aria-hidden="true"></canvas>
     <a class="pill" href="https://github.com/shipkeepdev/shipkeep" rel="noopener"><i class="ti ti-brand-open-source" aria-hidden="true"></i>Open source | Apache-2.0</a>
     <h1 id="hero-t">Vos serveurs. Vos clés.</h1>
     <p class="lead">Le PaaS open source qui déploie sur vos machines, sans clé root dans un panneau.</p>
@@ -172,7 +170,7 @@
   <section class="sec" id="anatomie" aria-labelledby="anatomie-t"><h2 id="anatomie-t">Anatomie d’un serveur</h2><p class="sub">Cinq couches, de votre machine Linux jusqu’à l’agent. Elles s’ouvrent une à une.</p>
 <div class="anat box"><span class="cn tl"></span><span class="cn tr"></span><span class="cn bl"></span><span class="cn br"></span>
   <div class="layers"><div class="layer" data-i="0" tabindex="0"><i class="ti ti-brand-ubuntu" aria-hidden="true"></i><div><div class="n">Serveur Linux</div><div class="d">Votre machine, avec systemd.</div></div></div><div class="layer" data-i="1" tabindex="0"><i class="ti ti-brand-docker" aria-hidden="true"></i><div><div class="n">Docker Engine</div><div class="d">Vos apps et bases, chacune dans son conteneur.</div></div></div><div class="layer" data-i="2" tabindex="0"><i class="ti ti-lock" aria-hidden="true"></i><div><div class="n">Caddy</div><div class="d">HTTPS automatique et routage.</div></div></div><div class="layer" data-i="3" tabindex="0"><i class="ti ti-network" aria-hidden="true"></i><div><div class="n">WireGuard</div><div class="d">Prévu : réseau privé entre tous vos serveurs.</div></div></div><div class="layer" data-i="4" tabindex="0"><i class="ti ti-plug-connected" aria-hidden="true"></i><div><div class="n">shipkeep-agent</div><div class="d">Un binaire Go. Il appelle, on ne l’appelle jamais.</div></div></div></div>
-  <div class="fig" role="img" aria-label="Vue éclatée d’un serveur et de ses cinq couches"><div class="cap mono">FIG.01 — srv-fra-2</div><div class="draw" id="sk-anatomy" data-word="couches"></div><div class="foot mono"><span class="ro">srv-fra-2 | 5 couches</span><span>↗ mTLS :7443</span></div></div>
+  <div class="fig" role="img" aria-label="Vue éclatée d’un serveur et de ses cinq couches"><div class="cap mono">FIG.01 — srv-fra-2</div><div class="draw" id="sk-anatomy"><div class="stack"><img class="floor" src="/art/floor-machine.webp" alt="" width="1000" height="720" loading="lazy" decoding="async"><img class="floor" src="/art/floor-docker.webp" alt="" width="1000" height="720" loading="lazy" decoding="async"><img class="floor" src="/art/floor-caddy.webp" alt="" width="1000" height="720" loading="lazy" decoding="async"><img class="floor" src="/art/floor-wire.webp" alt="" width="1000" height="720" loading="lazy" decoding="async"><img class="floor" src="/art/floor-agent.webp" alt="" width="1000" height="720" loading="lazy" decoding="async"></div></div><div class="foot mono"><span class="ro">srv-fra-2 | 5 couches</span><span>↗ mTLS :7443</span></div></div>
 </div></section>
   <section class="sec" id="opensource" aria-labelledby="opensource-t"><h2 id="opensource-t">Un fichier. Toute la prod.</h2><p class="sub">shipkeep.yml vit dans votre dépôt. Chaque ligne déclenche quelque chose.</p>
 <div class="yml box"><span class="cn tl"></span><span class="cn tr"></span><span class="cn bl"></span><span class="cn br"></span>
@@ -228,7 +226,7 @@
   <div class="fb"><span class="word">Shipkeep</span><span class="dim">© 2026 | Apache-2.0</span></div>
   <div class="fc"><div><h2>Démarrer</h2><ul role="list"><li><a href="https://docs.shipkeep.dev/start/install/">Installation</a></li><li><a href="https://docs.shipkeep.dev">Documentation</a></li><li><a href="https://demo.shipkeep.dev">Démo en ligne</a></li><li><a href="https://github.com/shipkeepdev/shipkeep/tree/main/cli" rel="noopener">CLI</a></li><li><a href="https://github.com/shipkeepdev/shipkeep/releases" rel="noopener">Versions</a></li></ul></div><div><h2>Projet</h2><ul role="list"><li><a href="https://github.com/shipkeepdev/shipkeep" rel="noopener">GitHub</a></li><li><a href="https://github.com/shipkeepdev/shipkeep/blob/main/docs/PLAN.md" rel="noopener">Feuille de route</a></li><li><a href="https://github.com/shipkeepdev/shipkeep/blob/main/docs/THREAT_MODEL.md" rel="noopener">Modèle de menace</a></li><li><a href="https://github.com/shipkeepdev/shipkeep/blob/main/CONTRIBUTING.md" rel="noopener">Contribuer</a></li></ul></div><div><h2>Communauté</h2><ul role="list"><li><a href="https://github.com/shipkeepdev/shipkeep/discussions" rel="noopener">Discussions</a></li><li><a href="https://github.com/shipkeepdev/shipkeep/blob/main/CODE_OF_CONDUCT.md" rel="noopener">Code de conduite</a></li><li><a href="https://github.com/shipkeepdev/shipkeep/blob/main/SECURITY.md" rel="noopener">Sécurité</a></li></ul></div></div>
 </footer>
-<div class="sea" aria-hidden="true"><img class="sea-img" src="/sea.webp" alt="" width="1828" height="360" loading="lazy" decoding="async"><canvas class="sea-art"></canvas></div>
+<div class="sea" aria-hidden="true"></div>
 </div>
 </body>
 </html>
