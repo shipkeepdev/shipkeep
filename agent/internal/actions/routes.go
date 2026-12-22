@@ -185,6 +185,9 @@ func upsertRoute(router Router, containers Containers, book *RouteBook, sleep fu
 		{
 			Name:      "drain",
 			RetrySafe: true,
+			// Only a wait: the server's other actions go on meanwhile, a restore of this route
+			// after a cancelled deployment included.
+			Waits: true,
 			Apply: func(ctx context.Context) (journal.Outcome, error) {
 				if replaced {
 					if err := sleep(ctx, drain); err != nil {
@@ -251,6 +254,7 @@ func removeRoute(router Router, book *RouteBook, sleep func(context.Context, tim
 		{
 			Name:      "drain",
 			RetrySafe: true,
+			Waits:     true,
 			Apply: func(ctx context.Context) (journal.Outcome, error) {
 				if err := sleep(ctx, drain); err != nil {
 					return journal.Outcome{}, err

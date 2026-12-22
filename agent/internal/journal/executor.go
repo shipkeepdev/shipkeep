@@ -27,8 +27,13 @@ type Step struct {
 	// Interrupted, for a step that is not retry-safe, is the cause kept when the process stopped
 	// during it, and it is undone.
 	Interrupted string
-	Apply       func(context.Context) (Outcome, error)
-	Compensate  func(context.Context) error
+	// Waits: the step makes no side effect and only waits, as a drain or a health probe does. Its
+	// operation leaves its lane while the step runs and takes it again after, so that the server's
+	// other actions go on meanwhile: a drain of minutes no longer holds every deployment, stop and
+	// route change of its server.
+	Waits      bool
+	Apply      func(context.Context) (Outcome, error)
+	Compensate func(context.Context) error
 }
 
 // Plan is versioned code, never supplied by the network. Changing semantics requires a new Version.
@@ -85,7 +90,7 @@ func (s *Store) execute(ctx context.Context, request Request, plan Plan, notify 
 	}
 	names := map[string]bool{}
 	for _, step := range plan.Steps {
-		if !stepName.MatchString(step.Name) || names[step.Name] || step.Apply == nil || step.Compensate == nil || step.Interrupted != "" && (step.RetrySafe || !validCause(step.Interrupted)) {
+		if !stepName.MatchString(step.Name) || names[step.Name] || step.Apply == nil || step.Compensate == nil || step.Interrupted != "" && (step.RetrySafe || !validCause(step.Interrupted)) || step.Waits && !step.RetrySafe {
 			return Operation{}, errors.New("invalid operation step")
 		}
 		names[step.Name] = true
@@ -107,7 +112,13 @@ func (s *Store) execute(ctx context.Context, request Request, plan Plan, notify 
 			givenUp, recovery = nil, true
 		}
 	}
-	defer func() { <-gate }()
+	// The lane is held but while a step that only waits runs.
+	held := true
+	defer func() {
+		if held {
+			<-gate
+		}
+	}()
 	working, stop := context.WithCancel(ctx)
 	defer stop()
 	if givenUp != nil {
@@ -218,7 +229,20 @@ func (s *Store) execute(ctx context.Context, request Request, plan Plan, notify 
 				_ = advance(cleared)
 				return op, err
 			}
+			if step.Waits {
+				<-gate
+				held = false
+			}
 			result, applyErr := step.Apply(working)
+			if step.Waits {
+				select {
+				case gate <- struct{}{}:
+					held = true
+				case <-ctx.Done():
+					// Left unrecorded: a step that only waits is run again from its start.
+					return op, interrupted()
+				}
+			}
 			if applyErr != nil && ctx.Err() != nil {
 				return op, interrupted()
 			}

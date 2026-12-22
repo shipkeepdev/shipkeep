@@ -144,6 +144,8 @@ func healthCheck(engine Engine, prober Prober, action *agentv1.HealthCheck) (jou
 	return journal.Plan{Version: "health-check-v1", Steps: []journal.Step{{
 		Name:      "probe",
 		RetrySafe: true,
+		// Probes and reads only, for up to 30 minutes: the server's other actions go on meanwhile.
+		Waits: true,
 		Apply: func(ctx context.Context) (journal.Outcome, error) {
 			container, err := managed(ctx, engine, ref)
 			if errors.Is(err, docker.ErrNotFound) {

@@ -788,3 +788,84 @@ func hold(t *testing.T, store *Store, lane Lane) func() {
 	store.gates[lane] <- struct{}{}
 	return func() { <-store.gates[lane] }
 }
+
+// A step that only waits (a drain, a health probe) leaves its lane while it runs: the server's
+// other actions go on meanwhile, and the operation takes the lane again for what follows. Its
+// steps that act still run one at a time with the others'.
+func TestAWaitingStepLeavesItsLane(t *testing.T) {
+	store, err := Open(t.Context(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close() //nolint:errcheck // test cleanup
+	waiting, release := make(chan struct{}), make(chan struct{})
+	var after bool
+	draining := Plan{Version: "v1", Steps: []Step{
+		{Name: "apply", RetrySafe: true, Apply: func(context.Context) (Outcome, error) { return Outcome{}, nil }, Compensate: func(context.Context) error { return nil }},
+		{Name: "drain", RetrySafe: true, Waits: true, Apply: func(context.Context) (Outcome, error) {
+			waiting <- struct{}{}
+			<-release
+			return Outcome{}, nil
+		}, Compensate: func(context.Context) error { return nil }},
+		{Name: "after", RetrySafe: true, Apply: func(context.Context) (Outcome, error) { after = true; return Outcome{}, nil }, Compensate: func(context.Context) error { return nil }},
+	}}
+	operation := func(n int) Request {
+		return Request{ID: fmt.Sprintf("0192f0c0-0000-7000-8000-%012d", n), Key: fmt.Sprintf("key-%d", n), Kind: "upsert_route", PayloadHash: request().PayloadHash}
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := store.Execute(t.Context(), operation(1), draining, nil)
+		done <- err
+	}()
+	<-waiting
+	// While it drains, another action of the same lane runs to its end.
+	bounded, stop := context.WithTimeout(t.Context(), 5*time.Second)
+	defer stop()
+	var ran bool
+	quick := Plan{Version: "v1", Steps: []Step{{Name: "quick", RetrySafe: true,
+		Apply: func(context.Context) (Outcome, error) { ran = true; return Outcome{}, nil }, Compensate: func(context.Context) error { return nil }}}}
+	if op, err := store.Execute(bounded, operation(2), quick, nil); err != nil || op.State != Succeeded || !ran {
+		t.Fatalf("an action waited for a drain: %v %v", op.State, err)
+	}
+	// Once the drain is over, the step after it waits for the lane like any action.
+	release2 := hold(t, store, DefaultLane)
+	close(release)
+	select {
+	case err := <-done:
+		t.Fatalf("the step after the drain ran without the lane: %v", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+	if after {
+		t.Fatal("the step after the drain ran without the lane")
+	}
+	release2()
+	if err := <-done; err != nil || !after {
+		t.Fatalf("the operation did not end: %v, after %v", err, after)
+	}
+	// Stopped while it waits for the lane again, it gives back nothing it does not hold: the
+	// lane still serves the next action.
+	waiting2, proceed := make(chan struct{}), make(chan struct{})
+	stopping, cancel := context.WithCancel(t.Context())
+	draining2 := Plan{Version: "v1", Steps: []Step{{Name: "drain", RetrySafe: true, Waits: true, Apply: func(context.Context) (Outcome, error) {
+		waiting2 <- struct{}{}
+		<-proceed
+		return Outcome{}, nil
+	}, Compensate: func(context.Context) error { return nil }}}}
+	go func() {
+		_, err := store.Execute(stopping, operation(3), draining2, nil)
+		done <- err
+	}()
+	<-waiting2
+	held := hold(t, store, DefaultLane)
+	close(proceed)
+	time.Sleep(50 * time.Millisecond) // it now waits for the lane again
+	cancel()
+	if err := <-done; err == nil {
+		t.Fatal("an operation stopped while it waited for its lane reported success")
+	}
+	held()
+	ran = false
+	if op, err := store.Execute(bounded, operation(4), quick, nil); err != nil || op.State != Succeeded || !ran {
+		t.Fatalf("the lane was lost: %v %v", op.State, err)
+	}
+}

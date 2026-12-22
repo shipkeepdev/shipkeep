@@ -4,6 +4,7 @@
 - Date: 2026-11-27
 - Amends: ADR 0029, ADR 0030
 - Amended: 2026-12-01, a release task's output takes the same path (issue #265)
+- Amended: 2026-12-22, a step that only waits leaves its lane while it runs
 
 ## Context
 
@@ -20,6 +21,7 @@ ADR 0030 runs a build on the server where the application's first replica goes, 
 - This is safe because a build touches nothing the other actions touch. It talks to BuildKit's socket and the registry only, never to the Docker daemon or Caddy.
 - A build is retry-safe as a whole. An agent restart in the middle of one runs it again from its commit, and BuildKit's cache makes that second run short. The second run may still produce another image, for example from a mutable base tag or unpinned packages, and then moves the release's tag to it. Nothing depends on the tag: the action answers the digest of the run that finished, the release records that digest, and pulls use it (ADR 0030).
 - One build per server, not more. BuildKit's resources are those of its own unit, which the installer sets (ADR 0030); two builds at once would share them and both slow down.
+- A step that only waits, with no side effect, leaves its lane while it runs and takes it again after (amended 2026-12-22). A route's drain and a health probe are such steps. Behind the gate, a deployment's `drain_timeout` of two minutes held every other action of its server, the restore of a cancelled deployment's route included: the cancelled release kept serving until the drain ended.
 
 ### Live output on the log stream
 

@@ -516,3 +516,64 @@ func TestMaintenanceRoutesServeTheAgentsPage(t *testing.T) {
 		t.Fatalf("maintenance with TLS off not served on plain HTTP: %v", router.plain)
 	}
 }
+
+// A cancelled deployment's restore of a route goes through at once, while the switch it undoes
+// still drains: the drain is only a wait and holds no lane (it held every action of its server for
+// the whole drain_timeout before).
+func TestARouteRestoreDoesNotWaitForTheDrainOfTheSwitch(t *testing.T) {
+	router := &fakeRouter{routes: map[string]caddy.Route{}}
+	draining, release := make(chan struct{}), make(chan struct{})
+	sleep := func(ctx context.Context, duration time.Duration) error {
+		if duration == 0 {
+			return nil
+		}
+		draining <- struct{}{}
+		select {
+		case <-release:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err() //nolint:wrapcheck // the test's own wait
+		}
+	}
+	d := &Dispatcher{Journal: open(t), Handlers: RouteHandlers(router, router.containers, nil, sleep), Epoch: func() uint64 { return 3 }}
+	send := func(id, key, upstream string, drain time.Duration) *recorder {
+		route := validRoute(upstream)
+		route.DrainTimeout = durationpb.New(drain)
+		req := upsert(route)
+		req.ActionId, req.IdempotencyKey, req.LeaseEpoch = id, key, 3
+		req.DeadlineUnixMs = time.Now().Add(time.Minute).UnixMilli()
+		out := &recorder{}
+		d.Handle(context.Background(), req, out.send)
+		return out
+	}
+	// The release of before serves; then the switch, which drains for two minutes.
+	if out := send("019d0000-0000-7000-8000-000000000001", "before", "172.18.0.5:8080", 0); !succeeded(out.last(t)) {
+		t.Fatal("first route not applied")
+	}
+	switched := make(chan *recorder, 1)
+	go func() {
+		switched <- send("019d0000-0000-7000-8000-000000000002", "switch", "172.18.0.6:8080", 2*time.Minute)
+	}()
+	<-draining
+	// The restore, with no drain, while the switch drains.
+	restored := make(chan *recorder, 1)
+	go func() { restored <- send("019d0000-0000-7000-8000-000000000003", "restore", "172.18.0.5:8080", 0) }()
+	select {
+	case out := <-restored:
+		if !succeeded(out.last(t)) {
+			t.Fatalf("restore failed: %v", out.last(t))
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the restore waited for the drain of the switch")
+	}
+	router.mu.Lock()
+	got := dials(router.routes[caddy.RouteID("api-prod")])
+	router.mu.Unlock()
+	if !slices.Equal(got, []string{"172.18.0.5:8080"}) {
+		t.Fatalf("after the restore the route reaches %v", got)
+	}
+	close(release)
+	if out := <-switched; !succeeded(out.last(t)) {
+		t.Fatalf("the switch did not end: %v", out.last(t))
+	}
+}
