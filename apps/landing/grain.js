@@ -1,5 +1,5 @@
 // Grains: the ship, the sky and the sea are drawn from grains of light, and the ship becomes solid with
-// the deployment under it. The hand that keeps the key is made of grains too. The pictures are the ones the
+// the deployment under it. The hand that keeps the keys is made of grains too. The pictures are the ones the
 // page shows: where WebGL is missing, they simply stay as they are.
 (() => {
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -258,7 +258,7 @@ void main(){
   const sea = document.querySelector('.sea');
   if (sea) scene(sea, () => 0.554, all('.fc ul,.fb .word,.fb .dim').slice(0, 8));
 
-  // The hand that keeps the key: its grains rise from the wrist and gather, then stay still.
+  // The hand that keeps the keys: its grains rise from the wrist and gather, then stay still.
   const HAND = `#version 300 es
 in vec3 at; uniform vec2 uSize; uniform float uTime,uStep,uPx,uDay; out float radius; out vec3 ink; out float shown;
 vec4 rnd(vec2 p){ vec4 q=fract(vec4(p.xyxy)*vec4(.1031,.1030,.0973,.1099)); q+=dot(q,q.wzxy+33.33); return fract((q.xxyz+q.yzzw)*q.zywx); }

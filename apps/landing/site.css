@@ -386,16 +386,16 @@ a.step .v .ti{margin-left:5px;font-size:14px;vertical-align:-2px}
 .cmd .ti{font-size:15px}
 .cb .btn-o{align-self:center;margin-top:12px;border-color:rgba(255,255,255,0.25);padding:10.75px 17px}
 .strip{position:relative;border-top:1px solid #232326;padding:14px 20px;display:flex;justify-content:center;gap:10px 28px;flex-wrap:wrap;font-size:12px;letter-spacing:0.04em;color:#EDEDEF}
-/* The hand that keeps the key, its orbit lines, and the dotted marks on the left, after the mockup.
-   grain.js draws the hand in grains over its picture; the key is a picture of its own, cut where the thumb holds it. */
+/* The hand that keeps the keys, its orbit lines, and the dotted marks on the left, after the mockup.
+   grain.js draws the hand in grains over its picture; the keys are a picture of their own, cut where the thumb holds them. */
 .keyart{position:absolute;right:0;bottom:0;z-index:1;width:min(375px,calc((50% - 288px) / 0.845));aspect-ratio:516/717;pointer-events:none}
 .keyart :is(svg,img,canvas,.glint){position:absolute;display:block}
 .keyart svg{inset:0;width:100%;height:100%;overflow:visible}
 .keyart .hand{left:11.63%;top:0;width:88.18%;height:100%}
 .keyart canvas{left:-90px;top:-40px;width:calc(100% + 90px);height:calc(100% + 40px)}
 .keyart.grained .hand{visibility:hidden}
-.keyart :is(.key,.glint){left:40.08%;top:0;width:54.3%;height:39.03%}
-/* A light that runs along the key once it is held. */
+.keyart :is(.key,.glint){left:34.9%;top:0;width:64.91%;height:40.89%}
+/* A light that runs along the keys once they are held. */
 .glint{opacity:0}
 .marks{position:absolute;left:0;top:0;width:251.5px;height:449.1px;pointer-events:none}
 /* Narrower screens: the hand comes under the buttons, on the right, and rests on the strip's line;
@@ -419,8 +419,8 @@ a.step .v .ti{margin-left:5px;font-size:14px;vertical-align:-2px}
 .reveal.shown .cb>:nth-child(3){animation-delay:160ms}
 .reveal.shown .cb>:nth-child(4){animation-delay:240ms}
 .reveal.shown .keyart .hand{transform-origin:100% 100%;animation:skHand 1100ms cubic-bezier(.2,.7,.2,1) 150ms both}
-.reveal.shown .keyart .key{transform-origin:22% 78%;animation:skKey 800ms cubic-bezier(.2,.8,.2,1) 1150ms both}
-.reveal.shown .glint{background:linear-gradient(112deg,rgba(255,255,255,0) 47.6%,rgba(255,248,225,.75) 50%,rgba(255,255,255,0) 52.4%) 130% 0/320% 100% no-repeat;-webkit-mask:url(/art/key.webp) 0 0/100% 100% no-repeat;mask:url(/art/key.webp) 0 0/100% 100% no-repeat;animation:skGlint 6s ease-in-out 2100ms 3 both}
+.reveal.shown .keyart .key{transform-origin:28% 77%;animation:skKey 800ms cubic-bezier(.2,.8,.2,1) 1150ms both}
+.reveal.shown .glint{background:linear-gradient(112deg,rgba(255,255,255,0) 47.6%,rgba(255,248,225,.75) 50%,rgba(255,255,255,0) 52.4%) 130% 0/320% 100% no-repeat;-webkit-mask:url(/art/keys.webp) 0 0/100% 100% no-repeat;mask:url(/art/keys.webp) 0 0/100% 100% no-repeat;animation:skGlint 6s ease-in-out 2100ms 3 both}
 .reveal.shown .keyart path{animation:skDraw 1400ms cubic-bezier(.4,0,.2,1) 450ms both}
 .reveal.shown .keyart path:nth-of-type(2){animation-delay:600ms}
 .reveal.shown .keyart path:nth-of-type(3){animation-delay:750ms}
