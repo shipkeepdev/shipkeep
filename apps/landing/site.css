@@ -50,8 +50,8 @@ html{transition:filter 250ms}
 html[data-theme="light"]{filter:invert(1) hue-rotate(180deg)}
 html[data-theme="light"] .glow{display:none}
 /* The page inverts itself in light mode: the sponsor's mark for light backgrounds is inverted back, so its colours stay its own. */
-html[data-theme="light"] .spb .sp-d{display:none}
-html[data-theme="light"] .spb .sp-l{display:block;filter:invert(1) hue-rotate(180deg)}
+html[data-theme="light"] .hsp .sp-d{display:none}
+html[data-theme="light"] .hsp .sp-l{display:block;filter:invert(1) hue-rotate(180deg)}
 a{color:#F2F2F3;text-decoration:none}
 a:hover{color:#FFFFFF}
 button{font-family:inherit}
@@ -116,6 +116,12 @@ h1{max-width:820px;font-size:clamp(40px,6.4vw,84px);font-weight:400;letter-spaci
 .lead{max-width:520px;font-size:18px;line-height:1.45;color:#A6A6AC;text-wrap:pretty}
 .ctas{display:flex;align-items:center;justify-content:center;gap:14px;flex-wrap:wrap}
 .ctas .mono{font-size:13px;color:#A6A6AC}
+/* The sponsor's credit, under the call to action: the first screen shows who backs Shipkeep. */
+.hsp{display:flex;align-items:center;gap:14px;margin-top:16px;padding:10px 16px;border:1px solid rgba(255,255,255,0.14);border-radius:12px;background:rgba(0,0,0,0.45);transition:border-color .2s}
+.hsp:hover{border-color:rgba(255,255,255,0.34)}
+.hsp .mono{font-size:11px;letter-spacing:0.16em;text-transform:uppercase;color:#9A9AA0}
+.hsp img{display:block;width:117px;height:24px}
+.hsp .sp-l{display:none}
 .btn{font-size:15px;font-weight:500;color:#0A0A0B;background:#F2F2F3;border-radius:99px;padding:15px 26px}
 .btn:hover{color:#000;background:#FFFFFF}
 .steps{position:relative;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));border-top:1px solid #232326}
@@ -358,11 +364,6 @@ h1{max-width:820px;font-size:clamp(40px,6.4vw,84px);font-weight:400;letter-spaci
 .fb .word{font-size:20px;font-weight:500;letter-spacing:0.67em}
 .fb .dim{font-size:17.5px;color:#8F8F90}
 /* The sponsors' band, between the last section and the footer */
-.spb{position:relative;z-index:1;max-width:1192px;margin:88px auto 0;padding:0 32px;display:flex;flex-direction:column;align-items:center;gap:18px;text-align:center}
-.spb p{font-size:12px;letter-spacing:0.16em;text-transform:uppercase;color:#8F8F90}
-.spb a{display:block;border-radius:6px}
-.spb img{display:block;width:195px;height:40px}
-.spb .sp-l{display:none}
 .fc{display:grid;grid-template-columns:repeat(2,min(268.6px,18.65vw)) minmax(151.5px,max-content)}
 .fc h2{font-size:19px;font-weight:600;color:#9E9E9F;margin-bottom:16.5px}
 .fc ul{display:flex;flex-direction:column;gap:11px}
@@ -371,7 +372,7 @@ h1{max-width:820px;font-size:clamp(40px,6.4vw,84px);font-weight:400;letter-spaci
 .fc a,.fc h2{text-shadow:0 0 10px #000,0 0 3px #000}
 .sea-img,.sea-art{position:absolute;inset:0;display:block;width:100%;height:100%}
 .sea-img{object-fit:cover;object-position:75% 50%}
-@media (max-width:760px){.ft{padding:64px 20px 48px}.sea{margin-top:-96px}.fc{display:flex;flex-wrap:wrap;gap:32px 48px}.fc h2{font-size:15px;margin-bottom:16px}.fc a{font-size:16px}.fb .word{font-size:17px}.fb .dim{font-size:15px}.spb{margin-top:64px;padding:0 20px}.spb img{width:166px;height:34px}}
+@media (max-width:760px){.ft{padding:64px 20px 48px}.sea{margin-top:-96px}.fc{display:flex;flex-wrap:wrap;gap:32px 48px}.fc h2{font-size:15px;margin-bottom:16px}.fc a{font-size:16px}.fb .word{font-size:17px}.fb .dim{font-size:15px}.hsp{flex-direction:column;gap:8px;margin-top:8px}}
 
 /* Motion */
 @keyframes skTile{0%,70%,100%{transform:translateY(0);border-color:#1C1C1F;background-color:#0B0B0C}35%{transform:translateY(-7px);border-color:#4A4A50;background-color:#131315}}
