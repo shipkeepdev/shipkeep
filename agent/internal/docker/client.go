@@ -339,6 +339,18 @@ func (c *Client) Proxies(ctx context.Context) (Proxies, error) {
 	return info, nil
 }
 
+// CgroupDriver is how the daemon makes the cgroups of its containers: systemd or cgroupfs. Only the
+// first takes a slice as a container's CgroupParent.
+func (c *Client) CgroupDriver(ctx context.Context) (string, error) {
+	var info struct {
+		CgroupDriver string `json:"CgroupDriver"`
+	}
+	if err := c.do(ctx, http.MethodGet, "/info", nil, &info); err != nil {
+		return "", err
+	}
+	return info.CgroupDriver, nil
+}
+
 // Image inspects a local image by reference.
 func (c *Client) Image(ctx context.Context, ref string) (Image, error) {
 	var image Image
