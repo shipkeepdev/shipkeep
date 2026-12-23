@@ -29,6 +29,8 @@ const REASONS: Readonly<Record<NonNullable<AgentAction['reason']>, string | null
   image_not_found: 'image not found',
   registry_unreachable: 'registry unreachable',
   registry_untrusted: 'registry certificate not trusted',
+  registry_rate_limited: 'registry pull limit reached',
+  registry_unavailable: 'registry error',
   disk_full: 'disk full',
   image_volume_undeclared: 'image volume not declared',
   egress_unguarded: 'egress proxy missing',

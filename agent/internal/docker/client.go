@@ -54,12 +54,22 @@ const (
 	CauseRegistryUnreachable = "registry_unreachable"
 	// CauseRegistryUntrusted: the server does not trust the registry's certificate.
 	CauseRegistryUntrusted = "registry_untrusted"
+	// CauseRegistryRateLimited: the registry limits how many pulls it accepts from this server's
+	// address or account, and the limit is reached.
+	CauseRegistryRateLimited = "registry_rate_limited"
+	// CauseRegistryUnavailable: the registry, or its token service, answered with a 5xx status.
+	CauseRegistryUnavailable = "registry_unavailable"
 	// CauseDiskFull: the server has no room left for the image.
 	CauseDiskFull = "disk_full"
 )
 
 // maxDaemonMessage bounds how much of a daemon message is read to find a cause.
 const maxDaemonMessage = 16 * 1024
+
+// registryStatus5xx matches a 5xx answer of a registry as both image stores of Docker report it:
+// "received unexpected HTTP status: 503 …" and "unexpected status from HEAD request to URL: 503 …".
+// The space before the digits keeps a port or a digest from matching.
+var registryStatus5xx = regexp.MustCompile(`unexpected (?:http )?status[^\n]*: 5[0-9]{2}\b`)
 
 // PullError is a pull the daemon refused or could not finish. It carries a cause from the closed
 // list above, or none, and never the daemon's message.
@@ -80,7 +90,8 @@ func (e *PullError) Cause() string { return e.cause }
 // The order matters. A full disk and an untrusted certificate are named before the network
 // failures whose words their messages also contain. A network failure is named before a refusal:
 // Docker reports a token service it cannot reach as "failed to authorize", and nothing was
-// refused. A refusal is named before a missing image, for registries that say both.
+// refused. A pull limit and a registry's own error are named before a refusal for the same reason.
+// A refusal is named before a missing image, for registries that say both.
 func pullCause(message string) string {
 	if len(message) > maxDaemonMessage {
 		message = message[:maxDaemonMessage]
@@ -101,6 +112,10 @@ func pullCause(message string) string {
 		return CauseRegistryUntrusted
 	case holds("no such host", "connection refused", "connection reset", "i/o timeout", "timeout exceeded", "deadline exceeded", "network is unreachable", "no route to host", "temporary failure in name resolution", "server misbehaving", "tls handshake timeout", "unexpected eof"):
 		return CauseRegistryUnreachable
+	case holds("toomanyrequests", "429 too many requests", "pull rate limit"):
+		return CauseRegistryRateLimited
+	case registryStatus5xx.MatchString(text):
+		return CauseRegistryUnavailable
 	case holds("unauthorized", "access denied", "denied:", "authentication required", "authorization fail", "failed to authorize", "forbidden", "no basic auth credentials"):
 		return CauseRegistryDenied
 	case holds("manifest unknown", "name unknown", "not found", "no such image"):

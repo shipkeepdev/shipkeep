@@ -926,6 +926,10 @@ export const PULL_FAILURES: Partial<Record<ActionReason, string>> = {
   registry_unreachable: 'The server could not pull the image: it could not reach the registry.',
   registry_untrusted:
     "The server could not pull the image: it does not trust the registry's certificate.",
+  registry_rate_limited:
+    'The server could not pull the image: the registry limits how many pulls it accepts, and this server reached the limit. Wait, then try again.',
+  registry_unavailable:
+    'The server could not pull the image: the registry answered with an error of its own. Try again in a few minutes.',
   disk_full: 'The server could not pull the image: its disk is full.',
   egress_unguarded:
     "The server refused to pull the image: its Docker daemon does not go through Shipkeep's egress proxy, which keeps a registry from reaching the server's own network. Run the server installer again with --migrate yes to restore it.",

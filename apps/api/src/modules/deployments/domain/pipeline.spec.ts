@@ -582,6 +582,12 @@ describe('deployment pipeline', () => {
       expect(failing('pull_image', { state: 'compensated', reason: 'registry_untrusted' })).toBe(
         "The server could not pull the image: it does not trust the registry's certificate.",
       );
+      expect(failing('pull_image', { state: 'compensated', reason: 'registry_rate_limited' })).toBe(
+        'The server could not pull the image: the registry limits how many pulls it accepts, and this server reached the limit. Wait, then try again.',
+      );
+      expect(failing('pull_image', { state: 'compensated', reason: 'registry_unavailable' })).toBe(
+        'The server could not pull the image: the registry answered with an error of its own. Try again in a few minutes.',
+      );
       expect(failing('pull_image', { state: 'failed', reason: 'disk_full' })).toBe(
         'The server could not pull the image: its disk is full.',
       );
