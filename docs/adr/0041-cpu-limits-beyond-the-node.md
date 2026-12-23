@@ -40,7 +40,7 @@ Allocations store the limits, as before. The factor applies when they are added 
 ## Consequences
 
 - With the defaults, memory decides how many applications a server takes: 512 MiB each.
-- When many containers are busy at once, they share the CPU and all slow down. Before, limits that added up to the server's CPU prevented this between applications. A deployment that takes longer than its health check allows because of it, or than two minutes to open its port when it has none, fails, and the previous release keeps serving.
+- When many containers are busy at once, they share the CPU and all slow down. Before, limits that added up to the server's CPU prevented this between applications. A deployment that starts too slowly for its deadline because of it fails (two minutes, plus `run.healthcheck.start_period`). The previous release then keeps serving, or starts again with `deploy.strategy: recreate`.
 - On a single machine, the control plane keeps its priority: its slice has twice the CPU weight of the applications' (ADR 0021).
 - On another server, the agent, Caddy and each container have the same CPU weight. The agent and Caddy need little CPU and get their turn, but a server where many containers are busy also routes more slowly. A higher weight for the two, or capacity kept back for them, stays open in `docs/SPEC.md`.
 - An application that needs a CPU to itself cannot reserve one. It goes on a server of its own, with `scale.placement.nodes`.
