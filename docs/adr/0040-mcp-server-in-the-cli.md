@@ -29,6 +29,8 @@ People write their code with an assistant such as Claude Code or Cursor. The [Mo
 - **It offers only what can work.** At its start it reads the token's scopes, and leaves out the tools that the token can never use. A token that only reads offers no tool that deploys.
 - `--env` (or `SHIPKEEP_ENV`) keeps it to one environment, and `--read-only` to the tools that change nothing. Both help with a login that reaches more. They bind this program only, and the guide recommends a token made for the assistant, with the scopes it needs.
 
+**The token form follows.** It gave a token the permissions of one level only, so one that deploys to an environment could not read the repositories to deploy. With an environment, it now also offers to read its project and its organization, and nothing that changes them. The API accepted such a token already.
+
 **Three routes accept a token that did not:**
 
 - `GET /auth/api-token`, which is new, answers the token of the request: its id, name, expiry and scopes. Any live token may ask, since it learns only about itself. The scopes name each environment that the token reaches, so nothing else has to be listed, and the lists of projects and environments stay closed to tokens.

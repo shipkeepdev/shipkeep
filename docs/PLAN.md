@@ -375,7 +375,7 @@ What anyone needs to run Shipkeep for other people ([ADR 0037](adr/0037-shipkeep
   - [x] **M3.10a** The API: a token reads its own scopes, the list of servers and a proposed configuration accept a token, and the audit log says what came through the CLI or through an assistant.
   - [x] **M3.10b** `shipkeep mcp`: the tools that read.
   - [x] **M3.10c** The tools that change something, and the request of a deletion.
-  - [ ] **M3.10d** Documentation, threat model and acceptance on a real server.
+  - [ ] **M3.10d** Documentation and threat model (done), a token form that offers what an assistant needs (done), and acceptance on a real server.
   - Acceptance: from a fresh installation with GitHub connected, a Dockerfile, a Node.js and a Python repository without `shipkeep.yml` each answer over the web, without a file written by hand and without touching DNS.
 
 ## M4. Networking and multi-node
