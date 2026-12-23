@@ -96,6 +96,6 @@ The [decision record](https://github.com/shipkeepdev/shipkeep/blob/main/docs/adr
 
 ## See what it did, and stop it
 
-The audit log shows **assistant (MCP)** for each thing it changed, and the identifier of its token in the details. The program says that it is an assistant by itself: only the token is proven.
+The audit log shows **assistant (MCP)** for each thing it changed, with the name of its token and who made it. The program says that it is an assistant by itself: only the token is proven.
 
 To stop it at once, revoke the token on your account page.
