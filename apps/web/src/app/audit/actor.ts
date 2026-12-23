@@ -25,6 +25,17 @@ export function actorName(
   }
 }
 
+/** Which API token, and whose: `Release job · Ada`. Null for another actor, or a token that is gone. */
+export function tokenLabel(
+  event: Pick<AuditEvent, 'token'>,
+  names: ReadonlyMap<string, string>,
+): string | null {
+  const { token } = event;
+  // A control plane of an earlier release names none.
+  if (!token) return null;
+  return [token.name, names.get(token.userId)].filter(Boolean).join(' · ');
+}
+
 const TOKEN_USED_BY = {
   mcp: 'assistant (MCP)',
   cli: 'command line',

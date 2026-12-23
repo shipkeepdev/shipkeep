@@ -11,7 +11,7 @@ import { Icon } from '../shell/icon';
 import { ShellContext } from '../shell/shell-context';
 import { I18n, T } from '../ui/i18n';
 
-import { actorName } from './actor';
+import { actorName, tokenLabel } from './actor';
 import type { AuditEvent, AuditQuery } from './audit-api';
 import { AuditLogStore } from './audit-log-store';
 
@@ -258,7 +258,12 @@ function filterForm() {
                     [attr.datetime]="event.createdAt"
                     >{{ event.createdAt | date: 'dd/MM HH:mm:ss' }}</time
                   >
-                  <span class="truncate">{{ actor(event) }}</span>
+                  <span class="min-w-0">
+                    <span class="block truncate">{{ actor(event) }}</span>
+                    @if (token(event); as label) {
+                      <span class="mt-0.5 block truncate text-[11px] text-dim">{{ label }}</span>
+                    }
+                  </span>
                   <span
                     class="truncate font-mono text-[11.5px]"
                     [style.color]="tone(event.action)"
@@ -286,6 +291,10 @@ function filterForm() {
                       <dd class="m-0 font-mono break-all text-fg2">
                         {{ event.actorKind }} {{ event.actorId ?? '' }}
                       </dd>
+                      @if (token(event); as label) {
+                        <dt class="text-dim">{{ 'Token' | t }}</dt>
+                        <dd class="m-0 break-words text-fg2">{{ label }}</dd>
+                      }
                       @if (event.through; as program) {
                         <dt class="text-dim">{{ 'Used by' | t }}</dt>
                         <dd class="m-0 text-fg2">
@@ -395,6 +404,10 @@ export class AuditPage {
   }
   protected actor(event: AuditEvent): string {
     return actorName(event, this.shell.names(), this.i18n);
+  }
+
+  protected token(event: AuditEvent): string | null {
+    return tokenLabel(event, this.shell.names());
   }
   /** Removals in red, access and secrets in blue, the rest neutral, as in the design. */
   protected tone(action: string): string {

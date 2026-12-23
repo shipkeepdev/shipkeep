@@ -1,6 +1,7 @@
 import { v7 as uuidv7 } from 'uuid';
 
 import { tenantHttpFixture } from '../../testing/tenant-http';
+import { ApiTokenCommands } from '../identity/application/api-token-commands';
 
 import { AUDIT_EVENT_READER, type AuditEventReader } from './application/audit-event-reader';
 
@@ -8,6 +9,7 @@ interface AuditItem {
   id: string;
   action: string;
   actorKind: string;
+  token: { name: string; userId: string } | null;
   targetId: string;
 }
 interface AuditPage {
@@ -89,6 +91,41 @@ describe('audit events over HTTP', () => {
       fixture.organizationId,
     ]);
     await fixture.get(`${fixture.root}/audit-events/export`, 'member').expect(404);
+  });
+
+  it('names the token that acted and whose it is, in the list and the export', async () => {
+    const target = {
+      organizationId: fixture.organizationId,
+      projectId: fixture.projectId,
+      environmentId: fixture.environmentId,
+    };
+    const grant = await fixture.app.get(ApiTokenCommands).create(
+      fixture.owner,
+      {
+        name: 'Release job',
+        scopes: [{ permission: 'secret.write', ...target }],
+        expiresAt: new Date(Date.now() + 3_600_000),
+      },
+      fixture.password,
+      {},
+    );
+    await fixture
+      .http()
+      .post(`${fixture.environment}/secrets`)
+      .set('Authorization', `Bearer ${grant.token.expose()}`)
+      .set('Idempotency-Key', uuidv7())
+      .send({ name: 'BY_TOKEN', value: 'x' })
+      .expect(200);
+    const token = { name: 'Release job', userId: fixture.owner.userId };
+    const page = (await events('?actorKinds=api_token').expect(200)).body as AuditPage;
+    expect(page.items.map((item) => [item.action, item.token])).toEqual([['secret.set', token]]);
+    const exported = await fixture
+      .get(`${fixture.root}/audit-events/export?actorKinds=api_token`, 'owner')
+      .expect(200);
+    expect((JSON.parse(exported.text) as AuditItem).token).toEqual(token);
+    const people = (await events('?actorKinds=user').expect(200)).body as AuditPage;
+    expect(people.items.every((item) => item.token === null)).toBe(true);
+    expect(JSON.stringify([page, exported.text])).not.toContain(grant.token.expose());
   });
 
   it("reads an environment's committed events for its stream, and only those", async () => {

@@ -2865,11 +2865,21 @@ export type components = {
              * @enum {string|null}
              */
             readonly through: "cli" | "mcp" | null;
+            /** @description For an API token: its name and whose it is. Null once the token went with its account. */
+            readonly token: components["schemas"]["AuditTokenDto"] | null;
         };
         readonly AuditEventPageDto: {
             readonly items: readonly components["schemas"]["AuditEventDto"][];
             /** Format: uuid */
             readonly nextCursor: string | null;
+        };
+        readonly AuditTokenDto: {
+            readonly name: string;
+            /**
+             * Format: uuid
+             * @description The account that made it.
+             */
+            readonly userId: string;
         };
         readonly AuthOptionsDto: {
             /** @description Whether this installation sends email. Without it nobody signs up or asks for a reset link: its administrator creates accounts and resets passwords on the server (ADR 0020). */

@@ -1907,6 +1907,7 @@ export const FR: Readonly<Record<string, string>> = {
   Time: 'Heure',
   Timeout: 'Délai',
   'To a new database': 'Vers une nouvelle base',
+  Token: 'Jeton',
   'Token name': 'Nom du jeton',
   'Token pages': 'Pages de jetons',
   'Too many attempts. Wait before trying again.':

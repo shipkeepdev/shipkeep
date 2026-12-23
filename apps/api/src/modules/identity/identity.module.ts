@@ -17,7 +17,9 @@ import { ProfileController } from './interface/profile.controller';
 import { ApiTokenAuthentication } from './application/api-token-authentication';
 import { API_TOKEN_AUTHORITY } from './application/api-token-authority';
 import { LiveApiTokenAuthority } from './application/live-api-token-authority';
+import { API_TOKEN_LABELS } from './application/api-token-labels';
 import { API_TOKEN_STORE } from './application/api-token-store';
+import { PrismaApiTokenLabels } from './infrastructure/prisma-api-token-labels';
 import { PrismaApiTokenStore } from './infrastructure/prisma-api-token.store';
 import {
   IDENTITY_MAILER,
@@ -75,6 +77,7 @@ import { IdentityRateGuard } from './interface/identity-rate.guard';
     ProjectApiTokenCommands,
     ApiTokenAuthentication,
     { provide: API_TOKEN_STORE, useClass: PrismaApiTokenStore },
+    { provide: API_TOKEN_LABELS, useClass: PrismaApiTokenLabels },
     { provide: API_TOKEN_AUTHORITY, useClass: LiveApiTokenAuthority },
     SessionCommands,
     MfaProof,
@@ -104,6 +107,8 @@ import { IdentityRateGuard } from './interface/identity-rate.guard';
   ],
   exports: [
     AccountMutationAuthority,
+    // The audit log names the tokens that acted.
+    API_TOKEN_LABELS,
     IdentityReplayInterceptor,
     SessionCommands,
     // The operator's suspension notices (ADR 0037), through the same encrypted mail queue.

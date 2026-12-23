@@ -4,7 +4,7 @@ import { Type } from 'class-transformer';
 import { IsInt, IsISO8601, Length, Matches, Max, Min, ValidateIf } from 'class-validator';
 
 import type { AuditFilter } from '../application/audit-event-reader';
-import type { AuditRecord } from '../domain/audit-record';
+import type { AuditLine } from '../application/audit-queries';
 
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-7[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const ACTOR_KINDS = ['user', 'api_token', 'system', 'node', 'operator'] as const;
@@ -65,6 +65,10 @@ export class AuditPageQueryDto extends AuditFilterDto {
   @Max(100)
   limit = 100;
 }
+export class AuditTokenDto {
+  @ApiProperty() name!: string;
+  @ApiProperty({ format: 'uuid', description: 'The account that made it.' }) userId!: string;
+}
 export class AuditEventDto {
   @ApiProperty({ format: 'uuid' }) id!: string;
   @ApiProperty() action!: string;
@@ -78,6 +82,13 @@ export class AuditEventDto {
       'For an API token: `cli` for the command line, `mcp` for an assistant through its MCP server. The program says it of itself, so it is not a proof.',
   })
   through!: ActorProgram | null;
+  @ApiProperty({
+    type: AuditTokenDto,
+    nullable: true,
+    description:
+      'For an API token: its name and whose it is. Null once the token went with its account.',
+  })
+  token!: AuditTokenDto | null;
   @ApiProperty() targetType!: string;
   @ApiProperty() targetId!: string;
   @ApiProperty({ type: 'object', additionalProperties: true }) metadata!: Record<string, unknown>;
@@ -105,7 +116,7 @@ export function auditFilter(query: AuditFilterDto): AuditFilter {
     ...(query.to ? { to: new Date(query.to) } : {}),
   };
 }
-export function auditEventDto(record: AuditRecord): AuditEventDto {
+export function auditEventDto(record: AuditLine): AuditEventDto {
   return {
     id: record.id,
     action: record.action,
@@ -113,6 +124,7 @@ export function auditEventDto(record: AuditRecord): AuditEventDto {
     actorId: record.actorId,
     ip: record.ip,
     through: record.through,
+    token: record.token && { name: record.token.name, userId: record.token.userId },
     targetType: record.targetType,
     targetId: record.targetId,
     metadata: { ...record.metadata },

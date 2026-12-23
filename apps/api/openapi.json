@@ -11105,6 +11105,23 @@
           "components"
         ]
       },
+      "AuditTokenDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The account that made it."
+          }
+        },
+        "required": [
+          "name",
+          "userId"
+        ]
+      },
       "AuditEventDto": {
         "type": "object",
         "properties": {
@@ -11149,6 +11166,17 @@
             ],
             "description": "For an API token: `cli` for the command line, `mcp` for an assistant through its MCP server. The program says it of itself, so it is not a proof."
           },
+          "token": {
+            "description": "For an API token: its name and whose it is. Null once the token went with its account.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AuditTokenDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "targetType": {
             "type": "string"
           },
@@ -11171,6 +11199,7 @@
           "actorId",
           "ip",
           "through",
+          "token",
           "targetType",
           "targetId",
           "metadata",
