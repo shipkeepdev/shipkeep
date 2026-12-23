@@ -42,6 +42,15 @@ import { RepositoryConfigStore } from './repository-config-store';
           </span>
         </div>
         <div class="flex flex-col gap-3 px-3 pb-3.5">
+          @if (repo.pendingFile) {
+            <div class="note" role="status">
+              <span class="dot mt-1.5 text-amber"></span>
+              <span>{{
+                '{branch} does not have this file yet. It can be changed here once it does.'
+                  | t: { branch: repo.branch }
+              }}</span>
+            </div>
+          }
           @if (store.file(); as file) {
             @if (!file.valid) {
               <div class="note note-ours" role="status">
@@ -248,7 +257,10 @@ export class RepositoryConfigEditor {
 
   constructor() {
     effect(() => {
-      void this.store.open(this.environment(), this.application());
+      const application = this.application();
+      // Its branch has no file to read yet (ADR 0039).
+      if (application.repository?.pendingFile) return;
+      void this.store.open(this.environment(), application);
     });
     // Each step replaces the control that led to it: the focus goes to the next step, never back
     // to the start of the page.

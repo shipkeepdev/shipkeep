@@ -120,7 +120,7 @@ export function configSection(key: string, data: SectionData): SectionCopy | nul
     case 'source':
       return {
         title: 'Source',
-        desc: 'Where the image comes from. Repository builds and push webhooks arrive with Git sources.',
+        desc: 'Where the image comes from: a registry, or a build of its repository.',
         blocks: [
           {
             type: 'fields',
@@ -170,7 +170,13 @@ export function configSection(key: string, data: SectionData): SectionCopy | nul
                 'Point each domain at a public address of a server running this application. Administrators set these addresses on the Servers page. Certificates are issued automatically once it answers on ports 80 and 443, and renewed about 30 days before they expire. The certificate shown is the one that expires first among the servers.',
               ),
             ]
-          : [note('No domain yet. Add one under domains: in shipkeep.yml.')],
+          : [
+              note(
+                config.auto_domain
+                  ? 'No address yet: it gets one with its next deployment, if its server has a public address.'
+                  : 'No address: only the other applications of its environment reach it. Turn on the automatic address, or add a domain.',
+              ),
+            ],
       };
     case 'env': {
       const env = Object.entries(config.env ?? {});
@@ -253,6 +259,7 @@ export function configSection(key: string, data: SectionData): SectionCopy | nul
       };
     case 'health': {
       const check = config.run?.healthcheck;
+      const routed = !!config.auto_domain || !!config.domains?.length;
       return {
         title: 'Health check',
         desc: 'A new replica only receives traffic after it answers here.',
@@ -270,6 +277,14 @@ export function configSection(key: string, data: SectionData): SectionCopy | nul
               field('Unhealthy after', check?.unhealthy_threshold?.toString() ?? 'default'),
             ],
           },
+          // Without a check of its own, a routed application gets one of its port (ADR 0039).
+          ...(check || !routed
+            ? []
+            : [
+                note(
+                  'No check is declared: a new replica receives traffic once its exposed port answers, and the deployment fails if nothing does.',
+                ),
+              ]),
         ],
       };
     }

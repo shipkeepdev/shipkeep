@@ -14,6 +14,7 @@ import { RouterLink } from '@angular/router';
 import { duration } from '../dashboard/format';
 import { PageCrumbs } from '../dashboard/page-crumbs';
 import { IdentityRequestError } from '../identity/identity-api';
+import { PendingConfig } from '../launch/pending-config';
 import { Icon } from '../shell/icon';
 import { ShellContext } from '../shell/shell-context';
 import { I18n, T } from '../ui/i18n';
@@ -39,7 +40,7 @@ const SETTLE_READS = 3;
 /** 15 Deployment (#265): what one deployment went through, step by step, live while it runs. */
 @Component({
   selector: 'sk-deployment-page',
-  imports: [ActionOutputPanel, Icon, RouterLink, T],
+  imports: [ActionOutputPanel, Icon, PendingConfig, RouterLink, T],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @switch (state()) {
@@ -93,6 +94,14 @@ const SETTLE_READS = 3;
                 >
               </div>
             </div>
+
+            @if (waiting(); as app) {
+              <sk-pending-config
+                [environment]="environment()"
+                [application]="app"
+                (changed)="application.set($event)"
+              />
+            }
 
             @if (v.stats.length) {
               <div class="grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-3">
@@ -181,7 +190,12 @@ export class DeploymentPage {
   private readonly crumbs = inject(PageCrumbs);
   protected readonly deployment = signal<Deployment | null>(null);
   private readonly timeline = signal<DeploymentTimeline | null>(null);
-  private readonly application = signal<Application | null>(null);
+  protected readonly application = signal<Application | null>(null);
+  /** The application, while the branch it follows waits for its shipkeep.yml (ADR 0039). */
+  protected readonly waiting = computed(() => {
+    const application = this.application();
+    return application?.repository?.pendingFile ? application : null;
+  });
   private readonly environmentName = signal<string | null>(null);
   private readonly releases = signal<readonly Release[]>([]);
   /** The release this deployment ran, when it is among the 50 most recent. */

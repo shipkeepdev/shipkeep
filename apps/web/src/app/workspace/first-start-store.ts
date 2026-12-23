@@ -3,6 +3,7 @@ import { Injectable, inject, signal } from '@angular/core';
 import { leftLive } from '../dashboard/format';
 import { DeliveryApi, type EnvironmentRef } from '../delivery/delivery-api';
 import { FleetApi, runsApplications } from '../fleet/fleet-api';
+import { GithubApi } from '../integrations/github-api';
 
 import { WorkspaceApi } from './workspace-api';
 
@@ -16,6 +17,8 @@ export interface FirstStartRead {
   readonly applications: number | null;
   /** Whether any application served once; null when that could not be read. */
   readonly deployed: boolean | null;
+  /** The organization has its GitHub App; false when that could not be read. */
+  readonly github: boolean;
 }
 
 /**
@@ -27,6 +30,7 @@ export class FirstStartStore {
   private readonly workspace = inject(WorkspaceApi);
   private readonly delivery = inject(DeliveryApi);
   private readonly fleet = inject(FleetApi);
+  private readonly integrations = inject(GithubApi);
   private revision = 0;
   private registryRevision = 0;
   readonly loading = signal(true);
@@ -37,14 +41,16 @@ export class FirstStartStore {
     readyServers: 0,
     applications: null,
     deployed: null,
+    github: false,
   });
 
   async load(organizationId: string): Promise<void> {
     const revision = ++this.revision;
     this.loading.set(true);
-    const [nodes, applications] = await Promise.allSettled([
+    const [nodes, applications, app] = await Promise.allSettled([
       this.fleet.nodes(organizationId),
       this.applications(organizationId),
+      this.integrations.app(organizationId),
     ]);
     const deployed =
       applications.status === 'fulfilled'
@@ -58,6 +64,7 @@ export class FirstStartStore {
       readyServers: servers?.filter((node) => node.status === 'ready').length ?? 0,
       applications: applications.status === 'fulfilled' ? applications.value.length : null,
       deployed,
+      github: app.status === 'fulfilled' && app.value !== null,
     });
     this.loading.set(false);
   }

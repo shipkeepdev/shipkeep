@@ -198,6 +198,16 @@ export function serverView(
         none: 'None declared',
         mono: true,
       },
+      ...(runsApplications(node)
+        ? [
+            {
+              label: 'Domain for applications',
+              value: node.applicationDomain && `*.${node.applicationDomain}`,
+              none: 'None: they get a test address in plain HTTP',
+              mono: true,
+            },
+          ]
+        : []),
     ],
     agent: [
       {

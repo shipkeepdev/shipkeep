@@ -30,6 +30,7 @@ import { WorkspaceApi, type Environment } from '../workspace/workspace-api';
 
 import { IdentityRequestError } from '../identity/identity-api';
 import { MutationRunner } from '../identity/mutation-runner';
+import { PendingConfig } from '../launch/pending-config';
 import { ShellContext } from '../shell/shell-context';
 import { type Tab, Tabs } from '../shell/tabs';
 import { Collection } from '../workspace/collection';
@@ -124,6 +125,7 @@ const IDLE_POLL_MS = 60_000;
     Count,
     Icon,
     MetricChart,
+    PendingConfig,
     ReleaseHistory,
     RouterLink,
     T,
@@ -227,6 +229,13 @@ const IDLE_POLL_MS = 60_000;
       </div>
       @if (missing()) {
         <div class="alert" role="alert">{{ missing() | t }}</div>
+      }
+      @if (current?.repository?.pendingFile) {
+        <sk-pending-config
+          [environment]="environment()"
+          [application]="current"
+          (changed)="settled($event)"
+        />
       }
       @if (maintained()) {
         <div class="note note-warn flex-wrap items-center" role="status">
@@ -1049,7 +1058,6 @@ export class ApplicationPage {
     return name ?? this.i18n.t(deployment.trigger);
   }
 
-  /** Reloads the deployments, and keeps doing so while one is still running. */
   /** The application was deleted: back to its environment, where it no longer is listed. */
   protected leave(): void {
     void this.router.navigate([
@@ -1062,6 +1070,23 @@ export class ApplicationPage {
     ]);
   }
 
+  /** Its first shipkeep.yml was written, merged or refused: a deployment may have come with it. */
+  protected settled(application: Application): void {
+    this.application.set(application);
+    void this.refresh();
+  }
+
+  /** While its branch waits for its shipkeep.yml, a deployment may be the push that brought it. */
+  private async followFile(): Promise<void> {
+    const before = this.application();
+    if (!before?.repository?.pendingFile) return;
+    const revision = this.loadRevision;
+    const application = await this.api.application(this.environment(), before.id).catch(() => null);
+    if (application && revision === this.loadRevision && this.application() === before)
+      this.application.set(application);
+  }
+
+  /** Reloads the deployments, and keeps doing so while one is still running. */
   protected async refresh(): Promise<void> {
     // One at a time: a call meanwhile asks for one more right after, never for two in parallel.
     if (this.refreshing) {
@@ -1073,6 +1098,7 @@ export class ApplicationPage {
     try {
       void this.replicas.refresh();
       void this.volumes.refresh();
+      void this.followFile();
       await this.deployments.refresh();
       // A new deployment comes with a new release: its number names it in the Agent actions
       // section.

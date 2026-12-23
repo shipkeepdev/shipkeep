@@ -17,6 +17,7 @@ const empty: FirstStartFacts = {
   registries: 0,
   applications: 0,
   deployed: false,
+  github: false,
 };
 
 // The language is kept in localStorage: put it back, or later files read French.
@@ -49,11 +50,15 @@ describe('first start steps (#269)', () => {
   it('links each step to where it is done', () => {
     const [, server, source, deploy] = firstStartSteps(ORG, empty);
     expect(server.cta?.link).toEqual(['/orgs', ORG, 'servers']);
-    expect(source.cta).toMatchObject({
+    expect(source.cta).toEqual({ label: 'Connect GitHub', link: ['/orgs', ORG, 'integrations'] });
+    expect(deploy.cta?.link).toEqual(['/orgs', ORG, 'new']);
+    expect(firstStartSteps(ORG, { ...empty, registries: 1 }).at(2)?.cta).toMatchObject({
       link: ['/orgs', ORG, 'organization'],
       section: 'registries',
     });
-    expect(deploy.cta?.link).toEqual(['/orgs', ORG, 'new']);
+    const connected = firstStartSteps(ORG, { ...empty, github: true });
+    expect(connected.at(2)).toMatchObject({ done: true, detail: 'GitHub is connected.' });
+    expect(connected.at(3)?.cta?.link).toEqual(['/orgs', ORG, 'new', 'repository']);
     const withApp = firstStartSteps(ORG, { ...empty, applications: 1 }).at(3);
     expect(withApp?.cta?.link).toEqual(['/orgs', ORG, 'applications']);
   });
@@ -64,7 +69,13 @@ describe('first start page', () => {
     const roleOrganization = signal(roleFor);
     const store = {
       loading: signal(false),
-      facts: signal({ servers: 1, readyServers: 1, applications: deployed ? 1 : 0, deployed }),
+      facts: signal({
+        servers: 1,
+        readyServers: 1,
+        applications: deployed ? 1 : 0,
+        deployed,
+        github: false,
+      }),
       registries: signal(0),
       load: vi.fn(() => Promise.resolve()),
       readRegistries: vi.fn(),

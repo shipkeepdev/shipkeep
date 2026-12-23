@@ -28,6 +28,7 @@ import {
   MAX_PUBLIC_ADDRESSES,
   readPublicAddresses,
 } from './public-addresses';
+import { SuggestedAddressesNote } from './suggested-addresses';
 
 /**
  * Edits the public addresses an administrator declares for a server (PLAN M3.6b1). The page is
@@ -35,7 +36,7 @@ import {
  */
 @Component({
   selector: 'sk-public-addresses-editor',
-  imports: [ReactiveFormsModule, T],
+  imports: [ReactiveFormsModule, SuggestedAddressesNote, T],
   providers: [MutationRunner],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { '(keydown.escape)': 'cancel()' },
@@ -66,6 +67,20 @@ import {
           autocapitalize="none"
           spellcheck="false"
         ></textarea>
+        @if (!node().publicAddresses.length) {
+          <sk-suggested-addresses
+            [organizationId]="organizationId()"
+            [nodeId]="node().id"
+            (chosen)="
+              text.setValue(
+                $event.join(
+                  '
+'
+                )
+              )
+            "
+          />
+        }
         <p id="addresses-error" class="field-error -mt-1" role="alert">
           @if (message(); as m) {
             {{ m.text | t: m.params }}

@@ -14,6 +14,8 @@ export type AgentUpgradeOverview = Schema<'AgentUpgradeOverviewDto'>;
 export type AgentUpgrade = Schema<'AgentUpgradeDto'>;
 export type ControlPlane = Schema<'ControlPlaneDto'>;
 export type ControlPlaneUpgrade = Schema<'ControlPlaneUpgradeDto'>;
+export type DomainRecordCheck = Schema<'DomainRecordCheckDto'>;
+export type SuggestedAddresses = Schema<'SuggestedAddressesDto'>;
 export type UntrackedContainer = Schema<'UntrackedContainerDto'>;
 export type NodeReadoption = Schema<'NodeReadoptionDto'>;
 
@@ -191,6 +193,40 @@ export class FleetApi extends WorkspaceApi {
         body: { publicAddresses: [...publicAddresses] },
         params: { path: { organizationId, nodeId }, header: this.browser() },
       }),
+    );
+  }
+  /** Observed addresses to declare as its public ones: suggested, never saved (ADR 0039). */
+  suggestedAddresses(organizationId: string, nodeId: string): Promise<SuggestedAddresses> {
+    return this.required(() =>
+      this.client.GET('/api/v1/organizations/{organizationId}/nodes/{nodeId}/suggested-addresses', {
+        params: { path: { organizationId, nodeId } },
+      }),
+    );
+  }
+  /** The domain its applications get an address under, without the wildcard; null clears it. */
+  setApplicationDomain(
+    organizationId: string,
+    nodeId: string,
+    domain: string | null,
+  ): Promise<FleetNode> {
+    return this.required(() =>
+      this.client.POST('/api/v1/organizations/{organizationId}/nodes/{nodeId}/application-domain', {
+        body: { domain },
+        params: { path: { organizationId, nodeId } },
+      }),
+    );
+  }
+  /** Where a random name under a domain, saved or not, leads now. */
+  checkApplicationDomain(
+    organizationId: string,
+    nodeId: string,
+    domain: string,
+  ): Promise<DomainRecordCheck> {
+    return this.required(() =>
+      this.client.POST(
+        '/api/v1/organizations/{organizationId}/nodes/{nodeId}/application-domain/check',
+        { body: { domain }, params: { path: { organizationId, nodeId } } },
+      ),
     );
   }
   /** CPU, memory, disk and network of a server over the period (ADR 0024). */

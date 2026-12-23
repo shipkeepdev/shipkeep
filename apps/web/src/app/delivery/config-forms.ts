@@ -519,10 +519,12 @@ export class ConfigForms {
 
   protected readonly busy = this.forms.busy;
   protected readonly branch = computed(() => this.application().repository?.branch ?? '');
+  /** A Git application's forms write to its branch's file: there is none to start from yet. */
   protected readonly editable = computed(
     () =>
+      !this.application().repository?.pendingFile &&
       sectionFields(this.section(), this.application().config as unknown as ShipkeepConfig).length >
-      0,
+        0,
   );
   protected readonly fields = computed(() =>
     this.forms.editing() ? this.forms.fields(this.section()) : [],

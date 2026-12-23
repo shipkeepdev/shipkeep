@@ -26,6 +26,8 @@ export interface FirstStartFacts {
   readonly applications: number | null;
   /** Whether an application served once; null when that could not be read. */
   readonly deployed: boolean | null;
+  /** The organization has its GitHub App. */
+  readonly github: boolean;
 }
 
 export interface FirstStartStep {
@@ -83,21 +85,30 @@ export function firstStartSteps(organizationId: string, facts: FirstStartFacts):
       cta: { label: facts.servers ? 'Servers' : 'Add a server', link: [...org, 'servers'] },
     },
     {
-      title: 'Choose where images come from',
-      detail: facts.registries
-        ? '{n} private registry stored.'
-        : 'Public images need nothing. Store a private registry once; Git sources come later.',
-      count: facts.registries
-        ? { n: facts.registries, other: '{n} private registries stored.' }
-        : undefined,
+      title: 'Choose where applications come from',
+      detail: facts.github
+        ? 'GitHub is connected.'
+        : facts.registries
+          ? '{n} private registry stored.'
+          : 'Connect GitHub to deploy your repositories. Public images need nothing, and a private registry is stored once.',
+      count:
+        facts.registries && !facts.github
+          ? { n: facts.registries, other: '{n} private registries stored.' }
+          : undefined,
       icon: 'git-branch',
       done:
-        facts.registries > 0 || (facts.applications ?? 0) > 0
+        facts.github || facts.registries > 0 || (facts.applications ?? 0) > 0
           ? true
           : facts.applications === null
             ? null
             : false,
-      cta: { label: 'Registries', link: [...org, 'organization'], section: 'registries' },
+      cta:
+        facts.registries && !facts.github
+          ? { label: 'Registries', link: [...org, 'organization'], section: 'registries' }
+          : {
+              label: facts.github ? 'Integrations' : 'Connect GitHub',
+              link: [...org, 'integrations'],
+            },
     },
     {
       title: 'Deploy an application',
@@ -108,12 +119,25 @@ export function firstStartSteps(organizationId: string, facts: FirstStartFacts):
             ? 'An application is deployed.'
             : facts.applications
               ? 'An application exists: deploy it from its page.'
-              : 'From a shipkeep.yml with an image, in an environment of a project.',
+              : facts.github
+                ? 'Choose a repository: Shipkeep reads it, says what it found and asks only for the rest.'
+                : 'From a repository, an image or a shipkeep.yml.',
       icon: 'rocket',
       done: facts.deployed,
       cta: {
-        label: facts.applications ? 'Applications' : 'New application',
-        link: [...org, facts.applications ? 'applications' : 'new'],
+        label: facts.applications
+          ? 'Applications'
+          : facts.github
+            ? 'Choose a repository'
+            : 'New application',
+        link: [
+          ...org,
+          ...(facts.applications
+            ? ['applications']
+            : facts.github
+              ? ['new', 'repository']
+              : ['new']),
+        ],
       },
     },
   ];

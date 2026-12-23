@@ -64,3 +64,17 @@ export function readingRefusal(error: unknown): string {
     return 'Repositories are read at most 10 times a minute. Wait a moment, then read it again.';
   return launchRefusal(error)?.text ?? error.message;
 }
+
+/** Why GitHub did not take the file, on the page of the application that waits for it. */
+const WRITING: Readonly<Record<string, string>> = {
+  repository_refused_change:
+    'GitHub refused the change: a rule of the repository forbids it, or the GitHub App may not write there.',
+  config_file_changed: 'The branch changed while its shipkeep.yml was being written.',
+  config_file_exists: 'The branch has a shipkeep.yml already. Try again to deploy that one.',
+  config_write_unverified:
+    'GitHub gave no clear answer. Try again: a file that was written after all is used as it is.',
+};
+
+export function writingRefusal(code: string): string {
+  return WRITING[code] ?? REFUSALS[code] ?? 'Its shipkeep.yml could not be written on GitHub.';
+}

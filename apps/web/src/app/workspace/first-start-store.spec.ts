@@ -2,6 +2,7 @@ import { TestBed } from '@angular/core/testing';
 
 import { DeliveryApi, type EnvironmentRef } from '../delivery/delivery-api';
 import { FleetApi } from '../fleet/fleet-api';
+import { GithubApi } from '../integrations/github-api';
 
 import { FirstStartStore } from './first-start-store';
 import { WorkspaceApi } from './workspace-api';
@@ -42,6 +43,7 @@ describe('first start facts (#269)', () => {
             deployments,
           },
         },
+        { provide: GithubApi, useValue: { app: () => Promise.reject(new Error('down')) } },
         {
           provide: FleetApi,
           useValue: { nodes: () => Promise.resolve([{ status: 'ready', facts: {} }]) },
@@ -59,6 +61,8 @@ describe('first start facts (#269)', () => {
       readyServers: 1,
       applications: 45,
       deployed: true,
+      // Its GitHub App could not be read: the step stands on what is known.
+      github: false,
     });
   });
 
