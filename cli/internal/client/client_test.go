@@ -1,7 +1,6 @@
 package client
 
 import (
-	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -44,7 +43,7 @@ func TestPassesTellsWhatMaySucceedInAMoment(t *testing.T) {
 			t.Errorf("%s: %v passes: %v, want %v", address, err, !want, want)
 		}
 	}
-	if Passes(errors.New("the answer from the control plane is too large")) {
+	if Passes(ErrTooLarge) {
 		t.Error("an answer that is too large would be so again")
 	}
 }

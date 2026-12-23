@@ -4,6 +4,8 @@ import { execFile, spawn } from 'node:child_process';
 import { resolve } from 'node:path';
 import { promisify } from 'node:util';
 
+import { onTestFinished } from 'vitest';
+
 export interface CliResult {
   code: number | null;
   stdout: string;
@@ -69,6 +71,10 @@ export async function startAssistant(
     env: environment,
     stdio: ['pipe', 'pipe', 'pipe'],
   });
+  // A test that fails before `close` leaves nothing running.
+  onTestFinished(() => {
+    child.kill();
+  });
   let stdout = '';
   let stderr = '';
   let line = '';
@@ -82,10 +88,11 @@ export async function startAssistant(
         answer({ error: { message: `it ended with ${String(code)}: ${stderr}` } });
     });
   });
-  child.stderr.on('data', (data: Buffer) => (stderr += data.toString()));
-  child.stdout.on('data', (data: Buffer) => {
-    stdout += data.toString();
-    const lines = (line + data.toString()).split('\n');
+  // Decoded by the stream: a character can be cut between two chunks.
+  child.stderr.setEncoding('utf8').on('data', (data: string) => (stderr += data));
+  child.stdout.setEncoding('utf8').on('data', (data: string) => {
+    stdout += data;
+    const lines = (line + data).split('\n');
     line = lines.pop() ?? '';
     for (const one of lines) {
       const message = JSON.parse(one) as McpMessage;

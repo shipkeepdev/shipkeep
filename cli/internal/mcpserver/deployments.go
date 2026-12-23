@@ -2,11 +2,13 @@ package mcpserver
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/shipkeepdev/shipkeep/cli/internal/client"
 	"github.com/shipkeepdev/shipkeep/cli/internal/mcpserver/routes"
@@ -154,6 +156,7 @@ type followFacts struct {
 	Steps      []stepFacts     `json:"steps"`
 	// Failures are what the servers could not do, in order.
 	Failures  []actionFacts  `json:"failures,omitempty"`
+	Note      string         `json:"note,omitempty"`
 	Addresses []addressFacts `json:"addresses,omitempty"`
 	Next      string         `json:"next,omitempty"`
 }
@@ -181,6 +184,7 @@ func (s *Server) followDeployment(ctx context.Context, input deploymentInput) (a
 			Reason   *string `json:"reason"`
 			Attempts int     `json:"attempts"`
 		} `json:"actions"`
+		Truncated bool `json:"truncated"`
 	}
 	if err := s.api.Call(ctx, routes.Timeline, at, nil, nil, &timeline); err != nil {
 		return answer{}, err
@@ -197,6 +201,9 @@ func (s *Server) followDeployment(ctx context.Context, input deploymentInput) (a
 				Kind: one.Kind, Server: one.NodeName, Step: one.Step, Outcome: one.Outcome, Reason: one.Reason, Attempts: one.Attempts,
 			})
 		}
+	}
+	if timeline.Truncated {
+		facts.Note = "It took more actions than are listed: a later failure may be missing here. Its page shows its state."
 	}
 	switch {
 	case !facts.Ended:
@@ -216,24 +223,26 @@ func (s *Server) followDeployment(ctx context.Context, input deploymentInput) (a
 // ended waits for a deployment to end, as long as one call may last. An answer that fails for a reason
 // that passes is asked again: the deployment does not depend on it.
 func (s *Server) ended(ctx context.Context, at routes.Place, found deployment) (deployment, error) {
-	limit := time.NewTimer(s.options.FollowFor)
-	defer limit.Stop()
+	// The requests end with the time that a call may last, and not only the pauses between them.
+	within, stop := context.WithTimeout(ctx, s.options.FollowFor)
+	defer stop()
 	for !found.finished() {
 		pause := time.NewTimer(s.options.FollowEvery)
 		select {
-		case <-ctx.Done():
+		case <-within.Done():
 			pause.Stop()
-			return found, fmt.Errorf("follow the deployment: %w", ctx.Err())
-		case <-limit.C:
-			pause.Stop()
+			if err := ctx.Err(); err != nil {
+				return found, fmt.Errorf("follow the deployment: %w", err)
+			}
 			return found, nil
 		case <-pause.C:
 		}
 		var next deployment
-		err := s.api.Call(ctx, routes.Deployment, at, nil, nil, &next)
+		err := s.api.Call(within, routes.Deployment, at, nil, nil, &next)
 		switch {
 		case err == nil:
 			found = next
+		case within.Err() != nil: // The next turn says why it ended.
 		case !client.Passes(err):
 			return found, err
 		}
@@ -246,6 +255,8 @@ const (
 	// maxPages bounds a read of a deployment's output, which starts at its beginning: 20,000 lines.
 	maxPages = 40
 	pageSize = 500
+	// fewLines, of 16 KiB at most each, fit in an answer whatever JSON makes of them.
+	fewLines = 25
 )
 
 type logsInput struct {
@@ -286,7 +297,7 @@ func (s *Server) readLogs(ctx context.Context, input logsInput) (answer, error) 
 		input.Lines = defaultLines
 	}
 	input.Lines = min(input.Lines, maxQuotedLines)
-	if len(input.Contains) > 256 {
+	if utf8.RuneCountInString(input.Contains) > 256 {
 		return answer{}, mistake("`contains` holds at most 256 characters.")
 	}
 	switch input.Of {
@@ -319,8 +330,8 @@ func (s *Server) applicationLogs(ctx context.Context, input logsInput) (answer, 
 	if input.SinceMinutes > 0 {
 		query.Set("from", time.Now().Add(-time.Duration(input.SinceMinutes)*time.Minute).UTC().Format(time.RFC3339))
 	}
-	var page outputPage
-	if err := s.api.Call(ctx, routes.ApplicationOutput, at, query, nil, &page); err != nil {
+	page, err := s.output(ctx, routes.ApplicationOutput, at, query)
+	if err != nil {
 		return answer{}, err
 	}
 	// The newest come first, and a log is read in the order it was written.
@@ -356,19 +367,20 @@ func (s *Server) deploymentOutput(
 	var lines []outputLine
 	var page outputPage
 	query := url.Values{"limit": {strconv.Itoa(pageSize)}}
-	whole := false
+	whole, read := false, 0
 	for range maxPages {
-		page = outputPage{}
-		if err := s.api.Call(ctx, from, at, query, nil, &page); err != nil {
+		if page, err = s.output(ctx, from, at, query); err != nil {
 			return answer{}, err
 		}
+		read += len(page.Lines)
 		for _, line := range page.Lines {
 			if strings.Contains(line.Line, input.Contains) {
 				lines = append(lines, line)
 			}
 		}
 		lines = lines[max(0, len(lines)-input.Lines):]
-		if page.Next == nil || len(page.Lines) < pageSize {
+		// A page can hold fewer lines than asked and not be the last: lines sent twice show once.
+		if page.Next == nil {
 			whole = true
 			break
 		}
@@ -381,9 +393,23 @@ func (s *Server) deploymentOutput(
 	facts := outputFacts(page, lines)
 	facts["deployment"] = found.facts(s, at)
 	if !whole {
-		facts["note"] = "Only the first " + strconv.Itoa(maxPages*pageSize) + " lines of the output were read."
+		facts["note"] = "Only the first " + strconv.Itoa(read) + " lines of the output were read."
 	}
 	return outputAnswer(facts, "The latest lines of the "+what, lines), nil
+}
+
+// output reads one page. Long lines can make it larger than the client reads: it is then asked again
+// with half the lines, down to a few, which always fit. The query keeps the size that fitted.
+func (s *Server) output(ctx context.Context, from routes.Route, at routes.Place, query url.Values) (outputPage, error) {
+	for {
+		var page outputPage
+		err := s.api.Call(ctx, from, at, query, nil, &page)
+		limit, _ := strconv.Atoi(query.Get("limit"))
+		if !errors.Is(err, client.ErrTooLarge) || limit <= fewLines {
+			return page, err
+		}
+		query.Set("limit", strconv.Itoa(max(fewLines, limit/2)))
+	}
 }
 
 func outputFacts(page outputPage, lines []outputLine) map[string]any {

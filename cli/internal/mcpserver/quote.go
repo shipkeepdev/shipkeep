@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strings"
 	"unicode"
+	"unicode/utf16"
 	"unicode/utf8"
 )
 
@@ -34,7 +35,7 @@ func tidy(line string) (text string, hidden int) {
 	line = strings.ReplaceAll(ansi.ReplaceAllString(line, ""), "\t", "    ")
 	return strings.Map(func(r rune) rune {
 		switch {
-		case unicode.Is(unicode.Cf, r), r >= 0xe0000 && r <= 0xe0fff, r == 0x2028, r == 0x2029:
+		case invisible(r):
 			hidden++
 			return -1
 		case unicode.IsControl(r), r == utf8.RuneError:
@@ -43,6 +44,28 @@ func tidy(line string) (text string, hidden int) {
 			return r
 		}
 	}, line), hidden
+}
+
+func invisible(r rune) bool {
+	return unicode.Is(unicode.Cf, r) || (r >= 0xe0000 && r <= 0xe0fff) || r == 0x2028 || r == 0x2029
+}
+
+// escapeHidden writes the characters that tidy removes as JSON escapes. In a JSON text, they can only
+// be inside a string.
+func escapeHidden(text string) string {
+	var shown strings.Builder
+	for _, r := range text {
+		switch {
+		case !invisible(r) && !unicode.IsControl(r):
+			shown.WriteRune(r)
+		case r > 0xffff:
+			high, low := utf16.EncodeRune(r)
+			fmt.Fprintf(&shown, `\u%04x\u%04x`, high, low)
+		default:
+			fmt.Fprintf(&shown, `\u%04x`, r)
+		}
+	}
+	return shown.String()
 }
 
 // quote puts a text that others may have written in a block of its own, between two markers that hold

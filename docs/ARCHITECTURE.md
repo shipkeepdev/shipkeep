@@ -77,7 +77,7 @@ flowchart TB
 
 - Go binary `shipkeep`. Talks to the public REST API with a personal or project API token.
 - Main commands: `login`, `init` (writes shipkeep.yml), `deploy`, `rollback`, `logs`, `status`, `env`, `secrets`, `db`, `backup`, `preview`, `server add`.
-- `shipkeep mcp` gives an AI assistant a closed list of tools over the same API, on its standard streams (ADR 0040). It acts with the token's own scopes, deletes nothing and never carries a secret's value.
+- `shipkeep mcp` gives an AI assistant a closed list of tools over the same API, on its standard streams (ADR 0040). It acts with the token's own scopes, deletes nothing and has no way to read a secret's value. The logs that it reads can hold one, when an application printed it.
 
 ## Key flows
 

@@ -182,7 +182,7 @@ func (s *Server) listRepositories(ctx context.Context, input repositoriesInput) 
 		DefaultBranch string `json:"defaultBranch"`
 		Private       bool   `json:"private"`
 	}
-	listed, more := []repositoryFacts{}, found.Truncated
+	listed, more := []repositoryFacts{}, false
 	for _, one := range found.Repositories {
 		if !strings.Contains(strings.ToLower(one.FullName), strings.ToLower(input.Search)) {
 			continue
@@ -194,8 +194,11 @@ func (s *Server) listRepositories(ctx context.Context, input repositoriesInput) 
 		listed = append(listed, repositoryFacts{FullName: one.FullName, DefaultBranch: one.DefaultBranch, Private: one.Private})
 	}
 	facts := map[string]any{"repositories": listed}
-	if more {
+	switch {
+	case more:
 		facts["note"] = "There are more. Give `search` to find one."
+	case found.Truncated:
+		facts["note"] = "The organization connected more repositories than the control plane lists: some cannot be found here, nor with `search`."
 	}
 	if len(found.Unreachable) > 0 {
 		facts["unreachable"] = "GitHub did not answer for a part of the accounts connected: their repositories are missing here."
@@ -217,7 +220,11 @@ func (s *Server) listSecretNames(ctx context.Context, input environmentInput) (a
 	if err := s.api.Call(ctx, routes.SecretNames, at, nil, nil, &found); err != nil {
 		return answer{}, err
 	}
-	return answer{facts: map[string]any{"secrets": found.Items, "giveOne": secretHelp(s, at)}}, nil
+	facts := map[string]any{"secrets": found.Items, "giveOne": secretHelp(s, at)}
+	if len(found.Items) >= mostNamed {
+		facts["note"] = "Only the first " + strconv.Itoa(mostNamed) + " names are listed: the environment may hold others."
+	}
+	return answer{facts: facts}, nil
 }
 
 // secretHelp says how a person gives a secret, since no tool does.

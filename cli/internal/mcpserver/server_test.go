@@ -50,6 +50,9 @@ type problem struct {
 	body   map[string]any
 }
 
+// wait is an answer that never comes while the client waits, for this long at most.
+type wait time.Duration
+
 func newPanel(scopes ...scope) *panel {
 	return &panel{bodies: map[string]string{}, answers: map[string]any{
 		"GET /api/v1/auth/api-token": map[string]any{
@@ -59,6 +62,24 @@ func newPanel(scopes ...scope) *panel {
 }
 
 func (p *panel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	answered := p.answer(r)
+	if pause, ok := answered.(wait); ok {
+		select {
+		case <-r.Context().Done():
+		case <-time.After(time.Duration(pause)):
+		}
+		return
+	}
+	status := http.StatusOK
+	if refused, ok := answered.(problem); ok {
+		status, answered = refused.status, refused.body
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(answered)
+}
+
+func (p *panel) answer(r *http.Request) any {
 	p.turn.Lock()
 	defer p.turn.Unlock()
 	key := r.Method + " " + r.URL.Path
@@ -75,13 +96,7 @@ func (p *panel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			p.answers[key] = several[1:]
 		}
 	}
-	status := http.StatusOK
-	if refused, ok := answered.(problem); ok {
-		status, answered = refused.status, refused.body
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(answered)
+	return answered
 }
 
 func (p *panel) asked(request string) bool {
@@ -467,8 +482,10 @@ func TestLogsAreReadInOrderAndQuoted(t *testing.T) {
 	asked := p.requests[len(p.requests)-1]
 	holds(t, asked, "limit=500", "text=a%26b%3Dc", "stream=stderr", "instance=1", "order=newest")
 
+	// The limit counts characters, not bytes.
+	answered(t, session, "read_logs", map[string]any{"application": "shop", "contains": strings.Repeat("é", 256)})
 	for _, bad := range []map[string]any{
-		{"application": "shop", "of": "secrets"}, {"application": "shop", "contains": strings.Repeat("a", 257)}, {"application": "nope"},
+		{"application": "shop", "of": "secrets"}, {"application": "shop", "contains": strings.Repeat("é", 257)}, {"application": "nope"},
 	} {
 		if texts, failed := call(t, session, "read_logs", bad); !failed {
 			t.Errorf("%v was read: %q", bad, texts)
@@ -489,20 +506,115 @@ func TestTheEndOfABuildIsKept(t *testing.T) {
 	path := "GET " + inShop + "/deployments/" + first + "/build-output"
 	p.answers[path] = []any{
 		page(0, 500, map[string]any{"from": "2026-12-23T10:00:00Z", "key": "12"}),
+		// Lines sent twice show once: a page shorter than asked is not the last one.
 		page(500, 3, map[string]any{"from": "2026-12-23T10:00:09Z"}),
+		page(503, 2, nil),
 	}
 	session := assistant(t, p, Options{})
 	// The latest deployment had no build: the one before it did.
 	texts := answered(t, session, "read_logs", map[string]any{"application": "shop", "of": "build", "lines": 2})
-	if _, body := parts(t, texts[1]); body != "2026-12-23T10:00:00Z  step 501\n2026-12-23T10:00:00Z  step 502" {
+	if _, body := parts(t, texts[1]); body != "2026-12-23T10:00:00Z  step 503\n2026-12-23T10:00:00Z  step 504" {
 		t.Errorf("lines: %q", body)
 	}
 	holds(t, texts[0], first)
-	holds(t, p.requests[len(p.requests)-1], "from=2026-12-23T10%3A00%3A00Z", "key=12")
+	if strings.Contains(texts[0], "were read") {
+		t.Errorf("a whole output is said to be a part: %s", texts[0])
+	}
+	holds(t, p.requests[len(p.requests)-2], "from=2026-12-23T10%3A00%3A00Z", "key=12")
+	if last := p.requests[len(p.requests)-1]; !strings.Contains(last, "from=2026-12-23T10%3A00%3A09Z") || strings.Contains(last, "key=") {
+		t.Errorf("the last page was asked with %s", last)
+	}
 
 	texts, failed := call(t, session, "read_logs", map[string]any{"application": "shop", "of": "release", "deployment": first})
 	if !failed {
 		t.Errorf("a deployment without a release command answered %q", texts)
+	}
+}
+
+// A page of long lines passes what the client reads of one answer: it is asked again with fewer.
+func TestLongLinesAreReadInSmallerPages(t *testing.T) {
+	t.Parallel()
+	p := shopPanel()
+	long := make([]any, 0, 500)
+	for range 500 {
+		long = append(long, map[string]any{"time": "2026-12-23T10:00:00Z", "stream": "stdout", "instance": 0, "line": strings.Repeat("a", 9_000)})
+	}
+	end := map[string]any{"time": "2026-12-23T10:00:01Z", "stream": "stderr", "instance": 0, "line": "the reason"}
+	build := inShop + "/deployments/" + first + "/build-output"
+	p.answers["GET "+build] = []any{
+		map[string]any{"kept": true, "lines": long},
+		map[string]any{"kept": true, "lines": long[:250], "next": map[string]any{"from": "2026-12-23T10:00:00Z", "key": "7"}},
+		map[string]any{"kept": true, "lines": []any{end}},
+	}
+	p.answers["GET "+inShop+"/logs"] = []any{
+		map[string]any{"kept": true, "lines": long}, map[string]any{"kept": true, "lines": []any{end}},
+	}
+	session := assistant(t, p, Options{})
+	for _, of := range []string{"build", "application"} {
+		_, body := parts(t, answered(t, session, "read_logs", map[string]any{"application": "shop", "of": of, "lines": 500})[1])
+		holds(t, body, "the reason")
+	}
+	var limits []string
+	for _, request := range p.requests {
+		if _, query, found := strings.Cut(request, "limit="); found {
+			limit, _, _ := strings.Cut(query, "&")
+			limits = append(limits, limit)
+		}
+	}
+	// The size that fitted is kept for the next page.
+	if want := []string{"500", "250", "250", "500", "250"}; !slices.Equal(limits, want) {
+		t.Errorf("limits: %q, want %q", limits, want)
+	}
+}
+
+func TestWhatIsNotWholeIsSaidSo(t *testing.T) {
+	t.Parallel()
+	p := shopPanel()
+	name := "abcdef12-3456-7abc-8abc-123456789abc" // A name that has the form of an id.
+	applications, secrets := make([]any, 0, 500), make([]any, 0, 500)
+	for index := range 499 {
+		applications = append(applications, map[string]any{"id": second, "name": fmt.Sprintf("a%d", index), "config": map[string]any{}})
+	}
+	for index := range 500 {
+		secrets = append(secrets, map[string]any{"name": fmt.Sprintf("A%d", index)})
+	}
+	p.answers["GET "+inStaging+"/applications"] = map[string]any{"items": append(applications, map[string]any{
+		"id": shop, "name": name, "source": "image", "config": map[string]any{"secrets": []string{"A1", "Z_KEY"}},
+	})}
+	p.answers["GET "+inStaging+"/secrets"] = map[string]any{"items": secrets}
+	p.answers["GET "+inShop+"/deployments/"+second+"/timeline"] = map[string]any{"steps": []any{}, "actions": []any{}, "truncated": true}
+	session := assistant(t, p, Options{})
+
+	found := answered(t, session, "get_application", map[string]any{"application": name})[0]
+	holds(t, found, `"id":"`+shop+`"`, `"secretsNote":"Z_KEY: not among the first 500`)
+	if strings.Contains(found, "secretsMissing") {
+		t.Errorf("a secret that may be there is said to be missing: %s", found)
+	}
+	holds(t, answered(t, session, "list_secret_names", nil)[0], "the environment may hold others")
+	texts, failed := call(t, session, "get_application", map[string]any{"application": "zebra"})
+	if !failed || !strings.Contains(texts[0], "among the first 500") {
+		t.Errorf("an application past the first ones: %q", texts)
+	}
+	holds(t, answered(t, session, "follow_deployment", map[string]any{"application": name})[0], "a later failure may be missing")
+
+	p.answers["GET "+inShop] = problem{http.StatusForbidden, map[string]any{"code": "forbidden"}}
+	if texts, failed := call(t, session, "get_application", map[string]any{"application": shop}); !failed || !strings.Contains(texts[0], "HTTP 403") {
+		t.Errorf("a refusal was read as a name: %q", texts)
+	}
+}
+
+// The control plane that does not answer never makes a call last longer than it says.
+func TestAFollowEndsWhileARequestWaits(t *testing.T) {
+	t.Parallel()
+	p := shopPanel()
+	running := map[string]any{"id": first, "state": "starting", "trigger": "manual", "startedAt": "2026-12-23T10:00:00.000Z"}
+	p.answers["GET "+inShop+"/deployments/"+first] = []any{running, wait(3 * time.Second), running}
+	p.answers["GET "+inShop+"/deployments/"+first+"/timeline"] = map[string]any{"steps": []any{}, "actions": []any{}}
+	session := assistant(t, p, Options{})
+	began := time.Now()
+	holds(t, answered(t, session, "follow_deployment", map[string]any{"application": "shop", "deployment": first})[0], `"ended":false`)
+	if waited := time.Since(began); waited > 2*time.Second {
+		t.Errorf("it waited %s", waited)
 	}
 }
 
@@ -563,8 +675,39 @@ func TestARepositoryIsProposedByItsName(t *testing.T) {
 	if fmt.Sprint(sent) != fmt.Sprint(want) {
 		t.Errorf("sent %v, want %v", sent, want)
 	}
+	// The root of the repository is a choice; no directory at all leaves it to the control plane.
+	for directory, want := range map[any]bool{"": true, nil: false} {
+		asked := map[string]any{"repository": "example/shop"}
+		if directory != nil {
+			asked["directory"] = directory
+		}
+		answered(t, session, "propose_config", asked)
+		if body := p.bodies["POST "+inOrg+"/repository-proposals"]; strings.Contains(body, `"directory":""`) != want {
+			t.Errorf("for the directory %v, it sent %s", directory, body)
+		}
+	}
 	if texts, failed := call(t, session, "propose_config", map[string]any{"repository": "example/other"}); !failed {
 		t.Errorf("a repository that is not connected: %q", texts)
+	}
+}
+
+func TestABranchKeepsItsNameAndShowsWhatIsHiddenInIt(t *testing.T) {
+	t.Parallel()
+	p := proposalPanel()
+	branch := "feature/ab\u200bcd\U000e0041"
+	p.answers["GET "+inOrg+"/github-app/repositories"] = map[string]any{
+		"repositories": []any{map[string]any{"installationId": 7, "id": 42, "fullName": "example/shop", "defaultBranch": branch}},
+		"truncated":    true, "unreachable": []any{},
+	}
+	text := answered(t, assistant(t, p, Options{}), "list_repositories", nil)[0]
+	holds(t, text, `feature/ab\u200bcd\udb40\udc41`, "nor with `search`")
+	var read struct {
+		Repositories []struct {
+			DefaultBranch string `json:"defaultBranch"`
+		} `json:"repositories"`
+	}
+	if err := json.Unmarshal([]byte(text), &read); err != nil || read.Repositories[0].DefaultBranch != branch {
+		t.Errorf("read %+v, %v", read, err)
 	}
 }
 

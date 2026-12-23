@@ -60,11 +60,11 @@ func (s *Server) checkConfig(_ context.Context, input configInput) (answer, erro
 }
 
 type proposalInput struct {
-	Environment string `json:"environment,omitempty" jsonschema:"id of the environment where the application would go, from list_environments; not needed when the token deploys to only one"`
-	Repository  string `json:"repository" jsonschema:"owner/name of the repository, as list_repositories gives it"`
-	Branch      string `json:"branch,omitempty" jsonschema:"the repository's default branch when it is not given"`
-	Directory   string `json:"directory,omitempty" jsonschema:"directory of the application, from the root of the repository, when there are several"`
-	Dockerfile  string `json:"dockerfile,omitempty" jsonschema:"one of the Dockerfiles of that directory, when it has several"`
+	Environment string  `json:"environment,omitempty" jsonschema:"id of the environment where the application would go, from list_environments; not needed when the token deploys to only one"`
+	Repository  string  `json:"repository" jsonschema:"owner/name of the repository, as list_repositories gives it"`
+	Branch      string  `json:"branch,omitempty" jsonschema:"the repository's default branch when it is not given"`
+	Directory   *string `json:"directory,omitempty" jsonschema:"directory of the application, from the root of the repository, when there are several; empty for the root itself"`
+	Dockerfile  string  `json:"dockerfile,omitempty" jsonschema:"one of the Dockerfiles of that directory, when it has several"`
 }
 
 func (s *Server) proposeConfig(ctx context.Context, input proposalInput) (answer, error) {
@@ -80,9 +80,10 @@ func (s *Server) proposeConfig(ctx context.Context, input proposalInput) (answer
 		"installationId": found.InstallationID, "repositoryId": found.ID,
 		"projectId": at.Project, "environmentId": at.Environment,
 	}
-	for name, value := range map[string]string{
-		"branch": input.Branch, "directory": input.Directory, "dockerfile": input.Dockerfile,
-	} {
+	if input.Directory != nil { // Empty is a choice, the root. Not given leaves it to the control plane.
+		body["directory"] = *input.Directory
+	}
+	for name, value := range map[string]string{"branch": input.Branch, "dockerfile": input.Dockerfile} {
 		if value != "" {
 			body[name] = value
 		}

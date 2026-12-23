@@ -5,7 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/shipkeepdev/shipkeep/cli/internal/client"
 	"github.com/shipkeepdev/shipkeep/cli/internal/mcpserver/routes"
@@ -52,6 +54,10 @@ func goneCode(err error) (code string, gone bool) {
 	return "", false
 }
 
+// mostNamed is how many applications, or names of secrets, the API lists at most, in the order of
+// their names. It does not say that it left some out: a list this long may not be whole.
+const mostNamed = 500
+
 func (s *Server) applicationsOf(ctx context.Context, at routes.Place) ([]application, error) {
 	var found struct {
 		Items []application `json:"items"`
@@ -70,7 +76,11 @@ func (s *Server) application(ctx context.Context, input applicationInput) (route
 	if client.ResourceID.MatchString(input.Application) {
 		at.Application = input.Application
 		err := s.api.Call(ctx, routes.Application, at, nil, nil, &found)
-		return at, found, err
+		var problem *client.ProblemError
+		if !errors.As(err, &problem) || problem.Status != http.StatusNotFound {
+			return at, found, err
+		}
+		// A name can have the form of an id.
 	}
 	all, err := s.applicationsOf(ctx, at)
 	if err != nil {
@@ -81,6 +91,9 @@ func (s *Server) application(ctx context.Context, input applicationInput) (route
 			at.Application = one.ID
 			return at, one, nil
 		}
+	}
+	if len(all) >= mostNamed {
+		return at, found, mistakef("No application is named %q among the first %d of this environment. Its id, which is in the address of its page, finds it.", client.Clean(input.Application), mostNamed)
 	}
 	return at, found, mistakef("No application is named %q in this environment. list_applications gives their names.", client.Clean(input.Application))
 }
@@ -132,6 +145,7 @@ type applicationFacts struct {
 	Replicas         []replicaFacts `json:"replicas,omitempty"`
 	ConfigurationSHA string         `json:"configurationSha,omitempty"`
 	SecretsMissing   []string       `json:"secretsMissing,omitempty"`
+	SecretsNote      string         `json:"secretsNote,omitempty"`
 	GiveSecrets      string         `json:"giveSecrets,omitempty"`
 }
 
@@ -179,7 +193,7 @@ func (s *Server) listApplications(ctx context.Context, input environmentInput) (
 	}
 	facts := map[string]any{"applications": found}
 	if len(all) > len(listed) {
-		facts["note"] = "Only a part of the applications is listed. get_application finds any of them by its name."
+		facts["note"] = "Only a part of the applications is listed. get_application finds another one by its name, or by its id."
 	}
 	return answer{facts: facts}, nil
 }
@@ -210,7 +224,7 @@ func (s *Server) getApplication(ctx context.Context, input applicationInput) (an
 			Replica: one.Replica, Server: one.NodeName, State: one.State, StopReason: one.StopReason,
 		})
 	}
-	facts.SecretsMissing, err = s.missingSecrets(ctx, at, found.Config)
+	facts.SecretsMissing, facts.SecretsNote, err = s.missingSecrets(ctx, at, found.Config)
 	if err != nil {
 		return answer{}, err
 	}
@@ -228,16 +242,16 @@ func (s *Server) getApplication(ctx context.Context, input applicationInput) (an
 }
 
 // missingSecrets are the names that a configuration asks for and the environment does not hold: a
-// deployment is refused until a person gives them.
-func (s *Server) missingSecrets(ctx context.Context, at routes.Place, config json.RawMessage) ([]string, error) {
+// deployment is refused until a person gives them. The note says when that cannot be known.
+func (s *Server) missingSecrets(ctx context.Context, at routes.Place, config json.RawMessage) (missing []string, note string, err error) {
 	var asked struct {
 		Secrets []string `json:"secrets"`
 	}
 	if err := json.Unmarshal(config, &asked); err != nil {
-		return nil, errors.New("the control plane sent a configuration that is not valid")
+		return nil, "", errors.New("the control plane sent a configuration that is not valid")
 	}
 	if len(asked.Secrets) == 0 {
-		return nil, nil
+		return nil, "", nil
 	}
 	var held struct {
 		Items []struct {
@@ -245,17 +259,19 @@ func (s *Server) missingSecrets(ctx context.Context, at routes.Place, config jso
 		} `json:"items"`
 	}
 	if err := s.api.Call(ctx, routes.SecretNames, at, nil, nil, &held); err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	names := map[string]bool{}
 	for _, one := range held.Items {
 		names[one.Name] = true
 	}
-	var missing []string
 	for _, name := range asked.Secrets {
 		if !names[name] {
 			missing = append(missing, name)
 		}
 	}
-	return missing, nil
+	if len(missing) > 0 && len(held.Items) >= mostNamed {
+		return nil, fmt.Sprintf("%s: not among the first %d secrets of the environment, and the others are not listed. A deployment says whether one is missing.", strings.Join(missing, ", "), mostNamed), nil
+	}
+	return missing, "", nil
 }

@@ -188,7 +188,7 @@ func (c *Client) Do(ctx context.Context, method, path string, body, out any) err
 		return fmt.Errorf("%w: its answer was cut short: %w", errUnreachable, err)
 	}
 	if len(data) > maxResponseBytes {
-		return errors.New("the answer from the control plane is too large")
+		return ErrTooLarge
 	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		return problemFrom(response.StatusCode, data)
@@ -201,6 +201,10 @@ func (c *Client) Do(ctx context.Context, method, path string, body, out any) err
 	}
 	return nil
 }
+
+// ErrTooLarge is an answer of more than maxResponseBytes, which is never read. A list asked for with a
+// smaller limit may fit.
+var ErrTooLarge = errors.New("the answer from the control plane is too large")
 
 // errUnreachable is every failure before a whole answer came.
 var errUnreachable = errors.New("the control plane could not be reached")

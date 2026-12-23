@@ -44,7 +44,8 @@ func (a answer) result() *mcp.CallToolResult {
 	return result
 }
 
-// factsText writes facts as JSON: a name or a branch inside is always a JSON string.
+// factsText writes facts as JSON: a name or a branch inside is always a JSON string. What a person
+// would not see in one is written as its escape, so that the name stays what it is.
 func factsText(facts any) (string, error) {
 	var text bytes.Buffer
 	encoder := json.NewEncoder(&text)
@@ -52,11 +53,11 @@ func factsText(facts any) (string, error) {
 	if err := encoder.Encode(facts); err != nil {
 		return "", fmt.Errorf("encode the answer: %w", err)
 	}
-	if text.Len() > maxQuotedBytes {
+	shown := escapeHidden(string(bytes.TrimSpace(text.Bytes())))
+	if len(shown) > maxQuotedBytes {
 		return "", mistake("The answer is larger than 64 KiB. Ask for less.")
 	}
-	clean, _ := tidy(string(bytes.TrimSpace(text.Bytes())))
-	return clean, nil
+	return shown, nil
 }
 
 // refusal answers an error for the assistant to read. What the control plane says of one can quote a
