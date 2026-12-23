@@ -49,7 +49,10 @@ export interface HealthPlan {
   readonly timeoutMs: number;
   readonly startPeriodMs: number;
   readonly healthyThreshold: number;
-  /** Failures in a row that end the check. Left to the agent, except for an old one (port-check.ts). */
+  /**
+   * Failures in a row that end the check. Without one, the agent stops a check of a path after
+   * three, and waits for a port until the deadline (port-check.ts, for an old agent).
+   */
   readonly unhealthyThreshold?: number;
 }
 
@@ -165,6 +168,9 @@ export function healthPlan(config: ShipkeepConfig, hasRoute: boolean): HealthPla
       timeoutMs: durationMs(check.timeout, 2_000),
       startPeriodMs: durationMs(check.start_period, 0),
       healthyThreshold: check.healthy_threshold ?? 1,
+      ...(check.unhealthy_threshold === undefined
+        ? {}
+        : { unhealthyThreshold: check.unhealthy_threshold }),
     };
   if (!hasRoute) return null;
   // Every deployment waits for it, and a port of this server answers in an instant or not at all.

@@ -78,6 +78,22 @@ describe('what a replica answers before it gets traffic', () => {
         path: null,
         healthyThreshold: 1,
       });
+      // How many failures in a row are too many is left to the agent, unless it is declared.
+      for (const path of ['/health', undefined])
+        expect(
+          healthPlan(
+            running({
+              port: 80,
+              healthcheck: { ...(path ? { path } : {}), unhealthy_threshold: 10 },
+            }),
+            hasRoute,
+          ),
+        ).toEqual({
+          ...plan,
+          path: path ?? null,
+          healthyThreshold: 1,
+          unhealthyThreshold: 10,
+        });
     }
   });
 

@@ -26,5 +26,8 @@ describe('the check of a port, by the version of the agent (ADR 0039)', () => {
     expect(spreadOut({ ...port, intervalMs: 30_000 }).intervalMs).toBe(30_000);
     const path = { ...port, path: '/health' };
     expect(spreadOut(path)).toEqual(path);
+    // Who declares how many failures are too many has said how long to wait.
+    const declared = { ...port, unhealthyThreshold: 2 };
+    expect(spreadOut(declared)).toEqual(declared);
   });
 });

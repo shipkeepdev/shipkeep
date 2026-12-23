@@ -38,7 +38,8 @@ const NOTES = {
   'run.healthcheck.interval': 'Between `1s` and `1m`, and at least the timeout.',
   'run.healthcheck.timeout': 'Between `100ms` and `1m`, and at most the interval.',
   'run.healthcheck.start_period': 'At most `10m`.',
-  'run.healthcheck.unhealthy_threshold': 'Accepted, not applied yet.',
+  'run.healthcheck.unhealthy_threshold':
+    'How many failed probes in a row fail the deployment, once the start period is over. By default 3 with a `path`; without one, the check waits for the port until the deadline. Releases before `v0.1.0-beta.8` accept the field and do not apply it.',
   release:
     'Runs once per release, on the server of the first replica, before that replica starts. A non-zero exit fails the deployment. A rollback does not run it again.',
   'scale.placement.labels':

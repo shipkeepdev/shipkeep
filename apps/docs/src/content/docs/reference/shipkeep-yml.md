@@ -143,7 +143,7 @@ Go-style duration, for example 30s, 10m, 72h or 1m30s.
 
 **Type:** integer, from 1 to 10.
 
-> Accepted, not applied yet.
+> How many failed probes in a row fail the deployment, once the start period is over. By default 3 with a `path`; without one, the check waits for the port until the deadline. Releases before `v0.1.0-beta.8` accept the field and do not apply it.
 
 ### `run.read_only_root`
 

@@ -25,10 +25,11 @@ const SPREAD_INTERVAL_MS = 12_000;
 /**
  * The check of a port as an agent that does not wait takes it: as many failures as it accepts, far
  * enough apart to leave the application its two minutes. It sees the port open up to 12 seconds
- * later. A check of a path is the same for every agent.
+ * later. A check of a path, or one that says how many failures are too many, is the same for every
+ * agent.
  */
 export function spreadOut(health: HealthPlan): HealthPlan {
-  if (health.path !== null) return health;
+  if (health.path !== null || health.unhealthyThreshold !== undefined) return health;
   return {
     ...health,
     intervalMs: Math.max(health.intervalMs, SPREAD_INTERVAL_MS),
