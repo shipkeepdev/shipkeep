@@ -1,4 +1,4 @@
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 
 import { HttpException, Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { ConflictError, InvalidInputError, isDomainError, Secret } from '@shipkeep/domain';
@@ -132,7 +132,9 @@ export class PrivateIdentityReplay {
   durable(route: string, key: string, request: Secret): DurableReplay {
     return {
       key: replayKey(route, key, request),
-      request: createHash('sha256').update(request.expose()).digest('hex'),
+      // Keyed with the key itself, which nothing keeps: the digest stays 30 days beside the
+      // operation, and a request can hold a secret (ADR 0039). Alone, it lets nobody check a guess.
+      request: createHmac('sha256', key).update(request.expose()).digest('hex'),
       replayed: false,
     };
   }

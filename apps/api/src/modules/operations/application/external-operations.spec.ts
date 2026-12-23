@@ -1,5 +1,5 @@
 import { ConflictError, createEvent, SYSTEM_ACTOR } from '@shipkeep/domain';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { memoryOperations } from '../../../testing/memory-operations';
 import { CLAIM_MARGIN_MS, CLAIM_MS, type ExternalOperation } from '../domain/external-operation';
@@ -721,6 +721,69 @@ describe('external operations', () => {
     });
   });
 
+  describe('what follows from the end of an operation (ADR 0039)', () => {
+    const refusal = new ConflictError('config_file_changed', 'The file changed.');
+    const outcomes: unknown[] = [];
+    const following = (
+      apply: OperationHandler<Intent, Result>['apply'],
+      ended: OperationHandler<Intent, Result>['ended'] = (_operation, outcome) => {
+        outcomes.push(outcome);
+        return Promise.resolve();
+      },
+    ): OperationHandler<Intent, Result> => ({
+      ...handler().subject,
+      apply,
+      abandoned: () => [],
+      ended,
+    });
+    beforeEach(() => {
+      outcomes.length = 0;
+    });
+
+    it('is done once, whatever the outcome', async () => {
+      const result = { deleted: ['1'], kept: [], absent: [], failed: [] };
+      const memory = memoryOperations();
+      let answer: () => Promise<Result> = () => Promise.resolve(result);
+      memory.operations.register(
+        'registry_tag_deletion',
+        following(() => answer()),
+      );
+      const written = await begin(memory.operations);
+      for (let i = 0; i < 2; i++) await memory.operations.run(ORG, written, () => NOW);
+      answer = () => Promise.reject(new OperationAbandoned(refusal));
+      const refused = await begin(memory.operations);
+      await expect(memory.operations.run(ORG, refused, () => NOW)).rejects.toBe(refusal);
+      answer = () => Promise.reject(new Error('no answer'));
+      const unknown = await begin(memory.operations);
+      const late = new Date(NOW.getTime() + 8 * 24 * 3600 * 1000);
+      expect((await memory.operations.run(ORG, unknown, () => late)).state).toBe('unverified');
+      expect(outcomes).toEqual([
+        { state: 'completed', result },
+        { state: 'abandoned', refusal },
+        { state: 'unverified' },
+      ]);
+    });
+
+    it('goes with the end: what fails leaves the operation as it was, and not audited', async () => {
+      const memory = memoryOperations();
+      let fails = true;
+      memory.operations.register(
+        'registry_tag_deletion',
+        following(
+          () => Promise.resolve({ deleted: ['1'], kept: [], absent: [], failed: [] }),
+          () => (fails ? Promise.reject(new Error('store down')) : Promise.resolve()),
+        ),
+      );
+      const id = await begin(memory.operations);
+      await expect(memory.operations.run(ORG, id, () => NOW)).rejects.toThrow('store down');
+      expect(memory.rows.get(id)?.state).toBe('applied');
+      expect(memory.events).toHaveLength(0);
+      fails = false;
+      expect((await memory.operations.run(ORG, id, () => NOW)).state).toBe('completed');
+      expect(memory.events).toHaveLength(1);
+    });
+  });
+
   describe('an idempotency key bound to the operation its request recorded (#600)', () => {
     const replay = { key: 'a'.repeat(64), request: 'b'.repeat(64) };
     const input = {
@@ -756,6 +819,26 @@ describe('external operations', () => {
       expect(await memory.operations.keyed('0190f5a8-7b1c-7e2d-8f3a-0000000000ff', replay)).toBe(
         undefined,
       );
+    });
+
+    it('prepares what an operation records with it once, for the request that records it', async () => {
+      const memory = memoryOperations();
+      memory.operations.register('registry_tag_deletion', handler().subject);
+      const prepare = vi.fn(() => Promise.resolve(input));
+      const first = await memory.operations.once(ORG, replay, prepare, NOW);
+      expect(first.earlier).toBe(false);
+      expect(await memory.operations.once(ORG, replay, prepare, NOW)).toEqual({
+        id: first.id,
+        earlier: true,
+      });
+      expect(prepare).toHaveBeenCalledTimes(1);
+      // What it could not prepare records nothing, and leaves the key free.
+      const other = { key: 'd'.repeat(64), request: replay.request };
+      await expect(
+        memory.operations.once(ORG, other, () => Promise.reject(new Error('name taken')), NOW),
+      ).rejects.toThrow('name taken');
+      expect(memory.rows.size).toBe(1);
+      expect(await memory.operations.keyed(ORG, other)).toBeUndefined();
     });
 
     it('frees a key whose operation ended abandoned or unverified: a retry is a new request', async () => {

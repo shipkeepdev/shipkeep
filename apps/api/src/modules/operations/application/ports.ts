@@ -23,12 +23,14 @@ export interface ExternalOperationStore {
   /** Locks an idempotency key's digest until the transaction ends: one request binds it. */
   lockKey(key: string): Promise<void>;
   /**
-   * The latest operation recorded with the idempotency key's digest `key` that did not end
-   * abandoned or unverified, with its request's digest.
+   * The latest operation recorded with the idempotency key's digest `key`, with its request's
+   * digest. One that ended abandoned or unverified frees its key, unless `ended` asks for it too:
+   * a retry is then a new request.
    */
   keyed(
     organizationId: string,
     key: string,
+    ended?: boolean,
   ): Promise<{ readonly id: string; readonly request: string } | undefined>;
   /**
    * Claims a pending operation until `until`, counting the attempt; false when it is no longer
@@ -125,6 +127,12 @@ export class OperationInProgress extends Error {
   }
 }
 
+/** How an operation ended, for what follows from it. */
+export type OperationOutcome<Result = unknown> =
+  | { readonly state: 'completed'; readonly result: Result }
+  | { readonly state: 'abandoned'; readonly refusal: DomainError }
+  | { readonly state: 'unverified' };
+
 /** What one kind of operation does outside PostgreSQL, and how it is audited (ADR 0036). */
 export interface OperationHandler<Intent = unknown, Result = unknown> {
   /**
@@ -169,4 +177,14 @@ export interface OperationHandler<Intent = unknown, Result = unknown> {
     refusal: DomainError,
     now: Date,
   ): DomainEvent[];
+  /**
+   * What follows from the operation's end inside PostgreSQL, once it is audited and in the very
+   * transaction that ends it: done once, or not at all. Whatever it throws leaves the operation as
+   * it was, and recovery comes back to it: a refusal that would last is for it to catch.
+   */
+  ended?(
+    operation: ExternalOperation<Intent, Result>,
+    outcome: OperationOutcome<Result>,
+    now: Date,
+  ): Promise<void>;
 }

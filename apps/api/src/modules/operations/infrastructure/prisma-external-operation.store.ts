@@ -82,12 +82,12 @@ export class PrismaExternalOperationStore implements ExternalOperationStore {
   async keyed(
     organizationId: string,
     key: string,
+    ended = false,
   ): Promise<{ id: string; request: string } | undefined> {
-    // An abandoned or unverified operation frees its key: a retry is then a new request.
     const row = await this.database.client.externalOperation.findFirst({
       where: {
         organizationId,
-        state: { notIn: ['abandoned', 'unverified'] },
+        ...(ended ? {} : { state: { notIn: ['abandoned', 'unverified'] } }),
         intent: { path: ['replay', 'key'], equals: key },
       },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],

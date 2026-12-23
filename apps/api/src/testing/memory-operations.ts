@@ -101,13 +101,12 @@ export function memoryOperations(
       owner.getStore()
         ? Promise.resolve()
         : Promise.reject(new Error('a key is locked within a transaction')),
-    keyed: (organizationId, key) => {
+    keyed: (organizationId, key, ended = false) => {
       const found = [...rows.values()]
         .filter(
           (row) =>
             row.organizationId === organizationId &&
-            row.state !== 'abandoned' &&
-            row.state !== 'unverified' &&
+            (ended || (row.state !== 'abandoned' && row.state !== 'unverified')) &&
             operationReplay((row.intent as Record<string, unknown>)['replay'])?.key === key,
         )
         .at(-1);

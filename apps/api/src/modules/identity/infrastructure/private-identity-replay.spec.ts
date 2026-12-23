@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import { Secret } from '@shipkeep/domain';
 import { describe, expect, it } from 'vitest';
 import { v7 as uuidv7 } from 'uuid';
@@ -34,6 +36,15 @@ describe("a durable command's idempotency key (ADR 0036, #600)", () => {
     expect(replays.durable(where, key, body)).toEqual(held);
     expect(replays.durable(route(), key, body).key).not.toBe(held.key);
     expect(replays.durable(where, key, new Secret('{"config":{}}')).request).not.toBe(held.request);
+  });
+
+  it("lets nobody who reads the digest check a guess of the request's secrets (ADR 0039)", () => {
+    const where = `organizations/${id()}/repository-applications`;
+    const request = new Secret('{"body":{"secrets":[{"name":"PIN","value":"1234"}]}}');
+    const held = replays.durable(where, uuidv7(), request);
+    expect(held.request).not.toBe(createHash('sha256').update(request.expose()).digest('hex'));
+    // Another key gives another digest: nothing but the key, never kept, ties it to the request.
+    expect(replays.durable(where, uuidv7(), request).request).not.toBe(held.request);
   });
 
   it('refuses a key, a route or a request it would not keep', () => {

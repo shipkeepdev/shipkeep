@@ -36,6 +36,14 @@ export const SWEEP_AFTER_MS = CLAIM_MS;
 /** The most operations one sweep takes up; the next sweep takes the rest. */
 const SWEEP_BATCH = 50;
 
+/** What records an operation. Only what the kind's handler reads of `intent` is stored. */
+export interface OperationInput {
+  readonly organizationId: string;
+  readonly kind: OperationKind;
+  readonly applicationId: string | null;
+  readonly intent: unknown;
+}
+
 /**
  * Durable external operations (ADR 0036): an intent recorded before a change outside PostgreSQL,
  * the change made outside any transaction, its result recorded, then audited once. A recovery job,
@@ -64,16 +72,7 @@ export class ExternalOperations {
    * anything changes outside. Only what the kind's handler reads of the intent is stored.
    * Operations that ended long ago go at the same time.
    */
-  async begin(
-    input: {
-      readonly organizationId: string;
-      readonly kind: OperationKind;
-      readonly applicationId: string | null;
-      readonly intent: unknown;
-    },
-    now = new Date(),
-    replay?: OperationReplay,
-  ): Promise<string> {
+  async begin(input: OperationInput, now = new Date(), replay?: OperationReplay): Promise<string> {
     const handler = this.handler(input.kind);
     const intent = handler.intent(input.intent);
     if (intent === undefined) throw new Error('invalid operation intent');
@@ -100,24 +99,49 @@ export class ExternalOperations {
    * The same key with another request is refused.
    */
   async beginOnce(
-    input: Parameters<ExternalOperations['begin']>[0],
+    input: OperationInput,
     replay: OperationReplay,
     now = new Date(),
   ): Promise<{ readonly id: string; readonly earlier: boolean }> {
+    return this.once(input.organizationId, replay, () => Promise.resolve(input), now);
+  }
+
+  /**
+   * `beginOnce`, for an operation whose own transaction records more than its intent: `prepare`
+   * does that and answers the input, only when no earlier request with the key did. With `ended`,
+   * one that ended abandoned or unverified counts too: what the first request recorded with its
+   * operation is there whatever became of it.
+   */
+  async once(
+    organizationId: string,
+    replay: OperationReplay,
+    prepare: () => Promise<OperationInput>,
+    now = new Date(),
+    ended = false,
+  ): Promise<{ readonly id: string; readonly earlier: boolean }> {
     const key = checkedReplay(replay);
-    return this.store.tenant(input.organizationId, async () => {
+    return this.store.tenant(organizationId, async () => {
       await this.store.lockKey(key.key);
-      const earlier = sameRequest(await this.store.keyed(input.organizationId, key.key), key);
+      const earlier = sameRequest(await this.store.keyed(organizationId, key.key, ended), key);
       if (earlier) return { id: earlier, earlier: true };
-      return { id: await this.begin(input, now, key), earlier: false };
+      return { id: await this.begin(await prepare(), now, key), earlier: false };
     });
   }
 
-  /** The operation an earlier request with this key recorded, read without its lock. */
-  async keyed(organizationId: string, replay: OperationReplay): Promise<string | undefined> {
+  /**
+   * The operation an earlier request with this key recorded, read without its lock; with `ended`,
+   * one that ended abandoned or unverified too.
+   */
+  async keyed(
+    organizationId: string,
+    replay: OperationReplay,
+    ended = false,
+  ): Promise<string | undefined> {
     const key = checkedReplay(replay);
     return sameRequest(
-      await this.store.tenant(organizationId, () => this.store.keyed(organizationId, key.key)),
+      await this.store.tenant(organizationId, () =>
+        this.store.keyed(organizationId, key.key, ended),
+      ),
       key,
     );
   }
@@ -191,6 +215,7 @@ export class ExternalOperations {
           ? handler.repeated(operation, result, earlier, now)
           : handler.completed(operation, result, now),
       );
+      await handler.ended?.(operation, { state: 'completed', result }, now);
     });
     return this.read(organizationId, id);
   }
@@ -313,6 +338,7 @@ export class ExternalOperations {
     await this.store.tenant(organizationId, async () => {
       if (!(await this.store.end(organizationId, id, 'unverified', now, claim))) return;
       await this.events.publish(handler.unverified(operation, now));
+      await handler.ended?.(operation, { state: 'unverified' }, now);
     });
   }
 
@@ -331,6 +357,7 @@ export class ExternalOperations {
     return this.store.tenant(organizationId, async () => {
       if (!(await this.store.end(organizationId, id, 'abandoned', now, claim))) return false;
       await this.events.publish(handler.abandoned?.(operation, refusal, now) ?? []);
+      await handler.ended?.(operation, { state: 'abandoned', refusal }, now);
       return true;
     });
   }
