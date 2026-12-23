@@ -39,6 +39,12 @@ describe('why a deployment failed, in both languages', () => {
     }
   });
 
+  it('leaves a message of before ADR 0041 as it was written: its replica reserved a whole CPU', () => {
+    const before =
+      'No node can run replica 1 of 1 (edge-1: not enough free CPU: a replica reserves 1 CPU and 0.05 CPU is left; lower resources.cpu or place the application on another server).';
+    expect(deploymentError(before)).toEqual({ t: before });
+  });
+
   it('says in French that a limit is above what the only server has', () => {
     const { t, values } = deploymentError(
       "No node can run replica 1 of 1 (edge-1: a replica's limit of 1.5 CPU is above the 1 CPU it has for applications; lower resources.cpu or place the application on another server).",

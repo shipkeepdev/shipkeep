@@ -4,9 +4,12 @@ import { type Text } from './deployment-view';
 const PINNED =
   /^The volumes of this application are on (\S+), so it runs only there, and that server cannot take it now: /;
 
-/** What the only server lacks, for an application that could run on any (SPEC 6). */
+/**
+ * What the only server lacks, for an application that could run on any (SPEC 6). A CPU message of
+ * before ADR 0041 counted the whole limit: it is not matched, and stays as it was written.
+ */
 const SHORT =
-  /^No node can run replica (\d+) of (\d+) \(([^\s:]+): not enough free (CPU|memory): a replica reserves (\S+ \S+)(?:, a quarter of its limit,)? and (\S+ \S+) is left; [^:]+\)\.$/;
+  /^No node can run replica (\d+) of (\d+) \(([^\s:]+): not enough free (CPU|memory): a replica reserves (\S+ (?:CPU(?=,)|MiB))(?:(?<=CPU), a quarter of its limit,)? and (\S+ \S+) is left; [^:]+\)\.$/;
 
 /** A limit that no server of that size can give, however free it is (ADR 0041). */
 const ABOVE =

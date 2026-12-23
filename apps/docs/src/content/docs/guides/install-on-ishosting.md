@@ -95,7 +95,7 @@ If it stops, it says why, and [Troubleshooting](/start/install/#troubleshooting)
 
 Follow [First deployment](/start/first-deployment/), with `app.example.com` as the domain. To build your own repository instead, see [Deploy from GitHub](/guides/deploy-from-github/).
 
-A Medium leaves about 3 GiB of memory for your applications and databases. An application takes 512 MiB unless its [`resources`](/reference/shipkeep-yml/) say less, such as 128 MiB for a small web server, and needs that room twice while a new version replaces the old one. A deployment that does not fit is refused, and says what is missing.
+A Medium leaves about 3 GiB of memory for your applications and databases. An application takes 512 MiB unless its [`resources`](/reference/shipkeep-yml/) say less, such as 128 MiB for a small web server. While a new version replaces the old one on this machine, both need their room: 1 GiB for an application that takes 512 MiB. A deployment that does not fit is refused, and says what is missing.
 
 ## 7. Keep it safe
 
