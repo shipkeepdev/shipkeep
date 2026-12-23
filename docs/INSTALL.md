@@ -1,6 +1,6 @@
 # Installing Shipkeep
 
-> **Status: a prerelease.** A control plane installed with [`v0.1.0-beta.3`](https://github.com/shipkeepdev/shipkeep/releases/tag/v0.1.0-beta.3) runs on a real server with a public certificate, upgraded since to [`v0.1.0-beta.8`](https://github.com/shipkeepdev/shipkeep/releases/tag/v0.1.0-beta.8), from its own web interface or by hand. A server attached to it over the internet runs applications and databases, with encrypted backups to a real bucket and restores, and a single machine was installed from scratch at another provider (see [What has been tested](#what-has-been-tested)). The private network between servers of two providers and a real mail provider have not been tried yet. Use it on servers you can afford to lose, and please [report](https://github.com/shipkeepdev/shipkeep/issues) where it breaks.
+> **Status: a prerelease.** A control plane installed with [`v0.1.0-beta.3`](https://github.com/shipkeepdev/shipkeep/releases/tag/v0.1.0-beta.3) runs on a real server with a public certificate, upgraded since to [`v0.1.0-beta.9`](https://github.com/shipkeepdev/shipkeep/releases/tag/v0.1.0-beta.9), from its own web interface or by hand. A server attached to it over the internet runs applications and databases, with encrypted backups to a real bucket and restores, and a single machine was installed from scratch at another provider (see [What has been tested](#what-has-been-tested)). The private network between servers of two providers and a real mail provider have not been tried yet. Use it on servers you can afford to lose, and please [report](https://github.com/shipkeepdev/shipkeep/issues) where it breaks.
 
 A Shipkeep installation has two kinds of machines:
 
@@ -634,6 +634,11 @@ Docker stays installed. The installer then runs again as on a new machine.
 ## What has been tested
 
 On every change, in CI, a restore on a new machine as [Back up and restore](#back-up-and-restore) describes it (`deploy/control-plane/restore_real_test.sh`), in Ubuntu 24.04 containers with systemd, with both installers. A server runs an application, and its certificate is renewed after the backup. The control plane's machine is then removed, and another one is installed under the same name. Its restore refuses an archive of another installation and changes nothing, then restores the backup, and the name is pointed to it. The server waits under _Servers to re-adopt_ with the serial of its certificate, and comes back by itself once re-adopted, with the same replica in the same container. A new deployment then succeeds, and the application answers every second throughout. The agent of the new machine then joins the restored installation with `--rejoin`, which takes it as its own, and the lost machine is removed once it shows as down.
+
+With the published artifacts of `v0.1.0-beta.9`, on 23 December 2026:
+
+- The bundle, the checksums and the image verified with cosign as written above. The control plane below went from `0.1.0-beta.8` to `0.1.0-beta.9` with `upgrade.sh`, in 38 seconds in all. The web interface answered 502 for part of them, and three sites on its servers answered each time they were asked.
+- `shipkeep logs` and `shipkeep db logs` of that release showed the lines of two applications and of a PostgreSQL there, one replica alone, and an error for a name that does not exist. `--follow` waited for new lines until it was stopped; none came meanwhile.
 
 With the published artifacts of `v0.1.0-beta.8`, on 23 December 2026:
 
