@@ -118,6 +118,34 @@ describe('SPEC 6 scheduler examples', () => {
     });
   });
 
+  // Each query crosses the network between two servers, which may be on two continents.
+  it('ranks the server of its databases before a less busy one, and after spread', () => {
+    const busy = { reserved: { cpuMillis: 3000, memoryBytes: 6 * GiB } };
+    expect(placeReplica(request, [node('near', { ...busy, databases: 1 }), node('idle')])).toEqual({
+      placed: true,
+      node: 'near',
+    });
+    // The server that stores the most of them.
+    expect(
+      placeReplica(request, [
+        node('one', { databases: 1 }),
+        node('two', { ...busy, databases: 2 }),
+        node('none'),
+      ]),
+    ).toEqual({ placed: true, node: 'two' });
+    // A preference: without room there, the workload runs on another server that reaches them.
+    expect(
+      placeReplica(request, [
+        node('full', { databases: 1, reserved: { cpuMillis: 0, memoryBytes: 8 * GiB } }),
+        node('idle'),
+      ]),
+    ).toEqual({ placed: true, node: 'idle' });
+    // Replicas of one application still go to different servers, the first one near its data.
+    const nodes = [node('near', { ...busy, databases: 1 }), node('idle')];
+    expect(placeReplicas(request, 2, nodes).nodes).toEqual(['near', 'idle']);
+    expect(placeReplicas({ ...request, spread: 'none' }, 2, nodes).nodes).toEqual(['near', 'near']);
+  });
+
   it('spreads replicas, accounts for each placement and reports what does not fit', () => {
     const result = placeReplicas({ ...request, ports: [8080] }, 3, [node('a'), node('b')]);
     // The third replica is refused for the port its two siblings took, in that state.
@@ -203,6 +231,7 @@ function cluster(next: () => number): { request: PlacementRequest; nodes: Schedu
       usedPorts: next() < 0.3 ? [443] : [],
       apps: next() < 0.4 ? ['api'] : [],
       volumes: homes.filter(({ home }) => home === index).map(({ volume }) => volume),
+      ...(next() < 0.3 ? { databases: Math.floor(next() * 3) } : {}),
     }),
   );
   return {
@@ -258,6 +287,14 @@ describe('SPEC 6 scheduler properties', () => {
       expect(chosen && fits(wanted, chosen), `seed ${String(seed)}`).toBe(true);
       if (wanted.spread === 'node' && fitting.some((candidate) => !candidate.apps.includes('api')))
         expect(chosen?.apps.includes('api'), `seed ${String(seed)}`).toBe(false);
+      const alike = fitting.filter(
+        (candidate) =>
+          wanted.spread === 'none' ||
+          candidate.apps.includes('api') === chosen?.apps.includes('api'),
+      );
+      expect(chosen?.databases ?? 0, `seed ${String(seed)}`).toBe(
+        Math.max(...alike.map((candidate) => candidate.databases ?? 0)),
+      );
     }
   });
 
