@@ -57,7 +57,7 @@ How the image is produced.
 
 Directory of the repository the image is built from, its root by default. At most 255 characters, in parts of letters, digits and . _ @ + -, none of which starts with a dot. No parent directory segments.
 
-> The server's agent accepts less than the schema: at most 255 bytes, in segments of ASCII letters, digits, `_`, `@`, `+`, `-` and `.` that do not start with a dot. A path the schema accepts beyond that, such as `.docker` or one with a space, fails the build. Empty and `.` segments are dropped first, so `./api/` is `api`.
+> Checked when the file is saved or read: at most 255 bytes, in parts of letters, digits and `. _ @ + -` that do not start with a dot. `.docker`, or a path with a space, is refused. Empty and `.` parts are dropped first, so `./api/` is `api`.
 
 ### `build.dockerfile`
 
@@ -65,7 +65,7 @@ Directory of the repository the image is built from, its root by default. At mos
 
 Path of the Dockerfile inside build.context, with the same characters as build.context. No parent directory segments.
 
-> Dockerfile builds only: Railpack and Nixpacks write their own, and the schema refuses this field with them. The agent limits this path as it does `build.context`: `.docker/Dockerfile` fails the build.
+> Dockerfile builds only: Railpack and Nixpacks write their own, and the schema refuses this field with them. The same limits as `build.context`: `.docker/Dockerfile` is refused.
 
 ### `build.args`
 
@@ -103,7 +103,7 @@ Port the application listens on inside the container.
 
 What a new replica must answer before it gets traffic. Without it, an application with a domain waits for run.port to open, at most 2 minutes, and one without a domain waits for nothing.
 
-> Each replica is probed on `run.port` until it is healthy. A replica that is not healthy before the deadline (the start period plus 2 minutes, at most 30 minutes) fails the deployment, and the previous release keeps serving.
+> Each replica is probed on `run.port` until it is healthy. A replica that is not healthy before the deadline (the start period plus 2 minutes, at most 30 minutes) fails the deployment, and the previous release keeps serving. An automatic address (`auto_domain`) counts as a domain.
 
 ### `run.healthcheck.path`
 
@@ -183,17 +183,23 @@ Limits of each container. cpu and memory are also what placement reserves on the
 
 CPU limit in cores ("0.5") or millicores ("500m"), greater than zero.
 
+> At most 256 CPUs.
+
 ### `resources.memory`
 
 **Type:** string, matches `^[0-9]+(Ki|Mi|Gi|Ti|K|M|G|T)?$`, at most 32 characters. **Default:** `512Mi`.
 
 Kubernetes-style size, for example 512Mi or 2Gi. A bare number is bytes. Zero is not a size.
 
+> Between `6Mi` and `1Ti`.
+
 ### `resources.disk`
 
 **Type:** string, matches `^[0-9]+(Ki|Mi|Gi|Ti|K|M|G|T)?$`, at most 32 characters. **Default:** `1Gi`.
 
 Kubernetes-style size, for example 512Mi or 2Gi. A bare number is bytes. Zero is not a size.
+
+> Between `64Mi` and `1Ti`.
 
 ## `scale`
 
@@ -217,7 +223,7 @@ Kubernetes-style size, for example 512Mi or 2Gi. A bare number is bytes. Zero is
 
 Required node labels.
 
-> Servers have no labels yet, and nothing sets one: a label required here leaves no server for the replicas, and the deployment fails at placement.
+> Refused for now: servers have no labels yet. Name the servers in `scale.placement.nodes` instead.
 
 ### `scale.placement.nodes`
 
@@ -231,7 +237,7 @@ Explicit node names.
 
 **Type:** list of string, at most 32 items, no duplicates.
 
-> Each domain gets a certificate once its DNS record points to a server that runs the application. Wildcards are refused until DNS-01 exists.
+> Each domain gets a certificate once its DNS record points to a server that runs the application. Wildcards are refused until DNS-01 exists, and so is the control plane's own name. At most 31 with `auto_domain`, which adds one.
 
 ## `auto_domain`
 
@@ -239,11 +245,15 @@ Explicit node names.
 
 Gives the application an address on each server that runs it, without a DNS record of its own (ADR 0039), false by default. HTTPS under the server's domain for applications. On a server without one, and without domains here, a test address in plain HTTP. The application's page shows it.
 
+> New in `v0.1.0-beta.8`: earlier versions refuse the field.
+
 ## `env`
 
 **Type:** map of names matching `^[A-Z_][A-Z0-9_]{0,127}$` to string, at most 200 entries.
 
 Non-secret environment variables.
+
+> With `secrets` and `databases`, at most 256 variables in all, and each name in only one of the three.
 
 ## `secrets`
 

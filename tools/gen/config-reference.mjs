@@ -28,13 +28,13 @@ const NOTES = {
   'build.type':
     "`image` runs an image that is already built. `dockerfile`, `railpack` and `nixpacks` build the image from the application's GitHub repository, at the commit deployed, on the server of its first replica, and push it to the installation's registry. They work only for an application created from its repository: one created from a pasted file or with the CLI runs an `image`.",
   'build.context':
-    "The server's agent accepts less than the schema: at most 255 bytes, in segments of ASCII letters, digits, `_`, `@`, `+`, `-` and `.` that do not start with a dot. A path the schema accepts beyond that, such as `.docker` or one with a space, fails the build. Empty and `.` segments are dropped first, so `./api/` is `api`.",
+    'Checked when the file is saved or read: at most 255 bytes, in parts of letters, digits and `. _ @ + -` that do not start with a dot. `.docker`, or a path with a space, is refused. Empty and `.` parts are dropped first, so `./api/` is `api`.',
   'build.dockerfile':
-    'Dockerfile builds only: Railpack and Nixpacks write their own, and the schema refuses this field with them. The agent limits this path as it does `build.context`: `.docker/Dockerfile` fails the build.',
+    'Dockerfile builds only: Railpack and Nixpacks write their own, and the schema refuses this field with them. The same limits as `build.context`: `.docker/Dockerfile` is refused.',
   'build.args':
     "Passed to the build. Railpack reads them as build secrets; Nixpacks also sets them in the image's environment, where the running container sees them. Names starting with `BUILDKIT_` are refused: they are BuildKit's own settings.",
   'run.healthcheck':
-    'Each replica is probed on `run.port` until it is healthy. A replica that is not healthy before the deadline (the start period plus 2 minutes, at most 30 minutes) fails the deployment, and the previous release keeps serving.',
+    'Each replica is probed on `run.port` until it is healthy. A replica that is not healthy before the deadline (the start period plus 2 minutes, at most 30 minutes) fails the deployment, and the previous release keeps serving. An automatic address (`auto_domain`) counts as a domain.',
   'run.healthcheck.interval': 'Between `1s` and `1m`, and at least the timeout.',
   'run.healthcheck.timeout': 'Between `100ms` and `1m`, and at most the interval.',
   'run.healthcheck.start_period': 'At most `10m`.',
@@ -43,10 +43,15 @@ const NOTES = {
   release:
     'Runs once per release, on the server of the first replica, before that replica starts. A non-zero exit fails the deployment. A rollback does not run it again.',
   'scale.placement.labels':
-    'Servers have no labels yet, and nothing sets one: a label required here leaves no server for the replicas, and the deployment fails at placement.',
+    'Refused for now: servers have no labels yet. Name the servers in `scale.placement.nodes` instead.',
   'scale.placement.nodes': 'Server names. A replica goes only to one of them.',
+  'resources.cpu': 'At most 256 CPUs.',
+  'resources.memory': 'Between `6Mi` and `1Ti`.',
+  'resources.disk': 'Between `64Mi` and `1Ti`.',
+  env: 'With `secrets` and `databases`, at most 256 variables in all, and each name in only one of the three.',
   domains:
-    'Each domain gets a certificate once its DNS record points to a server that runs the application. Wildcards are refused until DNS-01 exists.',
+    "Each domain gets a certificate once its DNS record points to a server that runs the application. Wildcards are refused until DNS-01 exists, and so is the control plane's own name. At most 31 with `auto_domain`, which adds one.",
+  auto_domain: 'New in `v0.1.0-beta.8`: earlier versions refuse the field.',
   secrets:
     'Set the values on the environment first: a deployment that names a secret with no value is refused before it starts.',
   volumes:
