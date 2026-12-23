@@ -100,7 +100,13 @@ New environments are protected, so that a push waits for an administrator (SPEC 
 - An application without `domains` has no route today, and some are internal on purpose. The field makes publishing one an explicit line of the file.
 - The address itself is not in the file. It depends on the server, and one file can serve several environments, which cannot share an address. The application's page shows it.
 
-**The label.** The application gets a label once: its name, or its name and 6 random characters when another application of the organization has it. It never changes, so neither does the address while the application stays on its server.
+**The label.** The application gets a label once: its name, or its name and 6 random characters when another application of the organization has that label, or already claims the hostname it would give. It never changes, so neither does the address while the application stays on its server.
+
+**An automatic address is a claim like any other.** It is recorded in the same table as `domains`, under the same unique constraint, so a hostname belongs to one application whichever came first:
+
+- `domains` cannot claim the automatic address of another application (`domain_taken`).
+- An automatic address never takes a hostname that another application claims. This can happen after the label is given, when the server's domain changes or the application moves to another server. The application is then deployed without that address, and its page says that the name is taken and how to free it.
+- It is freed like a domain that a configuration drops: once no release that is placed serves it.
 
 **Two kinds of address:**
 
@@ -118,7 +124,6 @@ New environments are protected, so that a push waits for an administrator (SPEC 
 - It cannot be the control plane's name or a parent of it: a label could then be the control plane's own name.
 - The form shows the exact DNS record to create, and checks it live with a random name under the domain. Saving a domain whose record does not match asks for a confirmation, because a proxy in front of the server can explain it.
 - Applications already deployed get their new address at their next deployment.
-- `domains` cannot claim the automatic address of another application (`domain_taken`).
 
 **Certificates** are HTTP-01, one for each name, as for any domain. The limit is the user's own: 50 new names a week. A certificate makes its name public, in the certificate transparency logs, and the form says so. One wildcard certificate would avoid both, and needs DNS-01, which comes later (M3.6b).
 
@@ -130,11 +135,12 @@ New environments are protected, so that a push waits for an administrator (SPEC 
 
 ### 4. A wrong port says so
 
-- **A route needs something to listen.** An application with a route and no `run.healthcheck` now gets a TCP check of `run.port`, with the existing `HealthCheck` action. A deployment that nothing answers fails, and the previous release keeps serving. Until now it switched, and visitors got an error. An application that needs more than two minutes to open its port declares `run.healthcheck.start_period`.
+- **A route needs something to listen.** An application with a route and no `run.healthcheck` now gets a TCP check of `run.port`, with the existing `HealthCheck` action. A deployment that nothing answers fails, and the previous release keeps serving. Until now it switched, and visitors got an error.
+- **`path` becomes optional in `run.healthcheck`.** With it, the check is the HTTP one of today. Without it, it is the TCP check, and `interval`, `timeout`, `start_period` and both thresholds apply to it with the same limits. An application that needs more than two minutes to open its port, and has no page to ask for, declares `start_period` alone. An empty `healthcheck` is refused, since it would say nothing.
 - **The failure names both ports.** When the connection is refused, the agent tries a short fixed list of usual ports (80, 3000, 5000, 8000, 8080 and a few others) on the same container, over the same private address. Its answer comes from the closed list of texts, one for each port: "nothing answers on the port the health check reaches; port 8080 does". The deployment then shows it beside `run.port`.
 - When no usual port answers either, the reason stays the one of today, which says to listen on `0.0.0.0`.
 
-**No new agent action, and no change to the protobuf contract.** The schema of `shipkeep.yml` gains one field, `auto_domain`.
+**No new agent action, and no change to the protobuf contract.** The schema of `shipkeep.yml` gains one field, `auto_domain`, and stops requiring `run.healthcheck.path`. Every file that is valid today stays valid and means the same.
 
 ### 5. Order of the work
 
@@ -142,7 +148,7 @@ New environments are protected, so that a push waits for an administrator (SPEC 
 2. GitHub: the bounded tree and the creation of a file.
 3. Servers: the domain for applications, the suggested address, the DNS check.
 4. `auto_domain`: schema, both validators, labels, routes.
-5. The TCP check and the port that answers.
+5. The TCP check, its settings without a `path`, and the port that answers.
 6. The operation: project, environment, application, file, deployment.
 7. The screen, validated by the maintainer on desktop and on a phone.
 8. The documentation, and the acceptance on a fresh installation: a Dockerfile, a Node.js and a Python application.
