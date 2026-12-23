@@ -31,6 +31,8 @@ export class WorkspaceApi {
   private readonly shown = inject(ShownAccount);
   private readonly legal = inject(LegalGate);
   protected readonly origin = this.document.location.origin;
+  /** How long an answer is waited for; undefined for the usual time. */
+  protected readonly timeoutMs: number | undefined = undefined;
   protected readonly client = createShipkeepClient({
     baseUrl: this.origin,
     fetch: async (input: Request) => {
@@ -41,7 +43,7 @@ export class WorkspaceApi {
       return this.legal.observe(
         await this.shown.observe(
           await this.send(
-            browserRequest(input, this.origin, this.document.cookie, undefined, account),
+            browserRequest(input, this.origin, this.document.cookie, this.timeoutMs, account),
           ),
         ),
         generation,

@@ -25,8 +25,8 @@ interface Item {
   readonly desc: string;
   readonly logo: BrandName;
   readonly cta: string;
-  /** The form it opens on the environment's Resources tab, by its title's id. */
-  readonly form?: string;
+  /** Or it has a page of its own, under `new`. */
+  readonly page?: string;
   /** Or the engine it opens the page of a new database with. */
   readonly engine?: string;
 }
@@ -36,9 +36,9 @@ const APPS: readonly Item[] = [
     logo: 'github',
     name: 'GitHub repository',
     sub: 'GitHub App',
-    desc: 'Public or private repositories, through the organization’s GitHub App and its signed pushes.',
-    cta: 'Configure',
-    form: 'github-create-title',
+    desc: 'Shipkeep reads it, proposes its shipkeep.yml and deploys it. Public or private, through the organization’s GitHub App.',
+    cta: 'Choose a repository',
+    page: 'repository',
   },
   {
     logo: 'docker',
@@ -46,7 +46,6 @@ const APPS: readonly Item[] = [
     sub: 'Registry',
     desc: 'An already built image, from any registry.',
     cta: 'Configure',
-    form: 'applications-create-title',
   },
 ];
 const DATABASES: readonly Item[] = (
@@ -152,7 +151,7 @@ const DATABASES: readonly Item[] = (
                     type="button"
                     class="btn btn-sm btn-primary"
                     [attr.aria-label]="(r.cta | t) + ' ' + (r.name | t)"
-                    (click)="r.engine ? newDatabase(r.engine) : openForm(r.form)"
+                    (click)="open(r)"
                   >
                     {{ r.cta | t }}<sk-icon name="arrow-right" />
                   </button>
@@ -231,19 +230,29 @@ export class NewResourcePage {
     void this.router.navigate([], { queryParams: { project, environment }, replaceUrl: true });
   }
 
-  /** A database has a page of its own, for the environment chosen here. */
-  protected newDatabase(engine: string): void {
+  /** A repository and a database have pages of their own, for the environment chosen here. */
+  protected open({ page, engine }: Item): void {
+    if (!page && !engine) {
+      this.openForm();
+      return;
+    }
     const [project, environment] = this.targetKey().split('/');
-    void this.router.navigate(['/orgs', this.organizationId(), 'databases', 'new'], {
-      queryParams: { ...(project && environment ? { project, environment } : {}), engine },
-    });
+    void this.router.navigate(
+      ['/orgs', this.organizationId(), ...(page ? ['new', page] : ['databases', 'new'])],
+      {
+        queryParams: {
+          ...(project && environment ? { project, environment } : {}),
+          ...(engine ? { engine } : {}),
+        },
+      },
+    );
   }
 
   /**
-   * Image applications, shipkeep.yml files and GitHub repositories are created on the
-   * environment's Resources tab, which then shows that one form alone (`create`).
+   * Image applications and shipkeep.yml files are created on the environment's Resources tab, which
+   * then shows that one form alone (`create`).
    */
-  protected openForm(form = 'applications-create-title'): void {
+  protected openForm(): void {
     const [project, environment] = this.targetKey().split('/');
     if (!project || !environment) {
       this.notice.show('Create a project and an environment first.');
@@ -251,7 +260,7 @@ export class NewResourcePage {
     }
     void this.router.navigate(
       ['/orgs', this.organizationId(), 'projects', project, 'environments', environment],
-      { queryParams: { create: form === 'github-create-title' ? 'github' : 'file' } },
+      { queryParams: { create: 'file' } },
     );
   }
 }

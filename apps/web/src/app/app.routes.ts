@@ -63,6 +63,12 @@ const dashboard: Route[] = [
     loadComponent: () => import('./fleet/server-page').then((module) => module.ServerPage),
   },
   {
+    path: 'new/repository',
+    title: 'Deploy a repository · Shipkeep',
+    data: { crumbs: ['New resource', 'Deploy a repository'] },
+    loadComponent: () => import('./launch/launch-page').then((module) => module.LaunchPage),
+  },
+  {
     path: 'databases',
     title: 'Databases · Shipkeep',
     data: { crumbs: ['Databases'] },

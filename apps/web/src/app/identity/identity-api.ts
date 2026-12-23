@@ -50,6 +50,8 @@ export interface RequestProblem {
   readonly refusals?: readonly ServerRefusal[];
   /** The applications that keep a database from being deleted: their id and name, checked. */
   readonly applications?: readonly NamedApplication[];
+  /** The variables a refusal names: the secrets that are missing, or those already set. */
+  readonly variables?: readonly string[];
 }
 
 /** Why a server cannot run a database, one of a closed list. */
@@ -125,6 +127,16 @@ export interface OwnedOrganization {
   readonly slug: string;
 }
 
+const VARIABLE_NAME = /^[A-Z_][A-Z0-9_]{0,127}$/;
+function variableNames(value: unknown): string[] | undefined {
+  return Array.isArray(value) &&
+    value.length > 0 &&
+    value.length <= 256 &&
+    value.every((name): name is string => typeof name === 'string' && VARIABLE_NAME.test(name))
+    ? value
+    : undefined;
+}
+
 const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const SLUG = /^[a-z][a-z0-9-]{0,39}$/;
@@ -178,6 +190,8 @@ export function requestProblem(body: unknown): RequestProblem | undefined {
           organizations?: unknown;
           servers?: unknown;
           applications?: unknown;
+          missing?: unknown;
+          names?: unknown;
         })
       : {};
   const index = fields.index;
@@ -189,6 +203,7 @@ export function requestProblem(body: unknown): RequestProblem | undefined {
   const organizations = ownedOrganizations(fields.organizations);
   const refusals = serverRefusals(fields.servers);
   const applications = applicationNames(fields.applications);
+  const variables = variableNames(fields.missing ?? fields.names);
   const apart =
     code === 'applications_left_behind' ? apartApplications(fields.applications) : undefined;
   return {
@@ -209,6 +224,7 @@ export function requestProblem(body: unknown): RequestProblem | undefined {
     ...(typeof appUrl === 'string' && GITHUB_APP_PAGE.test(appUrl) ? { appUrl } : {}),
     ...(isSuspensionReason(reason) ? { reason } : {}),
     ...(applications ? { applications } : {}),
+    ...(variables ? { variables } : {}),
     ...(apart ? { apart } : {}),
     ...(typeof quota === 'string' && QUOTAS.has(quota) ? { quota: quota as QuotaName } : {}),
   };
