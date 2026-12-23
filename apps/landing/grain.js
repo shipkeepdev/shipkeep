@@ -1,6 +1,7 @@
 // Grains: the ship, the sky and the sea are drawn from grains of light, and the ship becomes solid with
 // the deployment under it. The hand that keeps the keys is made of grains too. The pictures are the ones the
-// page shows: where WebGL is missing, they simply stay as they are.
+// page shows: where WebGL is missing, they simply stay as they are. A solid ship is never drawn here: the
+// canvas is clear there, so that the page shows it at the full definition of the screen.
 (() => {
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
   const root = document.documentElement;
@@ -10,7 +11,7 @@ in vec2 at; void main(){ gl_Position=vec4(at,0.,1.); }`;
   const FRAGMENT = `#version 300 es
 precision highp float;
 uniform sampler2D uPicture,uLamps,uShip;
-uniform vec2 uSize; uniform vec4 uFit; uniform float uTime,uEdge,uHorizon,uPx,uLit; uniform vec4 uWords[8];
+uniform vec2 uSize; uniform vec4 uFit; uniform float uTime,uEdge,uHorizon,uPx,uLit,uMetre; uniform vec4 uWords[8];
 out vec4 color;
 vec4 rnd(vec2 p){ vec4 q=fract(vec4(p.xyxy)*vec4(.1031,.1030,.0973,.1099)); q+=dot(q,q.wzxy+33.33); return fract((q.xxyz+q.yzzw)*q.zywx); }
 float lum(vec3 c){ return dot(c,vec3(.2126,.7152,.0722)); }
@@ -23,41 +24,63 @@ float calm(vec2 p){ float c=1.; for(int i=0;i<8;i++){ vec4 b=uWords[i]; c*=smoot
 float disc(float d,float r){ return smoothstep(r+.6,r-.6,d)*step(.22,r); }
 // Light as grains: an even background, and on each cell a grain as large as the light there.
 vec3 grains(vec2 p,vec3 here,bool sea){
-  vec2 cell=uPx*(sea?vec2(6.2,2.7):vec2(3.5)); float s=uPx*(sea?2.7:3.5);
+  vec2 cell=uPx*(sea?vec2(4.6,2.3):vec2(3.5)); float s=uPx*(sea?2.3:3.5);
   vec3 o=here*.42;
   vec2 k=floor(p/cell-.5);
   for(int j=0;j<2;j++) for(int i=0;i<2;i++){
     vec2 id=k+vec2(i,j); vec4 r=rnd(id+(sea?71.:0.)); vec2 c=(id+.5+(r.xy-.5)*.42)*cell, q=place(c);
-    vec3 g=picture(q,solid(q,r.z)); float l=lum(g), v=l*.8;
+    vec3 g=picture(q,solid(q,r.z))*(1.-texture(uShip,q).r); float l=lum(g), v=l*.8; // none takes its light from the ship
     float beat=.5+.5*sin(uTime*(.5+r.z*1.7)+r.w*6.283);
-    if(sea) v*=mix(.6,1.3,beat*beat); else if(r.w>.9965) v+=.42*beat;
+    if(sea) v*=mix(.12,1.5,beat*beat*beat); else if(r.w>.9965) v+=.42*beat;
     vec2 d=p-c; if(sea) d.x*=.46;
     float a=disc(length(d),s*.62*sqrt(clamp(v,0.,1.1)));
     o=max(o,g/max(l,.03)*pow(l,.62)*.94*a);
   }
   return o;
 }
+// How far the swell carries the picture of the sea at p: little far away, more close by.
+vec2 swell(vec2 p,float near){
+  vec2 q=p/uPx; float t=uTime;
+  float x=sin(q.y*.42/(.35+near)+t*1.05+1.7*sin(q.x*.021+t*.31))+.6*sin(q.y*.93/(.35+near)-t*1.6+q.x*.013);
+  float y=sin(q.x*.034/(.4+near)-t*.8+1.3*sin(q.y*.05+t*.23))+.5*sin(q.x*.083/(.4+near)+t*1.3+q.y*.06);
+  return uPx*vec2((.7+3.6*near)*x,(.25+1.5*near)*y);
+}
 void main(){
   vec2 p=vec2(gl_FragCoord.x,uSize.y-gl_FragCoord.y), u=place(p);
-  vec2 what=texture(uShip,u).rg; float ship=what.r; vec3 o=vec3(0.); // what is there: the ship, the moon
+  vec3 what=texture(uShip,u).rgb; float ship=what.r, clear=0.; vec3 o=vec3(0.); // what is there: the ship, the moon, how high over the still water at the hull
   if(ship<.98){ // round grains in the sky, flat ones that glitter on the sea, and both where they meet
-    vec3 here=picture(u,solid(u,.5)); float sea=smoothstep(uHorizon-.05,uHorizon+.13,u.y);
-    if(sea<1.) o=grains(p,here,false);
-    if(sea>0.) o=mix(o,grains(p,here,true),sea);
-    o=mix(o,here*.74,calm(p)*.9); o=mix(o,here,what.g);
-  }
-  if(ship>.02){ // the ship: a cloud of grains first, then itself
-    float s=uPx*2.5; vec2 k=floor(p/s-.5); vec3 cloud=texture(uPicture,u).rgb*.55;
-    for(int j=0;j<2;j++) for(int i=0;i<2;i++){
-      vec2 id=k+vec2(i,j); vec4 r=rnd(id+13.); vec2 c=(id+.5+(r.xy-.5)*.5)*s, q=place(c); vec3 g=picture(q,1.); float l=lum(g);
-      float beat=.86+.14*sin(uTime*(.8+r.z)+r.w*6.283);
-      cloud=max(cloud,mix(vec3(l),g,.55)*disc(distance(p,c),s*.60*sqrt(min(1.,pow(l,.7)*.95))*beat));
+    float s=solid(u,.5), sea=smoothstep(uHorizon-.05,uHorizon+.13,u.y), wet=smoothstep(uHorizon-.014,uHorizon+.004,u.y); vec3 here=picture(u,s); float hull=smoothstep(.02,.36,what.b);
+    if(wet*hull<1.){ if(sea<1.) o=grains(p,here,false); if(sea>0.) o=mix(o,grains(p,here,true),sea); }
+    if(wet>0.){ // smooth water that moves along the hull, and shows between the grains further off
+      vec2 d=swell(p,clamp((u.y-uHorizon)/(1.-uHorizon),0.,1.)); d.y=mix(d.y,abs(d.y),hull);
+      vec2 q=place(p+d), g=p/uPx; vec3 water=mix(picture(q,s),here,smoothstep(0.,.12,texture(uShip,q).r)); // never a piece of the ship
+      water*=1.+.45*lum(water)*sin(uTime*1.7+4.*sin(g.x*.031+uTime*.2)+5.*sin(g.y*.17+g.x*.007));
+      o=mix(o,max(water,o*.55*(1.-hull)),wet*mix(.80,1.,hull));
     }
-    vec4 r=rnd(floor(p/s)+13.); float on=solid(u,r.z); vec3 real=picture(u,1.);
-    real*=1.+.05*(rnd(p+floor(uTime*8.)*17.).x-.5);
-    o=mix(o,mix(cloud,real,on),smoothstep(.02,.98,ship));
+    o=mix(o,here*.74,calm(p)*.9); clear=what.g;
   }
-  color=vec4(o,1.);
+  if(ship>.02){ // the ship: a cloud of grains first, then nothing here: the page shows it
+    float s=uPx*2.5, z=(what.b-.5)*6., lit=solid(u,.5), part=smoothstep(.02,.98,ship); vec2 k=floor(p/s-.5); vec3 hull=vec3(0.);
+    bool water=uMetre>0.&&what.b>.14&&z<1.5; float on=water ? max(lit,smoothstep(1.5,.9,z)) : lit, bare=on; // no grains at the water
+    if(on<1.){
+      hull=texture(uPicture,u).rgb*.55;
+      for(int j=0;j<2;j++) for(int i=0;i<2;i++){
+        vec2 id=k+vec2(i,j); vec4 r=rnd(id+13.); vec2 c=(id+.5+(r.xy-.5)*.5)*s, q=place(c); vec3 g=picture(q,1.); float l=lum(g);
+        float beat=.86+.14*sin(uTime*(.8+r.z)+r.w*6.283);
+        hull=max(hull,mix(vec3(l),g,.55)*disc(distance(p,c),s*.60*sqrt(min(1.,pow(l,.7)*.95))*beat));
+      }
+    }
+    if(water&&on>0.){ // the sea rises over the plates and falls back, the foam runs along them
+      float m=uMetre/uFit.y, x=p.x/m, t=uTime;
+      float top=.26+.21*sin(x*.29-t*.85)+.14*sin(x*.71+t*1.15+1.)+.07*sin(x*1.9-t*1.7)+.035*sin(x*4.3+t*2.4);
+      vec2 d=swell(p,.25); vec3 plate=picture(place(p+d*smoothstep(1.3,.5,z)),lit), below=picture(place(p+vec2(d.x*2.,(2.*max(z,0.)+.55)*m+d.y)),lit);
+      float foam=smoothstep(.16,.42,lum(plate)), up=smoothstep(.05,-.05,z-top)*(1.-foam), glow=lum(picture(place(p+vec2(d.x*3.,2.6*m)),lit));
+      vec3 sea=below*.8+glow*.5*exp(-pow((top-z-.07)/.06,2.))*smoothstep(.1,.9,.5+.5*sin(x*.9+t*.6)*sin(x*.37-t*.4));
+      hull=mix(hull,mix(plate,sea,up),on); bare=on*(1.-smoothstep(.14,.30,what.b)*max(up,smoothstep(1.3,.7,z)));
+    }
+    o=mix(o,hull,part); clear=mix(clear,bare,part);
+  }
+  color=vec4(o,1.)*(1.-clear);
 }`;
 
   // Where the light has reached, in part of the picture's width, at each step of the deployment.
@@ -89,12 +112,12 @@ void main(){
   const places = (gl, program, names) =>
     Object.fromEntries(names.map((name) => [name, gl.getUniformLocation(program, name)]));
 
-  /** Draws `host`'s own background picture in grains, on a canvas over it, calmer behind `words`. */
-  const scene = (host, horizon, words) => {
+  /** Draws `host`'s own background picture in grains, on a canvas over it, calmer behind `words`.
+   *  `metre`: a metre of the hull at the water, in part of the picture's height, 0 where no hull shows. */
+  const scene = (host, horizon, metre, words) => {
     const canvas = document.createElement('canvas');
     // Without a graphics chip the processor would draw: the pictures alone are better there.
     const gl = canvas.getContext('webgl2', {
-      alpha: false,
       antialias: false,
       failIfMajorPerformanceCaveat: true,
     });
@@ -114,6 +137,7 @@ void main(){
       'uHorizon',
       'uPx',
       'uLit',
+      'uMetre',
       'uWords',
     ]);
     const textures = ['uPicture', 'uLamps', 'uShip'].map((name, unit) => {
@@ -138,7 +162,7 @@ void main(){
     let last = 0;
     // The first pictures are timed: a machine that takes too long over one draws a coarser one, then keeps the plain picture.
     let timed = 0;
-    let finest = 2;
+    let finest = 3; // canvas pixels for one of the page
     let quickest = Infinity;
 
     const draw = (now) => {
@@ -159,6 +183,7 @@ void main(){
       gl.uniform1f(at.uTime, motion.matches ? 0 : (now / 1000) % 1000);
       gl.uniform1f(at.uEdge, edge);
       gl.uniform1f(at.uHorizon, horizon());
+      gl.uniform1f(at.uMetre, metre());
       gl.uniform1f(at.uPx, density * (box.width > 700 ? 1 : 0.86));
       const places = [];
       for (const word of words) {
@@ -178,8 +203,9 @@ void main(){
       gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
       quickest = Math.min(quickest, performance.now() - began);
       timed += 1;
-      if (timed === 6 && quickest > 14 && Math.min(devicePixelRatio || 1, finest) > 1.25) {
-        finest = 1.25;
+      const density = Math.min(devicePixelRatio || 1, finest);
+      if (timed === 6 && quickest > 14 && density > 1.25) {
+        finest = [2, 1.5, 1.25].find((coarser) => coarser < density);
         timed = 0;
         quickest = Infinity;
       }
@@ -259,13 +285,26 @@ void main(){
   if (hero)
     scene(
       hero,
-      () => (narrow.matches ? 0.8125 : 0.7805),
+      () => (narrow.matches ? 0.8125 : 0.8349),
+      () => (narrow.matches ? 0.00785 : 0.01646),
       all('.hb .pill,.hb h1,.hb .lead,.hb .ctas,.hb .hsp'),
     );
   const deck = document.querySelector('.deck');
-  if (deck) scene(deck, () => (narrow.matches ? 0.655 : 0.38), all('.ab>*'));
+  if (deck)
+    scene(
+      deck,
+      () => (narrow.matches ? 0.655 : 0.38),
+      () => 0,
+      all('.ab>*'),
+    );
   const sea = document.querySelector('.sea');
-  if (sea) scene(sea, () => 0.554, all('.fc ul,.fb .word,.fb .dim').slice(0, 8));
+  if (sea)
+    scene(
+      sea,
+      () => 0.554,
+      () => 0.0145,
+      all('.fc ul,.fb .word,.fb .dim').slice(0, 8),
+    );
 
   // The hand that keeps the keys: its grains rise from the wrist and gather, then stay still.
   const HAND = `#version 300 es
