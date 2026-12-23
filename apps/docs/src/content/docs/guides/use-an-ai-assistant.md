@@ -8,7 +8,7 @@ The `shipkeep` CLI holds a server for the [Model Context Protocol](https://model
 It runs on your machine, started by the assistant's program, and does only what the API token you give it allows. None of its tools deletes anything, and none gives or takes the value of a secret.
 
 :::note[What has been tested]
-New in `v0.1.0-beta.8`. The program is tested against a real control plane and its database in continuous integration, and what reads GitHub against a stand-in. It has not been used by an assistant on a real server yet. The [README](https://github.com/shipkeepdev/shipkeep#what-works-today) keeps this status up to date.
+New in `v0.1.0-beta.8`. The program is tested against a real control plane and its database in continuous integration, and what reads GitHub against a stand-in. On a real server, a script that speaks the protocol as an assistant does deployed an application, saw a wrong release fail while the one before kept serving, and rolled back. No assistant has been used there yet. The [README](https://github.com/shipkeepdev/shipkeep#what-works-today) keeps this status up to date.
 :::
 
 ## 1. Make a token for it

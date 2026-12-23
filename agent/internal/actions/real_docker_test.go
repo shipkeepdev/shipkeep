@@ -159,6 +159,7 @@ type dockerView struct {
 		PidsLimit      int64    `json:"PidsLimit"`
 		IpcMode        string   `json:"IpcMode"`
 		Init           bool     `json:"Init"`
+		CgroupParent   string   `json:"CgroupParent"`
 		Mounts         []struct {
 			Type string `json:"Type"`
 		} `json:"Mounts"`
@@ -324,6 +325,10 @@ func TestRealDockerRunsEveryContainerAction(t *testing.T) {
 		!slices.Contains(host.SecurityOpt, "no-new-privileges=true") || !host.ReadonlyRootfs || host.Memory != 64<<20 ||
 		host.NanoCpus != 250_000_000 || host.PidsLimit != defaultPids || host.IpcMode != "private" || !host.Init {
 		t.Fatalf("confinement not applied by Docker: %+v", host)
+	}
+	// Its share of the CPU is the applications' together, so that Caddy keeps its own (#953).
+	if driver, err := agent.engine.CgroupDriver(ctx); err != nil || driver == "systemd" && host.CgroupParent != workloadsSlice {
+		t.Fatalf("cgroup driver %q, %v: the container runs in %q", driver, err, host.CgroupParent)
 	}
 	if inspected.Config.User != "65534:65534" {
 		t.Fatalf("not running as the user asked for: %q", inspected.Config.User)
