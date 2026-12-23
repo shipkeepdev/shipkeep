@@ -284,7 +284,13 @@ describe('resource settings', () => {
   });
 
   it('saves environment protection as a boolean and updates the page', async () => {
-    routes[`POST ${ENV_PATH}/settings`] = (body) => json({ ...environment, ...body });
+    const chosenEarlier = {
+      ...environment,
+      kind: 'preview',
+      failoverPolicy: 'restore-from-backup',
+    };
+    routes[`GET ${ENV_PATH}`] = () => json(chosenEarlier);
+    routes[`POST ${ENV_PATH}/settings`] = (body) => json({ ...chosenEarlier, ...body });
     await harness.navigateByUrl(`/orgs/${ORG}/projects/${PROJECT}/environments/${ENV}`);
     await settle();
     expect(element().textContent).toContain('only administrators deploy here');
@@ -292,19 +298,20 @@ describe('resource settings', () => {
     expect(box.checked).toBe(true);
     box.checked = false;
     box.dispatchEvent(new Event('change'));
-    await choose('environment-settings-failover', 'restore-from-backup');
     await save();
     expect(posts).toEqual([
       {
         path: `${ENV_PATH}/settings`,
         body: {
           name: 'production',
-          kind: 'standard',
+          // Nothing on the page changes these two: they do nothing yet, and go back as they were.
+          kind: 'preview',
           failoverPolicy: 'restore-from-backup',
           protected: false,
         },
       },
     ]);
+    expect(element().querySelector('sk-environment-settings sk-select')).toBeNull();
     expect(element().textContent).toContain('Developers can deploy here.');
   });
 

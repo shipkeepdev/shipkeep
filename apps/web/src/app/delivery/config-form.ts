@@ -286,11 +286,6 @@ export const CONFIG_FORMS: Readonly<Record<string, readonly ConfigField[]>> = {
         { value: 'none', label: 'none' },
       ],
     }),
-    pairsField('/scale/placement/labels', 'Labels', {
-      add: 'Add a label',
-      hint: 'Only on servers that have all of them',
-      expected: 'must have a name in lowercase letters, digits, dots, hyphens and _',
-    }),
     listField('/scale/placement/nodes', 'Servers', {
       add: 'Add a server',
       hint: 'Only on these. Empty: any server',

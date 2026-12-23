@@ -18,8 +18,6 @@ const REFUSALS: Readonly<Partial<Record<string, string>>> = {
   repository_config_missing:
     'This directory no longer has a shipkeep.yml. Read the repository again.',
   invalid_application_config: 'The shipkeep.yml in the repository is invalid.',
-  unsupported_build_type:
-    'Its shipkeep.yml asks for a build Shipkeep does not run yet: use dockerfile, railpack or image.',
   application_name_taken: 'An application with this name already exists in the environment.',
   domain_taken: 'Another application already uses one of its domains.',
   domain_reserved: 'One of its domains is the control plane’s own address.',

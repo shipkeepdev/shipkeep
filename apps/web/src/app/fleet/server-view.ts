@@ -116,9 +116,6 @@ export function serverView(
   // The list comes in the order of the applications' names: a cut one stops inside the last name,
   // which applications of several environments can share.
   const cutAt = replicas.truncated ? replicas.items.at(-1)?.application.name : undefined;
-  const labels = Object.entries(node.labels as Record<string, unknown>).map(
-    ([key, value]) => `${key}=${typeof value === 'string' ? value : JSON.stringify(value)}`,
-  );
   const os = [text('os'), text('os_version')].filter(Boolean).join(' ');
   return {
     name: node.name,
@@ -189,12 +186,6 @@ export function serverView(
       { label: 'Architecture', value: text('architecture'), mono: true },
       { label: 'Docker', value: text('docker_version'), mono: true },
       { label: 'Caddy', value: text('caddy_version'), mono: true },
-      {
-        label: 'Placement labels',
-        value: labels.join(', ') || null,
-        none: 'No label',
-        mono: true,
-      },
       {
         label: 'Public addresses',
         value: node.publicAddresses.join(', ') || null,

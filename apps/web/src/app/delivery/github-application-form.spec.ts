@@ -119,12 +119,6 @@ describe('an application from a GitHub repository', () => {
     form.submit();
     await form.settle();
     expect(form.text()).toContain('This branch does not exist in the repository.');
-    form.delivery.createGithubApplication.mockRejectedValueOnce(
-      new IdentityRequestError(400, 0, { code: 'unsupported_build_type' }),
-    );
-    form.submit();
-    await form.settle();
-    expect(form.text()).toContain('Railpack and Nixpacks builds are not supported yet');
     expect(form.created).toEqual([]);
   });
 

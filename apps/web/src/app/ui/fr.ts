@@ -3,7 +3,6 @@
 export const FR: Readonly<Record<string, string>> = {
   ...answersOnAnotherPort(),
   'Add a domain': 'Ajouter un domaine',
-  'Add a label': 'Ajouter un label',
   'Add a secret': 'Ajouter un secret',
   'Add a variable': 'Ajouter une variable',
   'Answers 2xx or 3xx to GET when the application is ready. Empty: its port opens':
@@ -27,7 +26,6 @@ export const FR: Readonly<Record<string, string>> = {
     'Les noms seulement. Leurs valeurs se règlent dans l’environnement, sous Variables et secrets',
   'No change yet': 'Aucun changement pour l’instant',
   'node: on as many servers as possible': 'node : sur autant de serveurs que possible',
-  'Only on servers that have all of them': 'Seulement sur les serveurs qui les ont tous',
   'Only on these. Empty: any server': 'Seulement sur ceux-ci. Vide : n’importe quel serveur',
   'Point each one at a server that runs the application: the certificate follows':
     'Faites pointer chacun vers un serveur qui exécute l’application : le certificat suit',
@@ -887,7 +885,6 @@ export const FR: Readonly<Record<string, string>> = {
   'Disable two-factor authentication': 'Désactiver la double authentification',
   Disk: 'Disque',
   'Read-only root': 'Racine en lecture seule',
-  'Do nothing automatically': 'Ne rien faire automatiquement',
   'Docker image': 'Image Docker',
   'Dockerfile, Railpack, Nixpacks or image': 'Dockerfile, Railpack, Nixpacks ou image',
   Domain: 'Domaine',
@@ -1402,8 +1399,6 @@ export const FR: Readonly<Record<string, string>> = {
   'Keep the application': "Garder l'application",
   'Keep these somewhere safe outside Shipkeep. They are shown only once and stay here until you confirm you saved them or leave this page.':
     "Gardez-les en lieu sûr, hors de Shipkeep. Ils ne sont affichés qu'une fois et restent ici jusqu'à ce que vous confirmiez les avoir enregistrés ou que vous quittiez cette page.",
-  Kind: 'Type',
-  Labels: 'Étiquettes',
   Language: 'Langue',
   'Last backup': 'Dernière sauvegarde',
   'Last deployment': 'Dernier déploiement',
@@ -1563,7 +1558,6 @@ export const FR: Readonly<Record<string, string>> = {
   Permissions: 'Permissions',
   'Persistent storage': 'Stockage persistant',
   Placement: 'Placement',
-  'Placement labels': 'Étiquettes de placement',
   Platform: 'Plateforme',
   'Point each domain at a public address of a server running this application. Administrators set these addresses on the Servers page. Certificates are issued automatically once it answers on ports 80 and 443, and renewed about 30 days before they expire. The certificate shown is the one that expires first among the servers.':
     "Faites pointer chaque domaine vers une adresse publique d'un serveur qui fait tourner l'application. Les administrateurs renseignent ces adresses dans la page Serveurs. Les certificats sont émis automatiquement dès qu'il répond sur les ports 80 et 443, puis renouvelés environ 30 jours avant leur expiration. Le certificat affiché est celui qui expire le premier parmi les serveurs.",
@@ -1655,7 +1649,6 @@ export const FR: Readonly<Record<string, string>> = {
   Resources: 'Ressources',
   Restart: 'Redémarrer',
   Restore: 'Restaurer',
-  'Restore from backup': 'Restaurer depuis une sauvegarde',
   'Restore in place': 'Restaurer en place',
   Result: 'Résultat',
   Retention: 'Rétention',
@@ -1755,7 +1748,6 @@ export const FR: Readonly<Record<string, string>> = {
   Source: 'Source',
   Spread: 'Répartition',
   'stale lease epoch': 'le serveur a changé de bail entre-temps',
-  Standard: 'Standard',
   'Start again': 'Recommencer',
   'Start command': 'Commande de démarrage',
   'Start period': 'Délai de démarrage',
@@ -1999,7 +1991,6 @@ export const FR: Readonly<Record<string, string>> = {
   'Welcome to Shipkeep': 'Bienvenue sur Shipkeep',
   'What is offered depends on the choice above: deploying and secrets need an environment. A token can never do more than you can.':
     'Les permissions proposées dépendent du choix ci-dessus : déployer et gérer les secrets demandent un environnement. Un jeton ne peut jamais faire plus que vous.',
-  'When a server is lost': 'Quand un serveur est perdu',
   'Where replicas run. Shipkeep spreads them across servers when it can.':
     'Où tournent les répliques. Shipkeep les répartit sur plusieurs serveurs quand il le peut.',
   'Where replicas run. Shipkeep spreads them across several servers and reschedules them in under 90 s if one goes down.':
@@ -2150,7 +2141,6 @@ export const FR: Readonly<Record<string, string>> = {
   'never deployed': 'jamais déployée',
   'never used': 'jamais utilisé',
   'no environment yet': 'aucun environnement',
-  'no failover policy': 'pas de politique de bascule',
   'no record': 'aucun enregistrement',
   'no server running it': "aucun serveur qui l'exécute",
   'no server runs it yet': "aucun serveur ne l'exécute encore",
@@ -2166,7 +2156,6 @@ export const FR: Readonly<Record<string, string>> = {
   off: 'désactivé',
   on: 'activé',
   'on time': "à l'heure",
-  'one copy per pull request': 'une copie par pull request',
   'one environment': 'un environnement',
   'one project': 'un projet',
   operator: 'opérateur',
@@ -2250,7 +2239,6 @@ export const FR: Readonly<Record<string, string>> = {
   releasing: 'release',
   removed: 'retiré',
   restore: 'restauration',
-  'restore from backup': 'restauration depuis sauvegarde',
   revoked: 'révoqué',
   rollback: 'rollback',
   'rolled back': 'retour arrière',
@@ -2410,7 +2398,6 @@ export const FR: Readonly<Record<string, string>> = {
   'Operating system': "Système d'exploitation",
   Kernel: 'Noyau',
   Architecture: 'Architecture',
-  'No label': 'Aucune étiquette',
   'None declared': 'Aucune déclarée',
   'suspect after 15 s without one': 'suspect après 15 s sans signal',
   'of {total} · {percent} %': 'sur {total} · {percent} %',
@@ -2728,8 +2715,6 @@ export const FR: Readonly<Record<string, string>> = {
   'The path must lead to a .yml or .yaml file in the repository, without .. segments.':
     'Le chemin doit mener à un fichier .yml ou .yaml du dépôt, sans segment « .. ».',
   'The shipkeep.yml in the repository is invalid.': 'Le shipkeep.yml du dépôt est invalide.',
-  'Railpack and Nixpacks builds are not supported yet: build with a Dockerfile (build.type: dockerfile), or set build.type to image in shipkeep.yml.':
-    'Les builds Railpack et Nixpacks ne sont pas encore pris en charge : construisez avec un Dockerfile (build.type: dockerfile), ou indiquez build.type: image dans shipkeep.yml.',
   'An application with this name already exists in the environment.':
     'Une application de ce nom existe déjà dans l’environnement.',
   'Another application already uses one of its domains.':
@@ -3116,8 +3101,6 @@ export const FR: Readonly<Record<string, string>> = {
     'Un shipkeep.yml est apparu entre-temps dans ce répertoire. Relisez le dépôt : il sera utilisé tel quel.',
   'This directory no longer has a shipkeep.yml. Read the repository again.':
     'Ce répertoire n’a plus de shipkeep.yml. Relisez le dépôt.',
-  'Its shipkeep.yml asks for a build Shipkeep does not run yet: use dockerfile, railpack or image.':
-    'Son shipkeep.yml demande un build que Shipkeep n’exécute pas encore : utilisez dockerfile, railpack ou image.',
   'A project with this name already exists. Choose another name, or choose the existing one.':
     'Un projet porte déjà ce nom. Choisissez un autre nom, ou choisissez le projet existant.',
   'The project has an environment with this name already. Choose another name, or choose the existing one.':

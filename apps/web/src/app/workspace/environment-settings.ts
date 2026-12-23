@@ -3,7 +3,6 @@ import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 
 import { MutationRunner } from '../identity/mutation-runner';
 import { T } from '../ui/i18n';
-import { SELECT_PARTS } from '../ui/select';
 
 import { ResourceSettings } from './resource-settings';
 import { required, slug } from './validators';
@@ -12,15 +11,16 @@ import { type Environment, WorkspaceApi } from './workspace-api';
 const settingsForm = () =>
   new FormGroup({
     name: new FormControl('', { nonNullable: true, validators: [required, slug] }),
-    kind: new FormControl<Environment['kind']>('standard', { nonNullable: true }),
-    failoverPolicy: new FormControl<Environment['failoverPolicy']>('none', { nonNullable: true }),
     protected: new FormControl(true, { nonNullable: true }),
   });
 
-/** An environment's name, kind, failover policy and protection (`environment.update`). */
+/**
+ * An environment's name and protection (`environment.update`). Its kind and its failover policy
+ * change nothing yet: they are sent back as they are, and offered once they do something.
+ */
 @Component({
   selector: 'sk-environment-settings',
-  imports: [ReactiveFormsModule, T, ...SELECT_PARTS],
+  imports: [ReactiveFormsModule, T],
   providers: [MutationRunner],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -44,20 +44,6 @@ const settingsForm = () =>
             autocomplete="off"
             spellcheck="false"
           />
-        </div>
-        <div>
-          <label for="environment-settings-kind">{{ 'Kind' | t }}</label>
-          <sk-select id="environment-settings-kind" formControlName="kind">
-            <sk-option value="standard" [label]="'Standard' | t" />
-            <sk-option value="preview" [label]="'Preview' | t" />
-          </sk-select>
-        </div>
-        <div>
-          <label for="environment-settings-failover">{{ 'When a server is lost' | t }}</label>
-          <sk-select id="environment-settings-failover" formControlName="failoverPolicy">
-            <sk-option value="none" [label]="'Do nothing automatically' | t" />
-            <sk-option value="restore-from-backup" [label]="'Restore from backup' | t" />
-          </sk-select>
         </div>
         <div class="flex items-start gap-2.5">
           <input
@@ -100,12 +86,11 @@ export class EnvironmentSettings extends ResourceSettings<Environment> {
   }
 
   protected values(environment: Environment): object {
-    const { name, kind, failoverPolicy } = environment;
-    return { name, kind, failoverPolicy, protected: environment.protected };
+    return { name: environment.name, protected: environment.protected };
   }
   protected save(): Promise<void> {
-    const body = this.form.getRawValue();
-    const { id, organizationId, projectId } = this.current();
+    const { id, organizationId, projectId, kind, failoverPolicy } = this.current();
+    const body = { ...this.form.getRawValue(), kind, failoverPolicy };
     return this.persist(body, (key) =>
       this.api.updateEnvironment(organizationId, projectId, id, body, key),
     );

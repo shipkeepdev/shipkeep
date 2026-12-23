@@ -48,7 +48,7 @@ export function agentConfig(token: JoinToken): string {
 }
 
 const COLUMNS =
-  'grid-cols-[minmax(0,1.1fr)_minmax(0,0.8fr)_minmax(0,0.9fr)_minmax(130px,1.4fr)_minmax(0,1.1fr)_minmax(0,0.9fr)_minmax(0,0.8fr)_84px]';
+  'grid-cols-[minmax(0,1.1fr)_minmax(0,0.8fr)_minmax(130px,1.4fr)_minmax(0,1.1fr)_minmax(0,0.9fr)_minmax(0,0.8fr)_84px]';
 
 /**
  * 03 Servers: status of every agent, the public addresses domains are checked against, adding one
@@ -113,7 +113,6 @@ const COLUMNS =
           >
             <span>{{ 'Name' | t }}</span
             ><span>{{ 'State' | t }}</span
-            ><span>{{ 'Labels' | t }}</span
             ><span>{{ 'Capacity' | t }}</span
             ><span>{{ 'Public address' | t }}</span
             ><span>{{ 'System' | t }}</span
@@ -167,7 +166,6 @@ const COLUMNS =
                       }
                     </div>
                   </div>
-                  <span class="truncate text-[12px] text-fg3">{{ n.labels || '—' }}</span>
                   <div class="flex flex-col gap-[5px]">
                     <div class="flex flex-col gap-[3px] text-[11px] text-mute2">
                       <span class="whitespace-nowrap">{{ n.spec || '—' }}</span>
@@ -482,11 +480,6 @@ export class ServersPage {
         agent: [text('agent_version') && `agent ${text('agent_version')}`, text('hostname')]
           .filter(Boolean)
           .join(' · '),
-        labels: Object.entries(node.labels as Record<string, unknown>)
-          .map(
-            ([key, value]) => `${key}=${typeof value === 'string' ? value : JSON.stringify(value)}`,
-          )
-          .join(', '),
         spec: [cpu ? `${String(cpu)} CPU` : '', memory ? this.i18n.size(memory.bytes) : '']
           .filter(Boolean)
           .join(' · '),

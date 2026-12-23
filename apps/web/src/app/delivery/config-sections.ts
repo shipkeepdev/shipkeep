@@ -232,12 +232,6 @@ export function configSection(key: string, data: SectionData): SectionCopy | nul
             items: [
               field('Replicas', String(config.scale?.replicas ?? 1)),
               field('Spread', config.scale?.placement?.spread ?? 'node'),
-              field(
-                'Labels',
-                Object.entries(config.scale?.placement?.labels ?? {})
-                  .map(([k, v]) => `${k}=${v ?? ''}`)
-                  .join(', '),
-              ),
               field('Servers', config.scale?.placement?.nodes?.join(', ')),
             ],
           },

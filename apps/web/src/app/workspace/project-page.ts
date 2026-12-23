@@ -109,13 +109,7 @@ import { type Environment, type Project, WorkspaceApi } from './workspace-api';
                         class="grid size-[38px] shrink-0 place-items-center rounded-[10px] border border-line"
                       >
                         <sk-icon
-                          [name]="
-                            environment.protected
-                              ? 'shield-check'
-                              : environment.kind === 'preview'
-                                ? 'git-pull-request'
-                                : 'flask'
-                          "
+                          [name]="environment.protected ? 'shield-check' : 'flask'"
                           class="text-[19px] text-fg2"
                         />
                       </span>
@@ -125,9 +119,7 @@ import { type Environment, type Project, WorkspaceApi } from './workspace-api';
                           {{
                             (environment.protected
                               ? 'protected · admins deploy and set secrets'
-                              : environment.kind === 'preview'
-                                ? 'one copy per pull request'
-                                : 'standard'
+                              : 'standard'
                             ) | t
                           }}
                         </div>
@@ -136,14 +128,6 @@ import { type Environment, type Project, WorkspaceApi } from './workspace-api';
                     <div
                       class="flex flex-wrap gap-3.5 border-t border-line2 pt-3 text-[11.5px] text-mute"
                     >
-                      <span class="flex items-center gap-[5px]"
-                        ><sk-icon name="heartbeat" class="text-[13px]" />{{
-                          (environment.failoverPolicy === 'none'
-                            ? 'no failover policy'
-                            : 'restore from backup'
-                          ) | t
-                        }}</span
-                      >
                       <span class="flex items-center gap-[5px]"
                         ><sk-icon name="clock" class="text-[13px]" />{{
                           environment.createdAt.slice(0, 10)

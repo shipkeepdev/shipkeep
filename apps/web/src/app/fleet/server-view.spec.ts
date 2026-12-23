@@ -124,7 +124,6 @@ describe('server view (#264)', () => {
       t: '{n} application',
       count: { n: 2, other: '{n} applications' },
     });
-    expect(view.machine.find((f) => f.label === 'Placement labels')?.value).toBe('region=par');
     expect(view.machine.find((f) => f.label === 'Caddy')?.value).toBeNull();
     expect(view.agent[0]?.value).toEqual({ t: '{s} s ago', values: { s: 2 } });
     expect(view.stats[2]?.sub).toEqual({

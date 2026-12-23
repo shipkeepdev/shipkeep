@@ -104,7 +104,6 @@ describe('server page (#264)', () => {
     expect(text).toContain('agent 0.1.0-alpha.3');
     expect(text).toContain('edge-1.example.com · Ubuntu 24.04');
     expect(text).toContain('8 GiB');
-    expect(text).toContain('region=par');
     expect(text).toContain('None declared');
     // What is not built yet has no button.
     const buttons = [...element().querySelectorAll('button')].map((one) => one.textContent.trim());
