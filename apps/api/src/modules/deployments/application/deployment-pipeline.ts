@@ -44,6 +44,7 @@ import {
   plan,
   recovery,
 } from '../domain/pipeline';
+import { spreadOut, waitsForPort } from '../domain/port-check';
 import type { DeploymentRecord, Release } from '../domain/release';
 import { releaseVolumes, restoredSet, type RestoredVolume } from '../domain/volumes';
 import {
@@ -612,17 +613,24 @@ export class DeploymentPipeline {
         logins,
         expiresAt: deadline,
         withoutDockerHub: logins.has(DOCKER_HUB_SERVER)
-          ? await this.agentsBeforeDockerHubRule(loaded.application.organizationId)
+          ? await this.agentsThat(loaded, (version) => !acceptsDockerHubCredentials(version))
           : new Set(),
       };
     } catch (error: unknown) {
       if (!isDomainError(error)) throw error;
       return { failure: error.message, queued: false };
     }
+    const impatient = steps.some((step) => step.kind === 'health_check')
+      ? await this.agentsThat(loaded, (version) => !waitsForPort(version))
+      : new Set<string>();
     // Whether this call queued the build, with the token it carries: one already queued keeps its
     // own token.
     let queued = false;
-    for (const step of steps) {
+    for (const planned of steps) {
+      const step =
+        planned.kind === 'health_check' && impatient.has(planned.nodeId)
+          ? { ...planned, health: spreadOut(planned.health) }
+          : planned;
       let action: ReturnType<typeof agentAction>;
       try {
         action =
@@ -672,13 +680,14 @@ export class DeploymentPipeline {
     return logins;
   }
 
-  /** Nodes whose agent would refuse a pull that carries Docker Hub credentials (ADR 0019). */
-  private async agentsBeforeDockerHubRule(organizationId: string): Promise<Set<string>> {
-    const nodes = await this.pipeline.nodes(organizationId);
+  /** The organization's nodes whose agent has a version of which this is true. */
+  private async agentsThat(
+    { application }: Loaded,
+    applies: (version: unknown) => boolean,
+  ): Promise<Set<string>> {
+    const nodes = await this.pipeline.nodes(application.organizationId);
     return new Set(
-      nodes
-        .filter((node) => !acceptsDockerHubCredentials(node.facts['agent_version']))
-        .map((node) => node.id),
+      nodes.filter((node) => applies(node.facts['agent_version'])).map((node) => node.id),
     );
   }
 
@@ -908,12 +917,13 @@ export class DeploymentPipeline {
 }
 
 /**
- * The health check of the release that serves. One that cannot be read counts as none: it must
- * never keep that release from coming back.
+ * The health check of the release that serves, for its replicas that have a route: no other one is
+ * checked again. One that cannot be read counts as none: it must never keep that release from
+ * coming back.
  */
 function servingHealth(release: Release): HealthPlan | null {
   try {
-    return healthPlan(release.config);
+    return healthPlan(release.config, true);
   } catch (error: unknown) {
     if (!isDomainError(error)) throw error;
     return null;

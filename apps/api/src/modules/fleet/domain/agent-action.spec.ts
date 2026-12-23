@@ -57,6 +57,14 @@ describe('summarizeAction', () => {
       'a container with this name already exists on the server': 'container_name_taken',
       'a container on the server still uses the volume': 'volume_in_use',
       'the volume is not on the server any more': 'volume_missing',
+      // HealthCheck: nothing answers on its port, or another usual one does (ADR 0039)
+      'nothing answers on the port the health check reaches': 'health_refused',
+      ...Object.fromEntries(
+        (['80', '3000', '4000', '4321', '5000', '8000', '8080', '8888'] as const).map((port) => [
+          `nothing answers on the port the health check reaches; port ${port} does`,
+          `health_refused_${port}` as const,
+        ]),
+      ),
       // UpgradeAgent (ADR 0028)
       'a development build of the agent is not upgraded': 'upgrade_dev_build',
       'the agent already runs this version or a later one': 'upgrade_not_newer',

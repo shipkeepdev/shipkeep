@@ -1,12 +1,13 @@
 // French texts of the interface, keyed by the English source text. English is the source language
 // (CLAUDE.md); the French copy comes from the design. A text without an entry shows in English.
 export const FR: Readonly<Record<string, string>> = {
+  ...answersOnAnotherPort(),
   'Add a domain': 'Ajouter un domaine',
   'Add a label': 'Ajouter un label',
   'Add a secret': 'Ajouter un secret',
   'Add a variable': 'Ajouter une variable',
-  'Answers 2xx or 3xx to GET when the application is ready':
-    'Répond 2xx ou 3xx à GET quand l’application est prête',
+  'Answers 2xx or 3xx to GET when the application is ready. Empty: its port opens':
+    'Répond 2xx ou 3xx à GET quand l’application est prête. Vide : son port s’ouvre',
   'Bad answers in a row': 'Mauvaises réponses d’affilée',
   'Correct shipkeep.yml': 'Corriger shipkeep.yml',
   'Directory of the repository the image is built from':
@@ -45,8 +46,8 @@ export const FR: Readonly<Record<string, string>> = {
     'Le fichier du dépôt n’est pas une configuration valide : aucun formulaire ne peut partir de lui.',
   'The one the application listens on, in its container':
     'Celui sur lequel l’application écoute, dans son conteneur',
-  'Without it, a replica gets traffic as soon as it runs':
-    'Sans lui, un réplica reçoit du trafic dès qu’il s’exécute',
+  'Without it, a replica gets traffic as soon as its port opens':
+    'Sans lui, un réplica reçoit du trafic dès que son port s’ouvre',
   'Written in shipkeep.yml, where everybody who reads the file sees them. A password goes in a secret':
     'Écrites dans shipkeep.yml, où tous ceux qui lisent le fichier les voient. Un mot de passe va dans un secret',
   '{engine} keeps its data in memory: {size} of this is for it. Once that is full, it refuses writes and still reads.':
@@ -2221,8 +2222,8 @@ export const FR: Readonly<Record<string, string>> = {
     "Une réplique n'a pas démarré : sa commande est un fichier qu'elle ne peut pas exécuter. Rendez-le exécutable dans l'image.",
   'A replica stopped before it became healthy: its logs, on its application page, say why.':
     "Une réplique s'est arrêtée avant d'être en bonne santé : ses journaux, sur la page de son application, disent pourquoi.",
-  'A replica did not become healthy: nothing answers on its port. Check that the application listens on run.port, on every address (0.0.0.0), not only 127.0.0.1.':
-    "Une réplique n'est pas devenue saine : rien ne répond sur son port. Vérifiez que l'application écoute sur run.port, sur toutes les adresses (0.0.0.0), pas seulement 127.0.0.1.",
+  'A replica did not become healthy: nothing answers on its port. Check that the application listens on run.port, on every address (0.0.0.0), not only 127.0.0.1. Give it a longer run.healthcheck.start_period if it starts slowly.':
+    "Une réplique n'est pas devenue saine : rien ne répond sur son port. Vérifiez que l'application écoute sur run.port, sur toutes les adresses (0.0.0.0), pas seulement 127.0.0.1. Donnez-lui un run.healthcheck.start_period plus long si elle démarre lentement.",
   'A replica did not become healthy: its health check got no answer in time. Give it a longer run.healthcheck.start_period if it starts slowly.':
     "Une réplique n'est pas devenue saine : son contrôle de santé n'a pas eu de réponse à temps. Donnez-lui un run.healthcheck.start_period plus long si elle démarre lentement.",
   'A replica did not become healthy: its health check path answered 404 Not Found. Check run.healthcheck.path in shipkeep.yml.':
@@ -2991,3 +2992,19 @@ export const FR: Readonly<Record<string, string>> = {
   'With a project and All environments:': 'Avec un projet et « Tous les environnements » :',
   'With an environment:': 'Avec un environnement :',
 };
+
+/** The texts that name the usual port which answers in place of `run.port`, one set for each. */
+function answersOnAnotherPort(): Record<string, string> {
+  const texts: Record<string, string> = {};
+  for (const port of ['80', '3000', '4000', '4321', '5000', '8000', '8080', '8888']) {
+    texts[`nothing answers on its port, ${port} does`] =
+      `rien ne répond sur son port, le ${port} répond`;
+    texts[`nothing answers on the port the health check reaches; port ${port} does`] =
+      `rien ne répond sur le port que le contrôle de santé atteint ; le port ${port} répond`;
+    texts[
+      `A replica did not become healthy: nothing answers on run.port, but its container answers on port ${port}. If that is the application, set run.port to ${port} in shipkeep.yml, then deploy again.`
+    ] =
+      `Une réplique n'est pas devenue saine : rien ne répond sur run.port, mais son conteneur répond sur le port ${port}. Si c'est l'application, mettez ${port} dans run.port de shipkeep.yml, puis déployez à nouveau.`;
+  }
+  return texts;
+}

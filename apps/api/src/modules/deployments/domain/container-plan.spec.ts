@@ -7,6 +7,7 @@ import {
   diskBudget,
   durationMs,
   environmentNetwork,
+  healthPlan,
   resourceLimits,
   sizeBytes,
 } from './container-plan';
@@ -48,6 +49,49 @@ describe('resource and duration parsing', () => {
       () => durationMs('10 s', 0),
     ])
       expect(parse).toThrow(expect.objectContaining({ code: 'invalid_application_config' }));
+  });
+});
+
+describe('what a replica answers before it gets traffic', () => {
+  const running = (run: ShipkeepConfig['run']): ShipkeepConfig => ({
+    version: 1,
+    name: 'billing-api',
+    build: { type: 'image', image: 'nginx' },
+    ...(run ? { run } : {}),
+  });
+
+  it('is its health check, with the documented times', () => {
+    const plan = { port: 80, intervalMs: 5_000, timeoutMs: 2_000, startPeriodMs: 0 };
+    for (const hasRoute of [true, false]) {
+      expect(healthPlan(running({ port: 80, healthcheck: { path: '/health' } }), hasRoute)).toEqual(
+        { ...plan, path: '/health', healthyThreshold: 1 },
+      );
+      // Without a path, that its port opens.
+      expect(
+        healthPlan(
+          running({ port: 80, healthcheck: { start_period: '5m', healthy_threshold: 2 } }),
+          hasRoute,
+        ),
+      ).toEqual({ ...plan, path: null, startPeriodMs: 300_000, healthyThreshold: 2 });
+      expect(healthPlan(running({ port: 80, healthcheck: {} }), hasRoute)).toEqual({
+        ...plan,
+        path: null,
+        healthyThreshold: 1,
+      });
+    }
+  });
+
+  it('is its port without one, every second, only when it has a route', () => {
+    expect(healthPlan(running({ port: 80 }), true)).toEqual({
+      path: null,
+      port: 80,
+      intervalMs: 1_000,
+      timeoutMs: 1_000,
+      startPeriodMs: 0,
+      healthyThreshold: 1,
+    });
+    expect(healthPlan(running({ port: 80 }), false)).toBeNull();
+    expect(healthPlan(running(undefined), true)).toBeNull();
   });
 });
 

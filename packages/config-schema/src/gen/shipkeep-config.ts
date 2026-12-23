@@ -152,11 +152,14 @@ export interface Run {
    */
   read_only_root?: boolean;
 }
+/**
+ * What a new replica must answer before it gets traffic. Without it, an application with a domain waits for run.port to open, at most 2 minutes, and one without a domain waits for nothing.
+ */
 export interface Healthcheck {
   /**
-   * HTTP GET path; 2xx and 3xx are healthy. No space, # or backslash.
+   * HTTP GET path; 2xx and 3xx are healthy. No space, # or backslash. Without it, the check is that run.port opens.
    */
-  path: string;
+  path?: string;
   interval?: Duration;
   timeout?: Duration;
   start_period?: Duration;

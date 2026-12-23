@@ -150,7 +150,7 @@ class World {
       allocations: this.allocations,
       previous: at(this.previousHosts, this.previous),
       serving: at(this.previousHosts, this.serving),
-      servingHealth: healthPlan(this.config),
+      servingHealth: healthPlan(this.config, true),
       volumes: this.volumes,
       paused: this.paused,
       steps: new Map([...this.outcomes]),
@@ -640,10 +640,9 @@ describe('a recreate deployment (ADR 0038)', () => {
     // It serves as it did before, also when its check fails or nobody heard of its end.
     for (const state of ['failed', 'compensated', 'expired'] as const)
       expect(steps(full, state), state).toEqual(all);
-    // Nothing to wait for without a health check, and no visitor to keep waiting without a route.
-    expect(steps({ ...full, run: { port: 3000 } })).toEqual(
-      all.filter((name) => name !== 'recheck'),
-    );
+    // Without a health check, its port is waited for (ADR 0039, section 4).
+    expect(steps({ ...full, run: { port: 3000 } })).toEqual(all);
+    // No visitor to keep waiting without a route.
     const { domains: _none, ...internal } = full;
     expect(steps(internal)).toEqual(['restart', 'restart']);
   });

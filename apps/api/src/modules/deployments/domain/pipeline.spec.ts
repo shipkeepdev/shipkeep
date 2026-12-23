@@ -545,6 +545,26 @@ describe('deployment pipeline', () => {
     expect(world.routes.size).toBe(0);
   });
 
+  it('waits for the port of a replica that has a route, without a health check', () => {
+    const world = simulate({ ...minimal, domains: ['api.acme.example.com'] });
+    const checks = world.executed.filter((step) => step.kind === 'health_check');
+    expect(checks).toMatchObject([
+      { health: { path: null, port: 8080, startPeriodMs: 0 }, deadlineMs: 120_000 },
+    ]);
+    // Nothing answers: the previous release keeps serving.
+    const failed = simulate({ ...minimal, domains: ['api.acme.example.com'] }, (step) =>
+      step.kind === 'health_check'
+        ? { state: 'compensated', reason: 'health_refused_3000' }
+        : undefined,
+    );
+    expect(failed.deployment).toMatchObject({
+      state: 'failed',
+      error:
+        'A replica did not become healthy: nothing answers on run.port, but its container answers on port 3000. If that is the application, set run.port to 3000 in shipkeep.yml, then deploy again.',
+    });
+    expect(failed.executed.some((step) => step.kind === 'upsert_route')).toBe(false);
+  });
+
   describe('what a failed step says (issue #265)', () => {
     const failing = (kind: string, outcome: StepOutcome) =>
       simulate(full, (step) => (step.kind === kind ? outcome : undefined)).deployment.error;
@@ -592,7 +612,7 @@ describe('deployment pipeline', () => {
         'A replica did not become healthy: its health check path answered 404 Not Found. Check run.healthcheck.path in shipkeep.yml.',
       );
       expect(failing('health_check', { state: 'compensated', reason: 'health_refused' })).toBe(
-        'A replica did not become healthy: nothing answers on its port. Check that the application listens on run.port, on every address (0.0.0.0), not only 127.0.0.1.',
+        'A replica did not become healthy: nothing answers on its port. Check that the application listens on run.port, on every address (0.0.0.0), not only 127.0.0.1. Give it a longer run.healthcheck.start_period if it starts slowly.',
       );
       expect(failing('health_check', { state: 'compensated', reason: 'health_exited' })).toBe(
         'A replica stopped before it became healthy: its logs, on its application page, say why.',

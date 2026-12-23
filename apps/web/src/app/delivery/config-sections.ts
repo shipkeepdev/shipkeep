@@ -260,7 +260,7 @@ export function configSection(key: string, data: SectionData): SectionCopy | nul
           {
             type: 'fields',
             items: [
-              field('Path', check ? `GET ${check.path}` : undefined),
+              field('Path', check?.path ? `GET ${check.path}` : undefined),
               field('Interval', check?.interval ?? 'default'),
               field('Timeout', check?.timeout ?? 'default'),
               field('Start period', check?.start_period ?? 'default', {

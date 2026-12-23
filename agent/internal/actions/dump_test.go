@@ -611,7 +611,7 @@ func TestTheControlPlaneKnowsEveryFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	known := map[string]string{}
-	for _, match := range regexp.MustCompile(`(?m)^  ['"](.+)['"]:\s+'([a-z_]+)',$`).FindAllStringSubmatch(string(source), -1) {
+	for _, match := range regexp.MustCompile(`(?m)^  ['"](.+)['"]:\s+'([a-z0-9_]+)',$`).FindAllStringSubmatch(string(source), -1) {
 		known[match[1]] = match[2]
 	}
 	for cause, text := range failureTexts {

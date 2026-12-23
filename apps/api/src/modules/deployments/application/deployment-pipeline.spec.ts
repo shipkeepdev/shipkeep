@@ -1276,6 +1276,50 @@ describe('DeploymentPipeline', () => {
       expect(credentialsOf(pull)).toMatchObject({ server: 'docker.io', username: 'deploy-bot' });
     });
 
+    it('waits for the port of a route as the agent of its server can (ADR 0039)', async () => {
+      const checked = async (agentVersion: string, run: ShipkeepConfig['run']) => {
+        const w = world({
+          config: { ...config, ...(run ? { run } : {}) },
+          nodes: [
+            {
+              id: NODE,
+              name: 'edge-1',
+              status: 'ready',
+              lastHeartbeatAt: NOW,
+              labels: {},
+              facts: { ...READY_FACTS, agent_version: agentVersion },
+            },
+          ],
+        });
+        for (let round = 0; round < 12; round++) {
+          await w.subject.run(ORG, w.deployment.id, () => NOW);
+          const action = [...w.queued.values()].find(({ kind }) => kind === 'healthCheck');
+          if (action?.action.case === 'healthCheck') return action.action.value.spec;
+          w.agentsFinish();
+        }
+        throw new Error('No health check was asked.');
+      };
+      const port = { case: 'tcpPort', value: 3000 };
+      expect(await checked('0.1.0', { port: 3000 })).toMatchObject({
+        probe: port,
+        interval: { seconds: 1n },
+        unhealthyThreshold: 0,
+      });
+      expect(await checked('0.1.0-beta.7', { port: 3000 })).toMatchObject({
+        probe: port,
+        interval: { seconds: 12n },
+        unhealthyThreshold: 10,
+      });
+      // The check of a path is the same for both.
+      expect(
+        await checked('0.1.0-beta.7', { port: 3000, healthcheck: { path: '/health' } }),
+      ).toMatchObject({
+        probe: { case: 'httpPath', value: '/health' },
+        interval: { seconds: 5n },
+        unhealthyThreshold: 0,
+      });
+    });
+
     describe('on a server whose agent predates the Docker Hub rule', () => {
       const node = (agentVersion: string): NodeView => ({
         id: NODE,

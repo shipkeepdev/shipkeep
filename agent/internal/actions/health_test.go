@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -110,6 +111,94 @@ func TestHealthCheckFailsWhenUnhealthyOrOnlyPublicAddresses(t *testing.T) {
 	}
 }
 
+// portProber has these ports open on a container, and refuses every other one.
+type portProber struct {
+	open   []uint16
+	after  int
+	probed []netip.AddrPort
+}
+
+func (p *portProber) TCP(_ context.Context, address netip.AddrPort) error {
+	p.probed = append(p.probed, address)
+	if len(p.probed) > p.after && slices.Contains(p.open, address.Port()) {
+		return nil
+	}
+	return fmt.Errorf("probe: %w", &net.OpError{Op: "dial", Err: os.NewSyscallError("connect", syscall.ECONNREFUSED)})
+}
+func (p *portProber) HTTP(ctx context.Context, address netip.AddrPort, _ string) error {
+	return p.TCP(ctx, address)
+}
+
+// A check of a port alone waits for it until its deadline: an application that takes its time to
+// open it is not a failed one. A container that stops still ends the check at once.
+func TestAPortCheckWaitsForThePortUntilItsDeadline(t *testing.T) {
+	spec := fast(&agentv1.HealthCheckSpec{Probe: &agentv1.HealthCheckSpec_TcpPort{TcpPort: 3000}})
+	slow := &portProber{open: []uint16{3000}, after: 4}
+	if update := probe(t, healthEngine("172.18.0.5"), slow, spec, 30*time.Second); !succeeded(update) || len(slow.probed) != 5 {
+		t.Fatalf("after %d probes: %v", len(slow.probed), update)
+	}
+	stopped := &portProber{}
+	if update := probe(t, &stoppingEngine{fakeEngine: healthEngine("172.18.0.5")}, stopped, spec, 30*time.Second); update.GetError() != "the container stopped before it was healthy" || len(stopped.probed) != 1 {
+		t.Fatalf("said %q after %d probes", update.GetError(), len(stopped.probed))
+	}
+	// Told how many failures are too many, it counts them.
+	counted := fast(&agentv1.HealthCheckSpec{Probe: &agentv1.HealthCheckSpec_TcpPort{TcpPort: 3000}, UnhealthyThreshold: 2})
+	refused := &portProber{}
+	if update := probe(t, healthEngine("172.18.0.5"), refused, counted, 30*time.Second); succeeded(update) || len(refused.probed) != 2+len(usualPorts)-1 {
+		t.Fatalf("after %d probes: %v", len(refused.probed), update)
+	}
+}
+
+// When nothing answers on the port a check reaches, the failure names a usual port of the same
+// container that does (ADR 0039, section 4), whatever the check and however it ended.
+func TestARefusedCheckNamesTheUsualPortThatAnswers(t *testing.T) {
+	const refusedText = "nothing answers on the port the health check reaches"
+	port := func(number, threshold uint32) *agentv1.HealthCheckSpec {
+		return fast(&agentv1.HealthCheckSpec{Probe: &agentv1.HealthCheckSpec_TcpPort{TcpPort: number}, UnhealthyThreshold: threshold})
+	}
+	path := fast(&agentv1.HealthCheckSpec{Probe: &agentv1.HealthCheckSpec_HttpPath{HttpPath: "/health"}, UnhealthyThreshold: 1})
+	for name, c := range map[string]struct {
+		spec     *agentv1.HealthCheckSpec
+		open     []uint16
+		deadline time.Duration
+		want     string
+	}{
+		"a port, at the threshold":  {port(3000, 1), []uint16{8080}, 30 * time.Second, refusedText + "; port 8080 does"},
+		"a port, at the deadline":   {port(3000, 0), []uint16{80}, 1500 * time.Millisecond, refusedText + "; port 80 does"},
+		"a path":                    {path, []uint16{5000}, 30 * time.Second, refusedText + "; port 5000 does"},
+		"several answer: the first": {port(9999, 1), []uint16{8888, 3000, 8080}, 30 * time.Second, refusedText + "; port 3000 does"},
+		"one that is not usual":     {port(3000, 1), []uint16{22, 5432}, 30 * time.Second, refusedText},
+		"no port answers":           {port(3000, 1), nil, 30 * time.Second, refusedText},
+	} {
+		t.Run(name, func(t *testing.T) {
+			prober := &portProber{open: c.open}
+			if update := probe(t, healthEngine("172.18.0.5", "3000/tcp"), prober, c.spec, c.deadline); update.GetError() != c.want {
+				t.Fatalf("said %q, want %q", update.GetError(), c.want)
+			}
+			// Never another address, nor a port outside the list and the check's own.
+			for _, address := range prober.probed {
+				if address.Addr() != netip.MustParseAddr("172.18.0.5") || !slices.Contains(append(usualPorts[:], 3000, 9999), address.Port()) {
+					t.Fatalf("probed %v", address)
+				}
+			}
+		})
+	}
+	// Only a refused connection says that nothing listens: any other failure looks no further.
+	silent := &fakeProber{results: []error{context.DeadlineExceeded, nil}}
+	if update := probe(t, healthEngine("172.18.0.5"), silent, port(3000, 1), 30*time.Second); update.GetError() != "the health check got no answer in time" || len(silent.addresses) != 1 {
+		t.Fatalf("said %q after %d probes", update.GetError(), len(silent.addresses))
+	}
+	// Every usual port has a cause the journal keeps, and a text of its own.
+	texts := map[string]bool{}
+	for _, usual := range usualPorts {
+		text := failureTexts[causeHealthRefusedButOn(usual)]
+		if text == "" || texts[text] {
+			t.Fatalf("port %d says %q", usual, text)
+		}
+		texts[text] = true
+	}
+}
+
 // What the last probe met is the cause of a failed health check, with a fixed text (SPEC 3.4): an
 // HTTP status, nothing listening, no answer in time, or a container that stopped.
 func TestAFailedHealthCheckSaysWhatItMet(t *testing.T) {
@@ -124,7 +213,7 @@ func TestAFailedHealthCheckSaysWhatItMet(t *testing.T) {
 		"404":           {[]error{probeStatusError{code: 503}, probeStatusError{code: 404}}, "the health check's path answered 404 Not Found"},
 		"403":           {[]error{probeStatusError{code: 403}, probeStatusError{code: 403}}, "the health check's path answered with a 4xx status"},
 		"500":           {[]error{probeStatusError{code: 500}, probeStatusError{code: 502}}, "the health check's path answered with a 5xx status"},
-		"refused":       {[]error{refused, refused}, "nothing answers on the port the health check reaches"},
+		"refused":       {slices.Repeat([]error{refused}, 2+len(usualPorts)), "nothing answers on the port the health check reaches"},
 		"no answer":     {[]error{context.DeadlineExceeded, fmt.Errorf("probe: %w", context.DeadlineExceeded)}, "the health check got no answer in time"},
 		"anything else": {[]error{errors.New("tls: bad record"), errors.New("EOF")}, errFailed},
 	} {

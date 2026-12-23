@@ -405,3 +405,34 @@ func TestRealDockerSaysWhyAReplicaDidNotRun(t *testing.T) {
 		t.Fatalf("health check said %q", update.GetError())
 	}
 }
+
+// The check of a port alone, against a real daemon (ADR 0039, section 4): an application that takes
+// its time to open it is waited for, and one that listens elsewhere is told where it answers.
+func TestRealDockerWaitsForAPortOrNamesTheOneThatAnswers(t *testing.T) {
+	agent := newRealAgent(t, nil)
+	const slow, elsewhere = "sk-it-port-slow", "sk-it-port-elsewhere"
+	agent.forget([]string{slow, elsewhere}, nil)
+	agent.prepare()
+	port := func(id string, number uint32, deadline time.Duration) *agentv1.ActionRequest {
+		request := itHealth(id)
+		request.GetHealthCheck().Spec = &agentv1.HealthCheckSpec{
+			Probe:    &agentv1.HealthCheckSpec_TcpPort{TcpPort: number},
+			Interval: durationpb.New(time.Second), Timeout: durationpb.New(time.Second),
+		}
+		request.GetHealthCheck().Deadline = durationpb.New(deadline)
+		return request
+	}
+	spec := whoamiSpec(slow, "port")
+	spec.ImageRef, spec.Command = busyboxImage, []string{"sh", "-c", "sleep 5; exec httpd -f -p 8080 -h /tmp"}
+	id := agent.must("create", itCreate(spec), time.Minute).GetResult().GetContainerId()
+	agent.must("start", itStart(id), time.Minute)
+	if result := agent.must("health check", port(id, 8080, time.Minute), 2*time.Minute).GetResult().GetHealthCheck(); !result.GetHealthy() {
+		t.Fatalf("not healthy once its port was open: %v", result)
+	}
+	spec = whoamiSpec(elsewhere, "port")
+	id = agent.must("create elsewhere", itCreate(spec), time.Minute).GetResult().GetContainerId()
+	agent.must("start elsewhere", itStart(id), time.Minute)
+	if update := agent.send(port(id, 3000, 3*time.Second), time.Minute); update.GetError() != "nothing answers on the port the health check reaches; port 8080 does" {
+		t.Fatalf("health check said %q", update.GetError())
+	}
+}

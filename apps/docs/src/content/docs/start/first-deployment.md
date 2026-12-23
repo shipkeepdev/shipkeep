@@ -53,12 +53,12 @@ Creating the application deploys it at once, and that deployment's page opens. E
 1. **Queued**: the image tag is resolved to a digest.
 2. **Placement**: the replicas are placed on servers with room for them.
 3. **Starting**: each server pulls the image and starts the containers.
-4. **Health check**: each replica answers on `run.healthcheck.path`.
+4. **Health check**: each replica answers on `run.healthcheck.path`. Without that path, its `run.port` must open. An application with neither a health check nor a domain waits for nothing.
 5. **Switchover**: the routes switch to the new replicas. Then **Draining** stops the previous ones, if any.
 
 A `release` command in the file adds a **Release command** step, which runs it once before the replicas start.
 
-The status turns **live** once it succeeded. If a step fails, the deployment says why, and the release before it keeps serving.
+The status turns **live** once it succeeded. If a step fails, the deployment says why, and the release before it keeps serving. When nothing answers on `run.port` but the application listens on another usual port, such as 3000 or 8080, the deployment names it.
 
 ## 4. Give it a domain
 

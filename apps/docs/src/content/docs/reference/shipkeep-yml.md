@@ -101,13 +101,15 @@ Port the application listens on inside the container.
 
 **Type:** object.
 
+What a new replica must answer before it gets traffic. Without it, an application with a domain waits for run.port to open, at most 2 minutes, and one without a domain waits for nothing.
+
 > Each replica is probed on `run.port` until it is healthy. A replica that is not healthy before the deadline (the start period plus 2 minutes, at most 30 minutes) fails the deployment, and the previous release keeps serving.
 
 ### `run.healthcheck.path`
 
-**Type:** string, matches `^/`, at most 2048 characters. **Required.**
+**Type:** string, matches `^/`, at most 2048 characters.
 
-HTTP GET path; 2xx and 3xx are healthy. No space, # or backslash.
+HTTP GET path; 2xx and 3xx are healthy. No space, # or backslash. Without it, the check is that run.port opens.
 
 ### `run.healthcheck.interval`
 

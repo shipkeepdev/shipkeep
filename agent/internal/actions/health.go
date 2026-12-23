@@ -68,7 +68,9 @@ type healthPolicy struct {
 	path                            string
 	port                            uint32
 	interval, timeout, start, limit time.Duration
-	healthy, unhealthy              int
+	healthy                         int
+	// unhealthy is how many probes in a row may fail; zero is as many as the deadline leaves time for.
+	unhealthy int
 }
 
 var errUnhealthy = errors.New("container is unhealthy")
@@ -90,6 +92,44 @@ const (
 	causeCommandNotFound      = "command_not_found"
 	causeCommandNotExecutable = "command_not_executable"
 )
+
+// usualPorts are where applications listen most often, by the defaults of their frameworks and
+// servers. When nothing answers on the port a health check reaches, the agent looks at these on the
+// same container, so that the failure can name the port that does (ADR 0039, section 4). The list
+// is closed: each port has its cause and its fixed text.
+var usualPorts = [...]uint16{80, 3000, 4000, 4321, 5000, 8000, 8080, 8888}
+
+// How long the agent waits for each of them: they are on this server.
+const usualPortTimeout = time.Second
+
+func causeHealthRefusedButOn(port uint16) string {
+	return causeHealthRefused + "_" + strconv.Itoa(int(port))
+}
+
+// withPortTexts adds the text of each usual port that answers in place of the one checked.
+func withPortTexts(texts map[string]string) map[string]string {
+	for _, port := range usualPorts {
+		texts[causeHealthRefusedButOn(port)] = fmt.Sprintf("%s; port %d does", texts[causeHealthRefused], port)
+	}
+	return texts
+}
+
+// refusedCause is why nothing answers on a port: the cause that names the first usual port of the
+// same container that does answer, or the one that names none.
+func refusedCause(ctx context.Context, prober Prober, checked netip.AddrPort) string {
+	for _, port := range usualPorts {
+		if port == checked.Port() {
+			continue
+		}
+		attempt, stop := context.WithTimeout(ctx, usualPortTimeout)
+		err := prober.TCP(attempt, netip.AddrPortFrom(checked.Addr(), port))
+		stop()
+		if err == nil {
+			return causeHealthRefusedButOn(port)
+		}
+	}
+	return causeHealthRefused
+}
 
 // down tells whether a container's process ended: stopped, restarting, or started again by Docker
 // since it had restarts.
@@ -205,7 +245,12 @@ func healthCheck(engine Engine, prober Prober, action *agentv1.HealthCheck) (jou
 				}
 				return true, lastExitCode(ctx, engine, ref, current)
 			}
-			return probeUntil(ctx, prober, address, policy, stopped)
+			outcome, err := probeUntil(ctx, prober, address, policy, stopped)
+			var failure unhealthyError
+			if errors.As(err, &failure) && failure.cause == causeHealthRefused {
+				return outcome, unhealthyError{cause: refusedCause(ctx, prober, address)}
+			}
+			return outcome, err
 		},
 		Compensate: func(context.Context) error { return nil },
 	}}}, nil
@@ -253,7 +298,7 @@ func probeUntil(ctx context.Context, prober Prober, address netip.AddrPort, poli
 			return journal.Outcome{}, unhealthyError{cause: stoppedCause(exitCode)}
 		}
 		cause = probeCause(err)
-		if failures >= policy.unhealthy {
+		if policy.unhealthy > 0 && failures >= policy.unhealthy {
 			return journal.Outcome{}, unhealthyError{cause: cause}
 		}
 	}
@@ -313,6 +358,9 @@ func parseHealth(spec *agentv1.HealthCheckSpec, deadline *durationpb.Duration) (
 			return policy, errInput
 		}
 		policy.port = probe.TcpPort
+		// A port nothing has opened yet is an application that starts, not one that fails: unless
+		// told how many failures are too many, wait for it until the deadline.
+		policy.unhealthy = 0
 	default:
 		return policy, errInput
 	}

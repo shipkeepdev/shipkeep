@@ -124,7 +124,7 @@ export interface PipelineContext {
    * its switch starts the serving ones again, and only those (ADR 0038).
    */
   readonly serving: readonly Allocation[];
-  /** The health check of the release they run, when it has one. */
+  /** What the replicas of that release that have a route answer when they are healthy, if known. */
   readonly servingHealth: HealthPlan | null;
   /** The release's volumes, on the server of its one replica (ADR 0038). */
   readonly volumes: readonly ReleaseVolume[];
@@ -746,7 +746,7 @@ function replica(context: PipelineContext, allocation: Allocation): Progress {
 }
 
 function health(context: PipelineContext, allocation: Allocation): Progress {
-  const probe = healthPlan(context.release.config);
+  const probe = healthPlan(context.release.config, allocation.route.hosts.length > 0);
   if (!probe) return { status: 'done' };
   const containerId = context.steps.get(
     key(context, `create:${String(allocation.index)}`),
@@ -931,6 +931,11 @@ export const PULL_FAILURES: Partial<Record<ActionReason, string>> = {
     "The server refused to pull the image: its Docker daemon does not go through Shipkeep's egress proxy, which keeps a registry from reaching the server's own network. Run the server installer again with --migrate yes to restore it.",
 };
 
+/** Nothing answers on `run.port`, but the application does on another port (ADR 0039, section 4). */
+function answersOn(port: number): string {
+  return `A replica did not become healthy: nothing answers on run.port, but its container answers on port ${String(port)}. If that is the application, set run.port to ${String(port)} in shipkeep.yml, then deploy again.`;
+}
+
 /** Why a replica did not start or did not become healthy, by cause (SPEC 3.4). */
 export const REPLICA_FAILURES: Partial<Record<ActionReason, string>> = {
   command_not_found:
@@ -940,7 +945,15 @@ export const REPLICA_FAILURES: Partial<Record<ActionReason, string>> = {
   health_exited:
     'A replica stopped before it became healthy: its logs, on its application page, say why.',
   health_refused:
-    'A replica did not become healthy: nothing answers on its port. Check that the application listens on run.port, on every address (0.0.0.0), not only 127.0.0.1.',
+    'A replica did not become healthy: nothing answers on its port. Check that the application listens on run.port, on every address (0.0.0.0), not only 127.0.0.1. Give it a longer run.healthcheck.start_period if it starts slowly.',
+  health_refused_80: answersOn(80),
+  health_refused_3000: answersOn(3000),
+  health_refused_4000: answersOn(4000),
+  health_refused_4321: answersOn(4321),
+  health_refused_5000: answersOn(5000),
+  health_refused_8000: answersOn(8000),
+  health_refused_8080: answersOn(8080),
+  health_refused_8888: answersOn(8888),
   health_timeout:
     'A replica did not become healthy: its health check got no answer in time. Give it a longer run.healthcheck.start_period if it starts slowly.',
   health_not_found:

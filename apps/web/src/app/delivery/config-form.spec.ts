@@ -148,6 +148,18 @@ describe('applyEdits', () => {
     ).toEqual({ port: 3000, healthcheck: { path: '/ready' } });
   });
 
+  it('keeps a health check without a path, which checks that the port opens', () => {
+    const run = (values: Record<string, FieldValue>) => applyEdits(base, edits(values)).run;
+    const command = base.run?.command;
+    expect(run({ '/run/healthcheck/path': '' })).toEqual({ port: 3000, command, healthcheck: {} });
+    expect(run({ '/run/healthcheck/path': '', '/run/healthcheck/start_period': '5m' })).toEqual({
+      port: 3000,
+      command,
+      healthcheck: { start_period: '5m' },
+    });
+    expect(said({ '/run/healthcheck/path': '' })).toEqual([]);
+  });
+
   it('reads back in its field each value it writes', () => {
     const written = apply({ '/run/command': 'sh -c "echo \\"hi\\" there"' });
     expect(written.run?.command).toEqual(['sh', '-c', 'echo "hi" there']);
@@ -210,7 +222,7 @@ describe('what is wrong with a draft', () => {
     expect(said({ '/env': [['log-level', 'x']] })).toEqual([
       ['env', 'Variables', 'log-level', 'must have a name in capital letters, digits and _'],
     ]);
-    expect(said({ '/run/healthcheck/path': '' })).toEqual([
+    expect(said({ '/run/healthcheck/path': 'ready' })).toEqual([
       ['health', 'Path', null, 'must start with /'],
     ]);
     expect(said({ '/run/healthcheck/interval': '90s' })).toEqual([

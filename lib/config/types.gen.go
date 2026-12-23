@@ -94,6 +94,9 @@ type Duration string
 // Environment variable name.
 type EnvName string
 
+// What a new replica must answer before it gets traffic. Without it, an
+// application with a domain waits for run.port to open, at most 2 minutes, and one
+// without a domain waits for nothing.
 type Healthcheck struct {
 	// HealthyThreshold corresponds to the JSON schema field "healthy_threshold".
 	HealthyThreshold *int `json:"healthy_threshold,omitempty,omitzero" yaml:"healthy_threshold,omitempty" mapstructure:"healthy_threshold,omitempty"`
@@ -101,8 +104,9 @@ type Healthcheck struct {
 	// Interval corresponds to the JSON schema field "interval".
 	Interval *Duration `json:"interval,omitempty,omitzero" yaml:"interval,omitempty" mapstructure:"interval,omitempty"`
 
-	// HTTP GET path; 2xx and 3xx are healthy. No space, # or backslash.
-	Path string `json:"path" yaml:"path" mapstructure:"path"`
+	// HTTP GET path; 2xx and 3xx are healthy. No space, # or backslash. Without it,
+	// the check is that run.port opens.
+	Path *string `json:"path,omitempty,omitzero" yaml:"path,omitempty" mapstructure:"path,omitempty"`
 
 	// StartPeriod corresponds to the JSON schema field "start_period".
 	StartPeriod *Duration `json:"start_period,omitempty,omitzero" yaml:"start_period,omitempty" mapstructure:"start_period,omitempty"`

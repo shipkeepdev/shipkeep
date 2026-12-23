@@ -200,6 +200,17 @@ const DURATION = 'must be a duration, as in 30s or 1m30s';
 const SIZE = 'must be a size, as in 512Mi or 2Gi';
 const HEALTH = '/run/healthcheck';
 const checked = (config: ShipkeepConfig): boolean => config.run?.healthcheck !== undefined;
+/** A field of the health check, which stays on when its last field is emptied. */
+function healthField(name: string, label: string, options: Options): ConfigField {
+  const field = textField(`${HEALTH}/${name}`, label, { ...options, when: checked });
+  return {
+    ...field,
+    write: (config, value) => {
+      field.write(config, value);
+      if (!checked(config)) setIn(config, HEALTH, {});
+    },
+  };
+}
 const built = (config: ShipkeepConfig): boolean => config.build?.type !== 'image';
 
 /** The fields of each section that has a form. */
@@ -288,43 +299,36 @@ export const CONFIG_FORMS: Readonly<Record<string, readonly ConfigField[]>> = {
       path: HEALTH,
       kind: 'toggle',
       label: 'Enabled',
-      hint: 'Without it, a replica gets traffic as soon as it runs',
+      hint: 'Without it, a replica gets traffic as soon as its port opens',
       read: checked,
       write: (config: ShipkeepConfig, value: FieldValue): void => {
-        setIn(config, HEALTH, value === true ? { path: '' } : undefined);
+        setIn(config, HEALTH, value === true ? {} : undefined);
       },
     },
-    textField(`${HEALTH}/path`, 'Path', {
-      required: true,
-      when: checked,
+    healthField('path', 'Path', {
       placeholder: '/health',
-      hint: 'Answers 2xx or 3xx to GET when the application is ready',
+      hint: 'Answers 2xx or 3xx to GET when the application is ready. Empty: its port opens',
       expected: 'must start with /',
     }),
-    textField(`${HEALTH}/interval`, 'Interval', {
-      when: checked,
+    healthField('interval', 'Interval', {
       placeholder: '5s',
       expected: DURATION,
     }),
-    textField(`${HEALTH}/timeout`, 'Timeout', {
-      when: checked,
+    healthField('timeout', 'Timeout', {
       placeholder: '2s',
       expected: DURATION,
     }),
-    textField(`${HEALTH}/start_period`, 'Start period', {
-      when: checked,
+    healthField('start_period', 'Start period', {
       hint: 'Failures during it do not count',
       placeholder: '0s',
       expected: DURATION,
     }),
-    textField(`${HEALTH}/healthy_threshold`, 'Healthy after', {
-      when: checked,
+    healthField('healthy_threshold', 'Healthy after', {
       numeric: true,
       placeholder: '1',
       hint: 'Good answers in a row',
     }),
-    textField(`${HEALTH}/unhealthy_threshold`, 'Unhealthy after', {
-      when: checked,
+    healthField('unhealthy_threshold', 'Unhealthy after', {
       numeric: true,
       placeholder: '3',
       hint: 'Bad answers in a row',

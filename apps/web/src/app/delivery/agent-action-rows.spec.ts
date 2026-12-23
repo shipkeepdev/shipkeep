@@ -125,6 +125,27 @@ describe('agent action rows', () => {
     }
   });
 
+  it('names the port that answers in place of the one checked, in French too (ADR 0039)', () => {
+    for (const port of ['80', '3000', '4000', '4321', '5000', '8000', '8080', '8888'] as const) {
+      const row = agentActionRow({
+        ...base,
+        kind: 'healthCheck',
+        state: 'compensated',
+        outcome: 'compensated',
+        reason: `health_refused_${port}`,
+      });
+      const label = `nothing answers on its port, ${port} does`;
+      expect(row.reason).toBe(label);
+      expect(FR[label]).toBe(`rien ne répond sur son port, le ${port} répond`);
+      // What the deployment says, word for word (pipeline.ts).
+      expect(
+        FR[
+          `A replica did not become healthy: nothing answers on run.port, but its container answers on port ${port}. If that is the application, set run.port to ${port} in shipkeep.yml, then deploy again.`
+        ],
+      ).toContain(`mettez ${port} dans run.port`);
+    }
+  });
+
   it('says why a build failed, in French too (ADR 0030)', () => {
     const labels = {
       build_failed: 'build failed',

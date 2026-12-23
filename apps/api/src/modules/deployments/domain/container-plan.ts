@@ -42,13 +42,15 @@ export interface ContainerPlan {
 export const READ_ONLY_TMP_BYTES = 64 * 2 ** 20;
 
 export interface HealthPlan {
-  /** HTTP path probed on `port` (SPEC 2: `run.healthcheck.path`). */
-  readonly path: string;
+  /** HTTP path probed on `port` (SPEC 2: `run.healthcheck.path`); null to check that `port` opens. */
+  readonly path: string | null;
   readonly port: number;
   readonly intervalMs: number;
   readonly timeoutMs: number;
   readonly startPeriodMs: number;
   readonly healthyThreshold: number;
+  /** Failures in a row that end the check. Left to the agent, except for an old one (port-check.ts). */
+  readonly unhealthyThreshold?: number;
 }
 
 /** `0.5` or `500m` (SPEC 2) as whole millicores, at least one. Zero is refused, not unlimited. */
@@ -146,18 +148,33 @@ export function containerPlan(input: {
   };
 }
 
-/** `run.healthcheck` as a probe plan; null when the configuration defines none. */
-export function healthPlan(config: ShipkeepConfig): HealthPlan | null {
+/**
+ * What a replica must answer before it gets traffic: `run.healthcheck` or, for one that has a route
+ * and no health check, that `run.port` opens (ADR 0039, section 4). Null when there is nothing to
+ * wait for.
+ */
+export function healthPlan(config: ShipkeepConfig, hasRoute: boolean): HealthPlan | null {
   const check = config.run?.healthcheck;
   const port = config.run?.port;
-  if (!check || port === undefined) return null;
+  if (port === undefined) return null;
+  if (check)
+    return {
+      path: check.path ?? null,
+      port,
+      intervalMs: durationMs(check.interval, 5_000),
+      timeoutMs: durationMs(check.timeout, 2_000),
+      startPeriodMs: durationMs(check.start_period, 0),
+      healthyThreshold: check.healthy_threshold ?? 1,
+    };
+  if (!hasRoute) return null;
+  // Every deployment waits for it, and a port of this server answers in an instant or not at all.
   return {
-    path: check.path,
+    path: null,
     port,
-    intervalMs: durationMs(check.interval, 5_000),
-    timeoutMs: durationMs(check.timeout, 2_000),
-    startPeriodMs: durationMs(check.start_period, 0),
-    healthyThreshold: check.healthy_threshold ?? 1,
+    intervalMs: 1_000,
+    timeoutMs: 1_000,
+    startPeriodMs: 0,
+    healthyThreshold: 1,
   };
 }
 

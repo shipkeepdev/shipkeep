@@ -34,8 +34,10 @@ const CONFIG: ShipkeepConfig = {
  * containers mount a volume (ADR 0038).
  */
 export function plannedActions(
-  options: { routed?: boolean; recreate?: boolean } = {},
+  options: { routed?: boolean; recreate?: boolean; port?: boolean } = {},
 ): ActionRequest['action'][] {
+  // Without a health check, the port is waited for (ADR 0039, section 4).
+  const config = options.port ? { ...CONFIG, run: { port: 3000 } } : CONFIG;
   // On a routed network (ADR 0034): the environment's zone, and the replica's address in its /27.
   const application = {
     id: '0190f5a8-7b1c-7e2d-8f3a-0123456789ab',
@@ -93,14 +95,14 @@ export function plannedActions(
         image: 'ghcr.io/acme/billing:1.4.2',
         commitSha: null,
         pinnedImage: `ghcr.io/acme/billing@sha256:${'c'.repeat(64)}`,
-        config: { ...CONFIG, ...(options.recreate ? { volumes } : {}) },
+        config: { ...config, ...(options.recreate ? { volumes } : {}) },
       },
       allocations,
       previous,
       serving: previous,
-      servingHealth: healthPlan(CONFIG),
+      servingHealth: healthPlan(config, true),
       volumes: options.recreate
-        ? releaseVolumes({ ...CONFIG, volumes }, stored, allocations[0]?.nodeId)
+        ? releaseVolumes({ ...config, volumes }, stored, allocations[0]?.nodeId)
         : [],
       steps,
     };

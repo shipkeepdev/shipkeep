@@ -291,6 +291,42 @@ describe('agentAction', () => {
   });
 });
 
+describe('the check of a port alone (ADR 0039)', () => {
+  const checked = (health: object) => {
+    const action = wire(
+      agentAction(
+        {
+          kind: 'health_check',
+          key: 'd:deployment:health:0',
+          nodeId: NODE,
+          containerId: 'f'.repeat(64),
+          health: {
+            path: null,
+            port: 3000,
+            intervalMs: 1_000,
+            timeoutMs: 1_000,
+            startPeriodMs: 0,
+            healthyThreshold: 1,
+            ...health,
+          },
+          deadlineMs: 120_000,
+        },
+        new Map(),
+      ),
+    );
+    return action.case === 'healthCheck' ? action.value : undefined;
+  };
+
+  it('asks for a TCP connection, and leaves the failures to the agent', () => {
+    expect(checked({})).toMatchObject({
+      spec: { probe: { case: 'tcpPort', value: 3000 }, unhealthyThreshold: 0 },
+      deadline: { seconds: 120n },
+    });
+    // An agent that gives up early is told how many it may count.
+    expect(checked({ unhealthyThreshold: 10 })?.spec?.unhealthyThreshold).toBe(10);
+  });
+});
+
 describe('agent compatibility vectors', () => {
   it('matches the vectors the Go agent validates (agent/internal/actions)', async () => {
     // A full pipeline run, with a fixture secret: the Go test checks every action passes the
@@ -328,7 +364,16 @@ describe('agent compatibility vectors', () => {
         expect(action.value.spec?.mounts).toMatchObject([
           { containerPath: '/app/uploads', source: { case: 'volumeName', value: volume } },
         ]);
-    const planned = [...plannedActions(), ...routed, ...maintenanceActions(), ...recreated];
+    // And its port waited for, without a health check (ADR 0039).
+    const port = plannedActions({ port: true }).filter((action) => action.case === 'healthCheck');
+    expect(port).toMatchObject([{ value: { spec: { probe: { case: 'tcpPort', value: 3000 } } } }]);
+    const planned = [
+      ...plannedActions(),
+      ...routed,
+      ...maintenanceActions(),
+      ...recreated,
+      ...port,
+    ];
     const network = routed.find((action) => action.case === 'ensureNetwork');
     expect(network?.value).toMatchObject({ subnet: '10.216.8.0/27' });
     for (const action of routed)
