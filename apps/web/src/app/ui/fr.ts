@@ -2315,6 +2315,8 @@ export const FR: Readonly<Record<string, string>> = {
   '{n} servers enrolled, {ready} ready.': '{n} serveurs inscrits, {ready} prêts.',
   '{n} suspect': '{n} suspect',
   '{applications} in {environments}': '{applications} dans {environments}',
+  '{running} of at least {n} replica running': '{running} sur au moins {n} réplique en marche',
+  '{running} of at least {n} replicas running': '{running} sur au moins {n} répliques en marche',
   '{running} of {n} replica running': '{running} sur {n} réplique en marche',
   '{running} of {n} replicas running': '{running} sur {n} répliques en marche',
   'A name has at most 64 characters, and no control character.':

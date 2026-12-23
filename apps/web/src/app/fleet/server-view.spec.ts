@@ -175,6 +175,25 @@ describe('server view (#264)', () => {
     expect(row('running', null)).toEqual([1, 'not reported yet', null, null, '—']);
   });
 
+  it('never says that all of an application runs when the list is cut inside it', () => {
+    const items = [replica('r1', 'api'), replica('r2', 'web', 0), replica('r3', 'web', 1)];
+    const rows = (truncated: boolean) =>
+      serverView(ORG, node, { items, truncated }, NOW).rows.map((row) => [row.state.t, row.color]);
+    const green = 'oklch(0.78 0.13 155)';
+    expect(rows(false)).toEqual([
+      ['running', green],
+      ['{running} of {n} replica running', green],
+    ]);
+    expect(rows(true)).toEqual([
+      ['running', green],
+      ['{running} of at least {n} replica running', null],
+    ]);
+    // Two environments can each have a "web": their replicas come together.
+    const other = replica('r4', 'web', 0);
+    items.push({ ...other, application: { ...other.application, id: 'app-web-2' } });
+    expect(rows(true).map(([, color]) => color)).toEqual([green, null, null]);
+  });
+
   it('says what a single machine keeps for the control plane', () => {
     const view = serverView(
       ORG,

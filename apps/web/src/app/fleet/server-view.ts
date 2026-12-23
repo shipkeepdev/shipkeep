@@ -113,6 +113,9 @@ export function serverView(
     else perApplication.set(replica.application.id, [replica]);
   }
   const applications = perApplication.size;
+  // The list comes in the order of the applications' names: a cut one stops inside the last name,
+  // which applications of several environments can share.
+  const cutAt = replicas.truncated ? replicas.items.at(-1)?.application.name : undefined;
   const labels = Object.entries(node.labels as Record<string, unknown>).map(
     ([key, value]) => `${key}=${typeof value === 'string' ? value : JSON.stringify(value)}`,
   );
@@ -220,12 +223,19 @@ export function serverView(
       { icon: 'clock', label: 'Epoch', value: raw(String(node.leaseEpoch)) },
       { icon: 'plug-connected', label: 'Version', value: raw(text('agent_version') ?? '—') },
     ],
-    rows: [...perApplication.values()].map((of) => applicationRow(organizationId, of)),
+    rows: [...perApplication.values()].map((of) =>
+      applicationRow(organizationId, of, of[0].application.name === cutAt),
+    ),
     truncated: replicas.truncated,
   };
 }
 
-function applicationRow(organizationId: string, replicas: readonly NodeReplica[]): ApplicationRow {
+/** `cut` says the application may have replicas here that the list does not give. */
+function applicationRow(
+  organizationId: string,
+  replicas: readonly NodeReplica[],
+  cut: boolean,
+): ApplicationRow {
   const { application, project, environment } = replicas[0];
   const statuses = replicas.map(replicaStatus);
   // The worst first: stopped, then on its way or not reported yet, then running.
@@ -252,15 +262,21 @@ function applicationRow(organizationId: string, replicas: readonly NodeReplica[]
     containers: replicas.map((replica) => replica.container).join('\n'),
     cpu: replicas.reduce((sum, replica) => sum + replica.cpuMillis, 0) / 1000 || null,
     memory: raw(bytes(replicas.reduce((sum, one) => sum + one.memoryBytes, 0)) ?? '—'),
-    state:
-      n === 1
+    state: cut
+      ? {
+          t: '{running} of at least {n} replica running',
+          count: { n, other: '{running} of at least {n} replicas running' },
+          values: { running },
+        }
+      : n === 1
         ? said
         : {
             t: '{running} of {n} replica running',
             count: { n, other: '{running} of {n} replicas running' },
             values: { running },
           },
-    color: worst?.color ?? null,
+    // Green would say that all of them run.
+    color: cut && running === n ? null : (worst?.color ?? null),
     detail: n > 1 && running < n ? said : null,
   };
 }
