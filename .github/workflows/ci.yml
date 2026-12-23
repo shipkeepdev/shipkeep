@@ -80,6 +80,16 @@ jobs:
         mode: [separate, single-machine]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The runner's own outbound proxy can hold 127.0.0.2:443, and a port published on every address
+      # then fails to bind. Networks made here publish on 127.0.0.1, the only address the test uses.
+      - name: Publish container ports on 127.0.0.1
+        run: |
+          file=/etc/docker/daemon.json
+          { sudo cat "$file" 2>/dev/null || echo '{}'; } |
+            jq '."default-network-opts".bridge."com.docker.network.bridge.host_binding_ipv4" = "127.0.0.1"' >"$RUNNER_TEMP/daemon.json"
+          sudo install -m 0644 "$RUNNER_TEMP/daemon.json" "$file"
+          sudo systemctl restart docker
+          docker info --format '{{.ServerVersion}}'
       - run: docker build --quiet --file deploy/control-plane.Dockerfile --tag shipkeep-control-plane:upgrade .
       # From the published beta.3 to this commit, back, and on; then back from releases that fail.
       - run: bash deploy/control-plane/upgrade_real_test.sh shipkeep-control-plane:upgrade ${{ matrix.mode }}
