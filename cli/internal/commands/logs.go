@@ -208,6 +208,9 @@ func (a *App) showLogs(
 		return err
 	}
 	if !*flags.follow {
+		if len(latest.Lines) == 0 {
+			a.sayNoLine(*flags.since, len(filters) > 0)
+		}
 		return nil
 	}
 	printer.first = start
@@ -237,6 +240,26 @@ func (a *App) showLogs(
 		}
 		at, watch.every = printer.resume(start), turn
 	}
+}
+
+// sayNoLine tells an empty answer from a command that did nothing, apart from the lines a script reads.
+func (a *App) sayNoLine(since time.Duration, filtered bool) {
+	period := since.String()
+	if strings.HasSuffix(period, "m0s") {
+		period = strings.TrimSuffix(period, "0s")
+	}
+	if strings.HasSuffix(period, "h0m") {
+		period = strings.TrimSuffix(period, "0m")
+	}
+	text := "No line"
+	if filtered {
+		text += " matches"
+	}
+	text += " in the last " + period + "."
+	if since < longestLogs {
+		text += " --since looks further back, up to 720h."
+	}
+	_, _ = fmt.Fprintln(a.Err, text)
 }
 
 func (c logCursor) same(other logCursor) bool {
