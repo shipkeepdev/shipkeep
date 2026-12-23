@@ -20,6 +20,7 @@ import { NodeStream } from './node-stream';
 import { AppConfig } from '../../../platform/config/app-config';
 import { AuthenticateNode } from '../application/authenticate-node';
 import { EnrollNode } from '../application/enroll-node';
+import { NodeConnections } from '../application/node-connections';
 import { factsFromProto } from '../application/node-facts';
 import { NodeReadoptions } from '../application/readopt-node';
 import { RenewNodeCertificate } from '../application/renew-node-certificate';
@@ -57,6 +58,7 @@ export class AgentGateway implements OnModuleDestroy {
     private readonly exec: ExecSessionRegistry,
     private readonly readoptions: NodeReadoptions,
     private readonly transfers: TransferSigning,
+    private readonly connections: NodeConnections,
   ) {}
 
   /** Called explicitly after Nest initialization; OpenAPI generation never opens this listener. */
@@ -133,6 +135,7 @@ export class AgentGateway implements OnModuleDestroy {
             const authenticated = context.values.get(identity);
             if (!authenticated)
               throw new ConnectError('node authentication required', Code.Unauthenticated);
+            this.connections.seen(authenticated.nodeId, context.values.get(peer)?.remoteAddress);
             return this.streams.connect(request, context, authenticated);
           },
           { maxTimeoutMs: 24 * 60 * 60_000 },

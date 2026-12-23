@@ -21,9 +21,14 @@ import { AppConfig } from '../../../platform/config/app-config';
 import { AgentUpgrades } from '../application/agent-upgrades';
 import { ControlPlaneUpgrades } from '../application/control-plane-upgrades';
 import { FleetAdministration } from '../application/fleet-administration';
+import { NodeDomains } from '../application/node-domains';
 
 import {
   AgentUpgradeDto,
+  CheckNodeApplicationDomainDto,
+  DomainRecordCheckDto,
+  SetNodeApplicationDomainDto,
+  SuggestedAddressesDto,
   agentUpgradeDto,
   AgentUpgradeOverviewDto,
   agentUpgradeOverviewDto,
@@ -61,6 +66,7 @@ export class FleetAdministrationController {
     private readonly fleet: FleetAdministration,
     private readonly upgrades: AgentUpgrades,
     private readonly controlPlane: ControlPlaneUpgrades,
+    private readonly domains: NodeDomains,
     private readonly config: AppConfig,
   ) {}
 
@@ -270,6 +276,62 @@ export class FleetAdministrationController {
         path.nodeId,
         body.publicAddresses,
       ),
+    );
+  }
+
+  /** Public addresses to suggest for the server; an administrator declares them (ADR 0039). */
+  @Get(':organizationId/nodes/:nodeId/suggested-addresses')
+  @RequireTenant('node.manage', 'organization')
+  @IdentityAttemptLimit('api')
+  @ApiOkResponse({ type: SuggestedAddressesDto })
+  async suggestedAddresses(
+    @Req() request: IdentityRequest,
+    @Param() path: NodePathDto,
+  ): Promise<SuggestedAddressesDto> {
+    return this.domains.suggestAddresses(
+      resourceContext(request),
+      path.organizationId,
+      path.nodeId,
+    );
+  }
+
+  /** Sets or clears the domain the server's applications get an address under (ADR 0039). */
+  @Post(':organizationId/nodes/:nodeId/application-domain')
+  @HttpCode(200)
+  @RequireTenant('node.manage', 'organization')
+  @IdentityAttemptLimit('api')
+  @ApiOkResponse({ type: NodeDto })
+  async setNodeApplicationDomain(
+    @Req() request: IdentityRequest,
+    @Param() path: NodePathDto,
+    @Body() body: SetNodeApplicationDomainDto,
+  ): Promise<NodeDto> {
+    return nodeDto(
+      await this.domains.set(
+        resourceContext(request),
+        path.organizationId,
+        path.nodeId,
+        body.domain,
+      ),
+    );
+  }
+
+  /** Looks up a random name under a domain, before it is saved or after. Nothing is written. */
+  @Post(':organizationId/nodes/:nodeId/application-domain/check')
+  @HttpCode(200)
+  @RequireTenant('node.manage', 'organization')
+  @IdentityAttemptLimit('api')
+  @ApiOkResponse({ type: DomainRecordCheckDto })
+  async checkNodeApplicationDomain(
+    @Req() request: IdentityRequest,
+    @Param() path: NodePathDto,
+    @Body() body: CheckNodeApplicationDomainDto,
+  ): Promise<DomainRecordCheckDto> {
+    return this.domains.check(
+      resourceContext(request),
+      path.organizationId,
+      path.nodeId,
+      body.domain,
     );
   }
 

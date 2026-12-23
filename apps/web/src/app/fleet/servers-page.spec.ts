@@ -25,6 +25,7 @@ const node = {
   labels: {},
   facts: { cpu_count: 4, memory_bytes: 8 * 2 ** 30 },
   publicAddresses: [] as string[],
+  applicationDomain: null,
   leaseEpoch: 1,
   createdAt: '2026-11-06T09:00:00Z',
   lastHeartbeatAt: '2026-11-06T09:00:00Z',

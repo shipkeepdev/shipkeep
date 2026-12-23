@@ -160,6 +160,17 @@ export interface NodeStore {
     addresses: readonly string[],
   ): Promise<NodeRecord | undefined>;
   /**
+   * Run under `runTenant(organizationId)`: compare-and-swap of the domain of a node's applications.
+   * Returns the updated node, or undefined when the node is gone or its domain is no longer
+   * `expected`. Throws `node_application_domain_taken` when another node of the organization has it.
+   */
+  setApplicationDomain(
+    organizationId: string,
+    id: string,
+    expected: string | null,
+    domain: string | null,
+  ): Promise<NodeRecord | undefined>;
+  /**
    * Run under `runTenant(organizationId)`: compare-and-swap of the WireGuard key of a node that is
    * not removed, with its address. False when the node is gone or its key is no longer `expected`.
    */

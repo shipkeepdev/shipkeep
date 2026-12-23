@@ -15,6 +15,8 @@ export interface NodeRecord {
   readonly facts: NodeFacts;
   /** Declared by an administrator, canonical (`nodePublicAddresses`); empty until set. */
   readonly publicAddresses: readonly string[];
+  /** The domain its applications get an address under (ADR 0039); none until an administrator sets it. */
+  readonly applicationDomain?: string | null;
   readonly leaseEpoch: number;
   readonly createdAt: Date;
   readonly lastHeartbeatAt: Date | null;

@@ -3,9 +3,12 @@ import { InvalidInputError } from '@shipkeep/domain';
 import { isPublicAddress } from '../../../platform/net/public-address';
 
 import {
+  answersAmong,
   canonicalIpAddress,
+  dnsAnswers,
   MAX_NODE_PUBLIC_ADDRESSES,
   nodePublicAddresses,
+  publicPeerAddress,
   samePublicAddresses,
 } from './node-address';
 
@@ -137,5 +140,46 @@ describe('samePublicAddresses', () => {
     expect(samePublicAddresses([], [])).toBe(true);
     expect(samePublicAddresses(['8.8.8.8', '1.1.1.1'], ['1.1.1.1', '8.8.8.8'])).toBe(false);
     expect(samePublicAddresses(['8.8.8.8'], [])).toBe(false);
+  });
+});
+
+describe('publicPeerAddress', () => {
+  it('keeps the public address of a peer, canonical, and nothing else', () => {
+    expect(publicPeerAddress('8.8.8.8', isPublicAddress)).toBe('8.8.8.8');
+    // A socket that listens on both families writes IPv4 this way.
+    expect(publicPeerAddress('::ffff:8.8.8.8', isPublicAddress)).toBe('8.8.8.8');
+    expect(publicPeerAddress('2606:4700:4700:0:0:0:0:1111', isPublicAddress)).toBe(
+      '2606:4700:4700::1111',
+    );
+    for (const value of [
+      undefined,
+      '',
+      '127.0.0.1',
+      '::1',
+      '::ffff:10.0.0.5',
+      '172.18.0.1',
+      '100.64.3.2',
+      'fe80::1%eth0',
+      'example.com',
+    ])
+      expect(publicPeerAddress(value, isPublicAddress), value).toBeUndefined();
+  });
+});
+
+describe('what a lookup answered', () => {
+  it('shows public addresses, and only says that there are private ones', () => {
+    expect(dnsAnswers(undefined, isPublicAddress)).toEqual({ status: 'unknown', addresses: [] });
+    expect(dnsAnswers([], isPublicAddress)).toEqual({ status: 'none', addresses: [] });
+    expect(dnsAnswers(['10.0.0.5'], isPublicAddress)).toEqual({ status: 'private', addresses: [] });
+    expect(dnsAnswers(['10.0.0.5', '8.8.8.8'], isPublicAddress)).toEqual({
+      status: 'public',
+      addresses: ['8.8.8.8'],
+    });
+  });
+
+  it('counts the answers among declared addresses, whatever their notation', () => {
+    const declared = ['8.8.8.8', '2606:4700:4700::1111'];
+    expect(answersAmong(['8.8.8.8', '2606:4700:4700:0:0:0:0:1111', '9.9.9.9'], declared)).toBe(2);
+    expect(answersAmong(['not an address', '::ffff:8.8.8.8'], declared)).toBe(0);
   });
 });

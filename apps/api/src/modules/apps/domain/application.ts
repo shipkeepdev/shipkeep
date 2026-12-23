@@ -3,7 +3,7 @@ import { ConflictError, InvalidInputError } from '@shipkeep/domain';
 
 import { backupCron } from '../../backups/domain/backup-schedule';
 import { type NodeStatus, observedStatus } from '../../fleet/domain/node';
-import { canonicalIpAddress } from '../../fleet/domain/node-address';
+import { answersAmong, type DnsAnswers, dnsAnswers } from '../../fleet/domain/node-address';
 
 /**
  * Sources the control plane can deploy today: an image named in the stored configuration, or a
@@ -245,9 +245,6 @@ function sortKeys(value: unknown): unknown {
   return value;
 }
 
-/** Where a domain points, as far as the control plane may say (SPEC 8, PLAN M3.6a). */
-export type DomainDnsStatus = 'public' | 'private' | 'none' | 'unknown';
-
 /**
  * Whether a domain's answers reach a node running the application (PLAN M3.6b1):
  * - `serving`: every answer is a declared public address of such a node;
@@ -266,11 +263,8 @@ export interface ApplicationHost {
   readonly publicAddresses: readonly string[];
 }
 
-export interface DomainDns {
+export interface DomainDns extends DnsAnswers {
   readonly hostname: string;
-  readonly status: DomainDnsStatus;
-  /** Public addresses only: answers about internal names must not reach tenants. */
-  readonly addresses: readonly string[];
   /** Says whether the domain reaches the application, never which node addresses were compared. */
   readonly match: DomainMatch;
 }
@@ -283,11 +277,11 @@ export function domainDns(
   hosts: readonly ApplicationHost[],
   now: Date,
 ): DomainDns {
-  const match = domainMatch(addresses, hosts, now);
-  if (!addresses) return { hostname, status: 'unknown', addresses: [], match };
-  if (!addresses.length) return { hostname, status: 'none', addresses: [], match };
-  const visible = addresses.filter(isPublic);
-  return { hostname, status: visible.length ? 'public' : 'private', addresses: visible, match };
+  return {
+    hostname,
+    ...dnsAnswers(addresses, isPublic),
+    match: domainMatch(addresses, hosts, now),
+  };
 }
 
 /**
@@ -307,11 +301,10 @@ export function domainMatch(
   if (!serving.length) return 'not_running';
   if (!answers) return 'unknown';
   if (!answers.length) return 'elsewhere';
-  const declared = new Set(serving.flatMap((host) => host.publicAddresses));
-  const matched = answers.filter((answer) => {
-    const canonical = canonicalIpAddress(answer);
-    return canonical !== undefined && declared.has(canonical);
-  }).length;
+  const matched = answersAmong(
+    answers,
+    serving.flatMap((host) => host.publicAddresses),
+  );
   if (matched === answers.length) return 'serving';
   // An unmatched answer may be the address of a running node nobody declared.
   if (serving.some((host) => !host.publicAddresses.length)) return 'unknown';

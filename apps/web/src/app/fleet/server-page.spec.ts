@@ -24,6 +24,7 @@ const node = {
     agent_version: '0.1.0-alpha.3',
   },
   publicAddresses: [] as string[],
+  applicationDomain: null,
   leaseEpoch: 3,
   createdAt: '2026-11-06T09:00:00Z',
   lastHeartbeatAt: new Date(Date.now() - 3000).toISOString(),

@@ -24,6 +24,7 @@ const node: FleetNode = {
     agent_version: '0.1.0-alpha.3',
   },
   publicAddresses: ['203.0.113.10'],
+  applicationDomain: null,
   leaseEpoch: 3,
   createdAt: '2026-11-06T09:00:00Z',
   lastHeartbeatAt: '2026-11-22T09:59:58Z',

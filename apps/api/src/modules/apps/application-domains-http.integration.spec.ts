@@ -3,19 +3,15 @@ import { ContainerStatus_State, StateReportSchema } from '@shipkeep/proto-ts';
 import { Client } from 'pg';
 import { v7 as uuidv7 } from 'uuid';
 
+import { CONTROL_PLANE_HOST } from '../../platform/config/control-plane-host';
+import { DOMAIN_RESOLVER, type DomainResolver } from '../../platform/net/domain-resolver';
 import { PrismaUnitOfWork } from '../../platform/prisma/prisma-unit-of-work';
 import { enrollTestNode } from '../../testing/enroll-test-node';
 import { tenantHttpFixture } from '../../testing/tenant-http';
 import { AllocationObservations } from '../deployments/application/allocation-observations';
 import { PIPELINE_STORE, type PipelineStore } from '../deployments/application/ports';
 
-import {
-  APPLICATION_STORE,
-  type ApplicationStore,
-  CONTROL_PLANE_HOST,
-  DOMAIN_RESOLVER,
-  type DomainResolver,
-} from './application/ports';
+import { APPLICATION_STORE, type ApplicationStore } from './application/ports';
 
 /** Fixed answers instead of the host's resolver; `undefined` is a failed lookup. */
 const ANSWERS: Readonly<Record<string, readonly string[] | undefined>> = {

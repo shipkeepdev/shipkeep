@@ -1000,6 +1000,38 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/v1/organizations/{organizationId}/nodes/{nodeId}/application-domain": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        readonly post: operations["setNodeApplicationDomain"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/organizations/{organizationId}/nodes/{nodeId}/application-domain/check": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        readonly post: operations["checkNodeApplicationDomain"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/v1/organizations/{organizationId}/nodes/{nodeId}/metrics": {
         readonly parameters: {
             readonly query?: never;
@@ -1072,6 +1104,22 @@ export type paths = {
             readonly cookie?: never;
         };
         readonly get: operations["listNodeReplicas"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/organizations/{organizationId}/nodes/{nodeId}/suggested-addresses": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get: operations["suggestedAddresses"];
         readonly put?: never;
         readonly post?: never;
         readonly delete?: never;
@@ -3012,6 +3060,10 @@ export type components = {
             /** @description The `installation_id` GitHub sent the browser back with: GitHub is asked for it. */
             readonly installationId: number;
         };
+        readonly CheckNodeApplicationDomainDto: {
+            /** @description The domain to look up, saved or not, without the wildcard. */
+            readonly domain: string;
+        };
         readonly ClonedEnvironmentDto: {
             /** @description The copied applications: not deployed, without domains. */
             readonly applications: readonly components["schemas"]["ApplicationDto"][];
@@ -3530,6 +3582,19 @@ export type components = {
         readonly DomainListDto: {
             readonly items: readonly components["schemas"]["DomainDto"][];
         };
+        readonly DomainRecordCheckDto: {
+            /** @description Its public addresses; private ones are left out. */
+            readonly addresses: readonly string[];
+            /** @description The random name that was looked up under the domain. */
+            readonly hostname: string;
+            /**
+             * @description Whether every answer, some or none is a public address declared for this server; unknown when the lookup failed or the server has no declared address.
+             * @enum {string}
+             */
+            readonly match: "serving" | "partial" | "elsewhere" | "unknown";
+            /** @enum {string} */
+            readonly status: "public" | "private" | "none" | "unknown";
+        };
         readonly EmailDto: {
             /**
              * Format: email
@@ -3860,6 +3925,8 @@ export type components = {
             readonly name: string;
         };
         readonly NodeDto: {
+            /** @description The domain its applications get an address under; null until set. */
+            readonly applicationDomain: string | null;
             /** Format: date-time */
             readonly createdAt: string;
             /** @description Sanitized host facts. */
@@ -4767,6 +4834,13 @@ export type components = {
             /** @description Restores one of its good backups into a scratch database every week, on the same server, to see that it comes back. It reads the whole archive from the bucket, which some storages charge for. Left out, it stays as it is: off for a new schedule. */
             readonly restoreTests?: boolean;
         };
+        readonly SetNodeApplicationDomainDto: {
+            /**
+             * @description The domain the applications of this server get an address under, without the wildcard. Null clears it.
+             * @example apps.example.com
+             */
+            readonly domain: string | null;
+        };
         readonly SetNodePublicAddressesDto: {
             /** @description The public IPv4 and IPv6 addresses of the node, replacing the current list. Each must be a bare, globally routable address; duplicates are merged and values stored canonical. An empty list clears them. */
             readonly publicAddresses: readonly string[];
@@ -4812,6 +4886,15 @@ export type components = {
              * @enum {string}
              */
             readonly owner: "user" | "organization";
+        };
+        readonly SuggestedAddressesDto: {
+            /** @description Public addresses to confirm; nothing is saved. */
+            readonly addresses: readonly string[];
+            /**
+             * @description Where they come from: the agent's connection, or the control plane's own name for the server that runs it. Null when there is nothing to suggest.
+             * @enum {string|null}
+             */
+            readonly source: "connection" | "control_plane" | null;
         };
         readonly TransferOwnershipDto: {
             /** Format: password */
@@ -6766,6 +6849,58 @@ export interface operations {
             };
         };
     };
+    readonly setNodeApplicationDomain: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly nodeId: string;
+                readonly organizationId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["SetNodeApplicationDomainDto"];
+            };
+        };
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["NodeDto"];
+                };
+            };
+        };
+    };
+    readonly checkNodeApplicationDomain: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly nodeId: string;
+                readonly organizationId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["CheckNodeApplicationDomainDto"];
+            };
+        };
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["DomainRecordCheckDto"];
+                };
+            };
+        };
+    };
     readonly nodeMetrics: {
         readonly parameters: {
             readonly query?: {
@@ -6897,6 +7032,28 @@ export interface operations {
                 };
                 content: {
                     readonly "application/json": components["schemas"]["NodeReplicaListDto"];
+                };
+            };
+        };
+    };
+    readonly suggestedAddresses: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly nodeId: string;
+                readonly organizationId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["SuggestedAddressesDto"];
                 };
             };
         };

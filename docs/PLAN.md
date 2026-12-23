@@ -365,7 +365,7 @@ What anyone needs to run Shipkeep for other people ([ADR 0037](adr/0037-shipkeep
 - [ ] **M3.9 One-click deployment** (C + W). Depends: M3.1, M3.6. Issue #927. [ADR 0039](adr/0039-one-click-deployment-from-a-repository.md) holds the design.
   - [x] **M3.9a** The detection: a repository's paths and a few of its files in, a proposed `shipkeep.yml` out. Pure, bounded, tested with hostile repositories.
   - [x] **M3.9b** GitHub: a bounded reading of the tree, and the creation of a file. The proposal over HTTP.
-  - [ ] **M3.9c** Servers: a domain for applications, a suggested public address, a live check of the DNS record.
+  - [ ] **M3.9c** Servers: a domain for applications, a suggested public address, a live check of the DNS record. The API is done; the server's page is left.
   - [ ] **M3.9d** `auto_domain`: the schema and both validators, the labels, the routes and their TLS mode.
   - [ ] **M3.9e** A TCP check of `run.port` for an application with a route and no health check, and a failure that names the port that answers.
   - [ ] **M3.9f** The operation that creates the project, the environment, the application and its file, then deploys that commit.

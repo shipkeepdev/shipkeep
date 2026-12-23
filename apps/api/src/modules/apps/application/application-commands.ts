@@ -12,7 +12,9 @@ import {
   SYSTEM_ACTOR,
 } from '@shipkeep/domain';
 
+import { CONTROL_PLANE_HOST } from '../../../platform/config/control-plane-host';
 import { DomainEventBus } from '../../../platform/events/domain-event-bus';
+import { DOMAIN_RESOLVER, type DomainResolver } from '../../../platform/net/domain-resolver';
 import { isPublicAddress } from '../../../platform/net/public-address';
 import { AccountMutationAuthority } from '../../identity/application/account-mutation-authority';
 import {
@@ -40,11 +42,8 @@ import {
   APPLICATION_TRANSACTION,
   type ApplicationStore,
   type ApplicationTransaction,
-  CONTROL_PLANE_HOST,
   DOMAIN_CERTIFICATE_STORE,
-  DOMAIN_RESOLVER,
   type DomainCertificateStore,
-  type DomainResolver,
   type FollowerPage,
   type RepositoryConfig,
   type RepositoryFollower,

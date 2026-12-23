@@ -442,6 +442,7 @@ const READERS: Readonly<Record<ExportRecord, Reader>> = {
           labels: true,
           facts: true,
           publicAddresses: true,
+          applicationDomain: true,
           createdAt: true,
           lastHeartbeatAt: true,
         },

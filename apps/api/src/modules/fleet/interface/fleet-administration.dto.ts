@@ -8,6 +8,7 @@ import {
   Length,
   Matches,
   Max,
+  MaxLength,
   Min,
   ValidateIf,
 } from 'class-validator';
@@ -20,6 +21,7 @@ import {
   type ControlPlaneOverview,
 } from '../application/control-plane-upgrades';
 import type { IssueJoinTokenResult } from '../application/issue-join-token';
+import type { DomainRecordCheck, SuggestedAddresses } from '../application/node-domains';
 import { ACTION_REASONS } from '../domain/agent-action';
 import {
   AGENT_UPGRADE_FAILURES,
@@ -30,6 +32,7 @@ import {
   CONTROL_PLANE_UPGRADE_STATES,
   type ControlPlaneUpgrade,
 } from '../domain/control-plane-upgrade';
+import { MAX_APPLICATION_DOMAIN_LENGTH } from '../domain/application-domain';
 import { type NodeRecord, observedStatus } from '../domain/node';
 import { MAX_NODE_PUBLIC_ADDRESSES } from '../domain/node-address';
 import type { ReadoptionRequest } from '../domain/node-readoption';
@@ -81,6 +84,58 @@ export class SetNodePublicAddressesDto {
   @IsString({ each: true })
   publicAddresses!: string[];
 }
+export class SetNodeApplicationDomainDto {
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    maxLength: MAX_APPLICATION_DOMAIN_LENGTH,
+    example: 'apps.example.com',
+    description:
+      'The domain the applications of this server get an address under, without the wildcard. ' +
+      'Null clears it.',
+  })
+  @ValidateIf((_object, value) => value !== null)
+  @IsString()
+  @MaxLength(253)
+  domain!: string | null;
+}
+export class CheckNodeApplicationDomainDto {
+  @ApiProperty({
+    maxLength: MAX_APPLICATION_DOMAIN_LENGTH,
+    description: 'The domain to look up, saved or not, without the wildcard.',
+  })
+  @IsString()
+  @MaxLength(253)
+  domain!: string;
+}
+export class DomainRecordCheckDto {
+  @ApiProperty({ description: 'The random name that was looked up under the domain.' })
+  hostname!: string;
+  @ApiProperty({ enum: ['public', 'private', 'none', 'unknown'] })
+  status!: DomainRecordCheck['status'];
+  @ApiProperty({ type: [String], description: 'Its public addresses; private ones are left out.' })
+  addresses!: readonly string[];
+  @ApiProperty({
+    enum: ['serving', 'partial', 'elsewhere', 'unknown'],
+    description:
+      'Whether every answer, some or none is a public address declared for this server; unknown ' +
+      'when the lookup failed or the server has no declared address.',
+  })
+  match!: DomainRecordCheck['match'];
+}
+export class SuggestedAddressesDto {
+  @ApiProperty({ type: [String], description: 'Public addresses to confirm; nothing is saved.' })
+  addresses!: readonly string[];
+  @ApiProperty({
+    type: String,
+    enum: ['connection', 'control_plane'],
+    nullable: true,
+    description:
+      "Where they come from: the agent's connection, or the control plane's own name for the " +
+      'server that runs it. Null when there is nothing to suggest.',
+  })
+  source!: SuggestedAddresses['source'];
+}
 export class NodePageQueryDto {
   @ApiPropertyOptional({ format: 'uuid' })
   @ValidateIf((_object: unknown, value: unknown) => value !== undefined)
@@ -130,6 +185,12 @@ export class NodeDto {
     description: 'Public addresses declared by an administrator, canonical; empty until set.',
   })
   publicAddresses!: string[];
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description: 'The domain its applications get an address under; null until set.',
+  })
+  applicationDomain!: string | null;
   @ApiProperty({ type: 'integer' }) leaseEpoch!: number;
   @ApiProperty({ format: 'date-time' }) createdAt!: string;
   @ApiProperty({ type: String, format: 'date-time', nullable: true })
@@ -202,6 +263,7 @@ export function nodeDto(node: NodeRecord, now = new Date()): NodeDto {
     labels: { ...node.labels },
     facts: { ...node.facts },
     publicAddresses: [...node.publicAddresses],
+    applicationDomain: node.applicationDomain ?? null,
     leaseEpoch: node.leaseEpoch,
     createdAt: node.createdAt.toISOString(),
     lastHeartbeatAt: node.lastHeartbeatAt?.toISOString() ?? null,

@@ -1,6 +1,10 @@
 import { Module } from '@nestjs/common';
 
-import { AppConfig } from '../../platform/config/app-config';
+import {
+  CONTROL_PLANE_HOST,
+  controlPlaneHostProvider,
+} from '../../platform/config/control-plane-host';
+import { DnsDomainResolver, DOMAIN_RESOLVER } from '../../platform/net/domain-resolver';
 import { PrismaUnitOfWork } from '../../platform/prisma/prisma-unit-of-work';
 import { ConfirmationsModule } from '../confirmations/confirmations.module';
 import { FleetModule } from '../fleet/fleet.module';
@@ -21,11 +25,8 @@ import { EnvironmentClone } from './application/environment-clone';
 import {
   APPLICATION_STORE,
   APPLICATION_TRANSACTION,
-  CONTROL_PLANE_HOST,
   DOMAIN_CERTIFICATE_STORE,
-  DOMAIN_RESOLVER,
 } from './application/ports';
-import { DnsDomainResolver } from './infrastructure/dns-domain.resolver';
 import { PrismaApplicationStore } from './infrastructure/prisma-application.store';
 import { PrismaDomainCertificateStore } from './infrastructure/prisma-domain-certificate.store';
 import { ApplicationController } from './interface/application.controller';
@@ -57,11 +58,7 @@ import { ApplicationController } from './interface/application.controller';
     { provide: DOMAIN_CERTIFICATE_STORE, useClass: PrismaDomainCertificateStore },
     { provide: APPLICATION_TRANSACTION, useExisting: PrismaUnitOfWork },
     { provide: DOMAIN_RESOLVER, useClass: DnsDomainResolver },
-    {
-      provide: CONTROL_PLANE_HOST,
-      useFactory: (config: AppConfig) => new URL(config.get('API_PUBLIC_URL')).hostname,
-      inject: [AppConfig],
-    },
+    controlPlaneHostProvider,
   ],
   // ApplicationCommands applies a pushed configuration for the deployments context.
   exports: [APPLICATION_STORE, CONTROL_PLANE_HOST, ApplicationCommands],

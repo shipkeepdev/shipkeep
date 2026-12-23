@@ -334,15 +334,6 @@ export interface ApplicationStore {
   hosts(application: Pick<Application, 'id' | 'organizationId'>): Promise<ApplicationHost[]>;
 }
 
-/** The control plane's own host name, from `API_PUBLIC_URL`, which no application may claim. */
-export const CONTROL_PLANE_HOST = Symbol('CONTROL_PLANE_HOST');
-
-export const DOMAIN_RESOLVER = Symbol('DomainResolver');
-/** Looks up a hostname's addresses; undefined when the lookup itself failed. */
-export interface DomainResolver {
-  addresses(hostname: string): Promise<readonly string[] | undefined>;
-}
-
 export const APPLICATION_TRANSACTION = Symbol('ApplicationTransaction');
 export interface ApplicationTransaction {
   runTenant<T>(organizationId: string, work: () => Promise<T>): Promise<T>;

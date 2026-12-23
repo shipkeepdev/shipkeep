@@ -2,7 +2,11 @@ import { Resolver } from 'node:dns/promises';
 
 import { Injectable } from '@nestjs/common';
 
-import type { DomainResolver } from '../application/ports';
+export const DOMAIN_RESOLVER = Symbol('DomainResolver');
+/** Looks up a hostname's addresses; undefined when the lookup itself failed. */
+export interface DomainResolver {
+  addresses(hostname: string): Promise<readonly string[] | undefined>;
+}
 
 const NOT_FOUND = new Set(['ENOTFOUND', 'ENODATA']);
 

@@ -304,6 +304,25 @@ export class MemoryNodeStore implements NodeStore {
     this.nodes[index] = updated;
     return Promise.resolve(updated);
   }
+  setApplicationDomain(
+    organizationId: string,
+    id: string,
+    expected: string | null,
+    domain: string | null,
+  ): Promise<NodeRecord | undefined> {
+    const index = this.nodes.findIndex(
+      (node) =>
+        node.organizationId === organizationId &&
+        node.id === id &&
+        node.status !== 'removed' &&
+        (node.applicationDomain ?? null) === expected,
+    );
+    const node = this.nodes.at(index);
+    if (index < 0 || !node) return Promise.resolve(undefined);
+    const updated = { ...node, applicationDomain: domain };
+    this.nodes[index] = updated;
+    return Promise.resolve(updated);
+  }
   insertCertificate(certificate: NodeCertificateRecord): Promise<void> {
     this.certificates.push(certificate);
     return Promise.resolve();

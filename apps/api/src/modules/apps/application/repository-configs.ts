@@ -14,6 +14,7 @@ import {
   type Permission,
 } from '@shipkeep/domain';
 
+import { CONTROL_PLANE_HOST } from '../../../platform/config/control-plane-host';
 import { AccountMutationAuthority } from '../../identity/application/account-mutation-authority';
 import type { DurableReplay } from '../../identity/application/durable-replay';
 import type { ResourceSecurityContext as SecurityContext } from '../../identity/application/resource-security-context';
@@ -48,7 +49,6 @@ import {
   type ApplicationStore,
   type ApplicationTransaction,
   type GitWriteMode,
-  CONTROL_PLANE_HOST,
   REPOSITORY_SOURCE,
   type RepositoryConfigFile,
   type RepositorySource,

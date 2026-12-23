@@ -15,6 +15,8 @@ import { ExecSessionRegistry } from './application/exec-relay';
 import { ExecSessionChecks } from './infrastructure/exec-session-checks';
 import { PrismaExecSessionClosingLock } from './infrastructure/prisma-exec-session-closing-lock';
 import { FleetAdministration } from './application/fleet-administration';
+import { NodeConnections } from './application/node-connections';
+import { NodeDomains } from './application/node-domains';
 import { NodeConfirmationTarget } from './application/node-confirmation-target';
 import { FleetAdministrationController } from './interface/fleet-administration.controller';
 import { InstallationKeysModule } from './installation-keys.module';
@@ -24,6 +26,8 @@ import { RenewNodeCertificate } from './application/renew-node-certificate';
 import { PrismaNodeCredentialStore } from './infrastructure/prisma-node-credential.store';
 import { PrismaNodeReadoptionStore } from './infrastructure/prisma-node-readoption.store';
 import { AppConfig } from '../../platform/config/app-config';
+import { controlPlaneHostProvider } from '../../platform/config/control-plane-host';
+import { DnsDomainResolver, DOMAIN_RESOLVER } from '../../platform/net/domain-resolver';
 import { AgentGateway } from './interface/agent-gateway';
 import { EnrollmentAdmission } from './interface/enrollment-admission';
 import { LogStreams } from './interface/log-stream';
@@ -110,6 +114,10 @@ import { LegalModule } from '../legal/legal.module';
   controllers: [FleetAdministrationController],
   providers: [
     FleetAdministration,
+    NodeConnections,
+    NodeDomains,
+    { provide: DOMAIN_RESOLVER, useClass: DnsDomainResolver },
+    controlPlaneHostProvider,
     NodeConfirmationTarget,
     AgentGateway,
     {

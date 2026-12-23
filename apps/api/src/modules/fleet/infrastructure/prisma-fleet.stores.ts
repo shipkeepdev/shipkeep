@@ -106,7 +106,8 @@ export class PrismaNodeStore implements NodeStore {
     // has applied a peer set without it (ADR 0033, #604).
     const result = await this.database.client.node.updateMany({
       where: { organizationId, id, status: { not: 'removed' } },
-      data: { status: 'removed' },
+      // The domain of its applications is free for the server that replaces it.
+      data: { status: 'removed', applicationDomain: null },
     });
     if (result.count !== 1) return false;
     await this.database.client.nodeCertificate.updateMany({
@@ -296,6 +297,33 @@ export class PrismaNodeStore implements NodeStore {
     return result.count === 1 ? this.findById(organizationId, id) : undefined;
   }
 
+  async setApplicationDomain(
+    organizationId: string,
+    id: string,
+    expected: string | null,
+    domain: string | null,
+  ): Promise<NodeRecord | undefined> {
+    try {
+      const result = await this.database.client.node.updateMany({
+        where: {
+          organizationId,
+          id,
+          status: { not: 'removed' },
+          applicationDomain: expected,
+        },
+        data: { applicationDomain: domain },
+      });
+      return result.count === 1 ? await this.findById(organizationId, id) : undefined;
+    } catch (error: unknown) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002')
+        throw new ConflictError(
+          'node_application_domain_taken',
+          'Another server of the organization already uses this domain for its applications.',
+        );
+      throw error;
+    }
+  }
+
   async list(organizationId: string, beforeId?: string): Promise<NodeRecord[]> {
     const rows = await this.database.client.node.findMany({
       where: { organizationId, ...(beforeId ? { id: { lt: beforeId } } : {}) },
@@ -326,6 +354,7 @@ function nodeRecord(row: Node): NodeRecord {
     labels: row.labels as Record<string, string>,
     facts: row.facts as NodeFacts,
     publicAddresses: row.publicAddresses,
+    applicationDomain: row.applicationDomain,
     leaseEpoch: row.leaseEpoch,
     createdAt: row.createdAt,
     lastHeartbeatAt: row.lastHeartbeatAt,

@@ -279,6 +279,24 @@ export function nodePublicAddressesChanged(input: {
   });
 }
 
+/** An administrator set, changed or cleared the domain of a node's applications (ADR 0039). */
+export function nodeApplicationDomainChanged(input: {
+  organizationId: string;
+  nodeId: string;
+  name: string;
+  domain: string | null;
+  previous: string | null;
+  actor: Actor;
+}): DomainEvent {
+  return createEvent({
+    type: 'fleet.node.application_domain_changed',
+    organizationId: input.organizationId,
+    actor: input.actor,
+    target: { type: 'node', id: input.nodeId },
+    payload: { name: input.name, domain: input.domain, previous: input.previous },
+  });
+}
+
 /** A connected agent made its node ready again (SPEC 5.2); recorded on transitions only. */
 export function nodeReady(input: {
   organizationId: string;

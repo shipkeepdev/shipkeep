@@ -363,6 +363,8 @@ model Node {
   facts                 Json
   /// Canonical public IP addresses declared by an administrator (PLAN M3.6b1), at most 8.
   publicAddresses       String[]             @default([]) @map("public_addresses") @db.VarChar(45)
+  /// The domain its applications get an address under (ADR 0039), without the wildcard label.
+  applicationDomain     String?              @map("application_domain") @db.VarChar(189)
   leaseEpoch            Int                  @map("lease_epoch")
   createdAt             DateTime             @map("created_at") @db.Timestamptz(6)
   lastHeartbeatAt       DateTime?            @map("last_heartbeat_at") @db.Timestamptz(6)
@@ -395,6 +397,7 @@ model Node {
   @@unique([organizationId, name])
   @@unique([organizationId, id])
   @@unique([organizationId, wireguardIp])
+  @@unique([organizationId, applicationDomain])
   @@map("nodes")
 }
 

@@ -15,12 +15,9 @@ import {
   SYSTEM_ACTOR,
 } from '@shipkeep/domain';
 
+import { CONTROL_PLANE_HOST } from '../../../platform/config/control-plane-host';
 import { DomainEventBus } from '../../../platform/events/domain-event-bus';
-import {
-  APPLICATION_STORE,
-  type ApplicationStore,
-  CONTROL_PLANE_HOST,
-} from '../../apps/application/ports';
+import { APPLICATION_STORE, type ApplicationStore } from '../../apps/application/ports';
 import {
   type Application,
   type ApplicationTarget,

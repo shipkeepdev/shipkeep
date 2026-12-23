@@ -13,11 +13,13 @@ import { routeInventory } from './testing/route-inventory';
  */
 /**
  * POST routes that change nothing, so publish no event: they take a document in their body only to
- * answer about it, as a preview does (#214), or say which repository to look at (ADR 0039).
+ * answer about it, as a preview does (#214), or say which repository or which domain to look at
+ * (ADR 0039).
  */
 const READ_ONLY: readonly string[] = [
   'POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/applications/:applicationId/repository-config/preview',
   'POST /organizations/:organizationId/repository-proposals',
+  'POST /organizations/:organizationId/nodes/:nodeId/application-domain/check',
 ];
 
 const AUDITED: Readonly<Record<string, readonly string[]>> = {
@@ -68,6 +70,9 @@ const AUDITED: Readonly<Record<string, readonly string[]>> = {
   'POST /organizations/:organizationId/agent-upgrades': ['fleet.agent_upgrade.started'],
   'POST /organizations/:organizationId/control-plane/upgrades': [
     'fleet.control_plane_upgrade.requested',
+  ],
+  'POST /organizations/:organizationId/nodes/:nodeId/application-domain': [
+    'fleet.node.application_domain_changed',
   ],
   'POST /organizations/:organizationId/nodes/:nodeId/public-addresses': [
     'fleet.node.public_addresses_changed',

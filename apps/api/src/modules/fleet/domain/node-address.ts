@@ -70,6 +70,50 @@ export function nodePublicAddresses(
   return addresses;
 }
 
+/**
+ * How many answers of a DNS lookup are among these declared, canonical addresses. An answer that is
+ * not an address counts for nothing.
+ */
+export function answersAmong(answers: readonly string[], declared: readonly string[]): number {
+  return answers.filter((answer) => {
+    const canonical = canonicalIpAddress(answer);
+    return canonical !== undefined && declared.includes(canonical);
+  }).length;
+}
+
+/** What a lookup answered, as far as the control plane may say (SPEC 8, PLAN M3.6a). */
+export interface DnsAnswers {
+  readonly status: 'public' | 'private' | 'none' | 'unknown';
+  /** Public addresses only: answers about internal names must not reach tenants. */
+  readonly addresses: readonly string[];
+}
+
+/** `answers` undefined means the lookup itself failed, which says nothing about the record. */
+export function dnsAnswers(
+  answers: readonly string[] | undefined,
+  isPublic: (address: string) => boolean,
+): DnsAnswers {
+  if (!answers) return { status: 'unknown', addresses: [] };
+  if (!answers.length) return { status: 'none', addresses: [] };
+  const addresses = answers.filter(isPublic);
+  return { status: addresses.length ? 'public' : 'private', addresses };
+}
+
+const MAPPED = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i;
+
+/**
+ * The public address behind what a socket reports of its peer, or undefined: an agent on a private
+ * network, behind a proxy of the machine or on it has none to suggest. A socket that listens on
+ * both families reports IPv4 inside IPv6.
+ */
+export function publicPeerAddress(
+  value: string | undefined,
+  isPublic: (address: string) => boolean,
+): string | undefined {
+  const address = canonicalIpAddress(MAPPED.exec(value ?? '')?.[1] ?? value ?? '');
+  return address !== undefined && isPublic(address) ? address : undefined;
+}
+
 /** True when two canonical lists are identical, so saving the same list records nothing. */
 export function samePublicAddresses(left: readonly string[], right: readonly string[]): boolean {
   return left.length === right.length && left.every((address, i) => address === right[i]);

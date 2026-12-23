@@ -2122,6 +2122,161 @@
         ]
       }
     },
+    "/api/v1/organizations/{organizationId}/nodes/{nodeId}/suggested-addresses": {
+      "get": {
+        "operationId": "suggestedAddresses",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "nodeId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuggestedAddressesDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
+    "/api/v1/organizations/{organizationId}/nodes/{nodeId}/application-domain": {
+      "post": {
+        "operationId": "setNodeApplicationDomain",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "nodeId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetNodeApplicationDomainDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NodeDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
+    "/api/v1/organizations/{organizationId}/nodes/{nodeId}/application-domain/check": {
+      "post": {
+        "operationId": "checkNodeApplicationDomain",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "nodeId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckNodeApplicationDomainDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DomainRecordCheckDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
     "/api/v1/organizations/{organizationId}/nodes/{nodeId}": {
       "get": {
         "operationId": "getNode",
@@ -12487,6 +12642,13 @@
               "type": "string"
             }
           },
+          "applicationDomain": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The domain its applications get an address under; null until set."
+          },
           "leaseEpoch": {
             "type": "integer"
           },
@@ -12509,9 +12671,109 @@
           "labels",
           "facts",
           "publicAddresses",
+          "applicationDomain",
           "leaseEpoch",
           "createdAt",
           "lastHeartbeatAt"
+        ]
+      },
+      "SuggestedAddressesDto": {
+        "type": "object",
+        "properties": {
+          "addresses": {
+            "description": "Public addresses to confirm; nothing is saved.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "source": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "connection",
+              "control_plane",
+              null
+            ],
+            "description": "Where they come from: the agent's connection, or the control plane's own name for the server that runs it. Null when there is nothing to suggest."
+          }
+        },
+        "required": [
+          "addresses",
+          "source"
+        ]
+      },
+      "SetNodeApplicationDomainDto": {
+        "type": "object",
+        "properties": {
+          "domain": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 189,
+            "example": "apps.example.com",
+            "description": "The domain the applications of this server get an address under, without the wildcard. Null clears it."
+          }
+        },
+        "required": [
+          "domain"
+        ]
+      },
+      "CheckNodeApplicationDomainDto": {
+        "type": "object",
+        "properties": {
+          "domain": {
+            "type": "string",
+            "maxLength": 189,
+            "description": "The domain to look up, saved or not, without the wildcard."
+          }
+        },
+        "required": [
+          "domain"
+        ]
+      },
+      "DomainRecordCheckDto": {
+        "type": "object",
+        "properties": {
+          "hostname": {
+            "type": "string",
+            "description": "The random name that was looked up under the domain."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "public",
+              "private",
+              "none",
+              "unknown"
+            ]
+          },
+          "addresses": {
+            "description": "Its public addresses; private ones are left out.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "match": {
+            "type": "string",
+            "enum": [
+              "serving",
+              "partial",
+              "elsewhere",
+              "unknown"
+            ],
+            "description": "Whether every answer, some or none is a public address declared for this server; unknown when the lookup failed or the server has no declared address."
+          }
+        },
+        "required": [
+          "hostname",
+          "status",
+          "addresses",
+          "match"
         ]
       },
       "NodePageDto": {
