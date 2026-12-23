@@ -18,12 +18,13 @@ Use a disposable Ubuntu 24.04 amd64/arm64 VM with systemd, sudo, iproute2, outbo
 
 A failed run is not cleaned up automatically, and reruns then refuse with "Existing Shipkeep installation". To start over on a disposable machine, run what follows as root. **It deletes everything Shipkeep holds there, without asking**: the applications, their volumes, the databases and, on the machine of a control plane, its database and its keys. Remove the server in **Servers** first when its control plane stays.
 
-1. Stop the services, then the containers. The second line is for the machine of a control plane. The third removes the other containers, networks and volumes of the agent, and nothing of yours:
+1. Stop the services, then the containers. The third line is for the machine of a control plane: `/opt/shipkeep` is where its installer puts it, so write the directory you gave to `--dir` if you gave one, here and in step 3. The fourth removes the other containers, networks and volumes of the agent, and nothing of yours:
 
    ```sh
-   systemctl disable --now shipkeep-upgrade.timer shipkeep-upgrade.path shipkeep-registry-gc.timer shipkeep-agent shipkeep-caddy shipkeep-egress shipkeep-build
+   systemctl disable --now shipkeep-upgrade.timer shipkeep-upgrade.path shipkeep-registry-gc.timer shipkeep-backup.timer shipkeep-watch.timer shipkeep-agent shipkeep-caddy shipkeep-egress shipkeep-build
+   systemctl stop shipkeep-upgrade.service shipkeep-registry-gc.service shipkeep-backup.service shipkeep-watch.service
    (cd /opt/shipkeep && docker compose down --volumes --remove-orphans)
-   docker rm -f $(docker ps -aq --filter label=sk.managed=true); docker network ls --format '{{.Name}}' | grep '^sk-env-' | xargs -r docker network rm; docker volume prune --all --force --filter label=sk.managed=true
+   docker rm -f $(docker ps -aq --filter label=sk.managed=true); docker network ls --quiet --filter label=sk.managed=true | xargs -r docker network rm; docker volume prune --all --force --filter label=sk.managed=true
    ```
 
 2. Remove the builds' filesystem, the private network and the firewall tables:
