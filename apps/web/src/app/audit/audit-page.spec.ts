@@ -99,6 +99,24 @@ describe('audit page', () => {
     return found;
   }
 
+  it('says when an assistant used a token, and that the program says so itself', async () => {
+    const byAssistant = {
+      ...event('e1', 'deployment.queued'),
+      actorKind: 'api_token',
+      actorId: 'token-1',
+      through: 'mcp',
+    };
+    answer = () => json({ items: [byAssistant, event('e2')], nextCursor: null });
+    await open();
+    const rows = () =>
+      harness.routeNativeElement?.querySelector('#audit-events')?.textContent ?? '';
+    expect(rows()).toContain('assistant (MCP)');
+    expect(rows()).not.toContain('The program says so itself');
+    button('deployment.queued').click();
+    await settle();
+    expect(rows()).toContain('An assistant, through the MCP server of the command line.');
+  });
+
   it('lists events and treats their metadata as text', async () => {
     answer = () =>
       json({

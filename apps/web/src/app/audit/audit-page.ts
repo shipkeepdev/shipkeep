@@ -11,6 +11,7 @@ import { Icon } from '../shell/icon';
 import { ShellContext } from '../shell/shell-context';
 import { I18n, T } from '../ui/i18n';
 
+import { actorName } from './actor';
 import type { AuditEvent, AuditQuery } from './audit-api';
 import { AuditLogStore } from './audit-log-store';
 
@@ -282,6 +283,17 @@ function filterForm() {
                       <dd class="m-0 font-mono break-all text-fg2">
                         {{ event.actorKind }} {{ event.actorId ?? '' }}
                       </dd>
+                      @if (event.through; as program) {
+                        <dt class="text-dim">{{ 'Used by' | t }}</dt>
+                        <dd class="m-0 text-fg2">
+                          {{
+                            (program === 'mcp'
+                              ? 'An assistant, through the MCP server of the command line. The program says so itself.'
+                              : 'The command line. The program says so itself.'
+                            ) | t
+                          }}
+                        </dd>
+                      }
                       <dt class="text-dim">{{ 'Target' | t }}</dt>
                       <dd class="m-0 font-mono break-all text-fg2">
                         {{ event.targetType }} {{ event.targetId }}
@@ -379,11 +391,7 @@ export class AuditPage {
     this.document.getElementById('audit-events')?.focus();
   }
   protected actor(event: AuditEvent): string {
-    if (event.actorKind === 'system') return this.i18n.t('system');
-    if (event.actorKind === 'operator') return this.i18n.t('operator');
-    if (event.actorKind === 'node') return this.i18n.t('agent');
-    if (event.actorKind === 'api_token') return this.i18n.t('API token');
-    return (event.actorId && this.shell.names().get(event.actorId)) || this.i18n.t('user');
+    return actorName(event, this.shell.names(), this.i18n);
   }
   /** Removals in red, access and secrets in blue, the rest neutral, as in the design. */
   protected tone(action: string): string {

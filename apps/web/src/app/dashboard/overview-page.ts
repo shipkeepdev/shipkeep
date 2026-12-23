@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
+import { actorName } from '../audit/actor';
 import { type AuditEvent } from '../audit/audit-api';
 import { ago, backupSummary } from '../data/backup-view';
 import { type EnvironmentVolume } from '../delivery/delivery-api';
@@ -369,12 +370,7 @@ export class OverviewPage {
   }
 
   protected actor(event: AuditEvent): string {
-    if (event.actorKind === 'system') return this.i18n.t('system');
-    if (event.actorKind === 'operator') return this.i18n.t('operator');
-    if (event.actorKind === 'node') return this.i18n.t('agent');
-    if (event.actorKind === 'api_token') return this.i18n.t('API token');
-    const name = event.actorId ? this.shell.names().get(event.actorId) : undefined;
-    return name ?? this.i18n.t('user');
+    return actorName(event, this.shell.names(), this.i18n);
   }
 
   protected when(at: string): string {

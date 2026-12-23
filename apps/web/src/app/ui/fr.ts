@@ -677,6 +677,12 @@ export const FR: Readonly<Record<string, string>> = {
   'A setup was previously started. Starting again replaces that setup key.':
     'Une configuration a déjà été commencée. La recommencer remplace sa clé de configuration.',
   'API token': "jeton d'API",
+  'assistant (MCP)': 'assistant (MCP)',
+  'command line': 'ligne de commande',
+  'An assistant, through the MCP server of the command line. The program says so itself.':
+    "Un assistant, par le serveur MCP de la ligne de commande. C'est le programme qui le dit.",
+  'The command line. The program says so itself.':
+    "La ligne de commande. C'est le programme qui le dit.",
   'API token details and confirmation': "Détails du jeton d'API et confirmation",
   'API token list': "Liste des jetons d'API",
   'API tokens': 'Jetons API',
