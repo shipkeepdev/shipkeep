@@ -78,6 +78,9 @@ describe('GitHub repositories over HTTP', () => {
       }),
     branchHead: () => Promise.resolve(undefined),
     repository: () => Promise.resolve(undefined),
+    // One-click deployment (ADR 0039) is not what these tests are about.
+    tree: () => Promise.reject(new Error('no tree')),
+    text: () => Promise.resolve(undefined),
     file: () => Promise.resolve(undefined),
     ...noGithubWrites,
     revoke: (token) => {

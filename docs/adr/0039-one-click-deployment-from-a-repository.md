@@ -35,7 +35,7 @@ The control plane reads through GitHub's API, with a token for that repository a
 
 | What                    | Bound                                                                         |
 | ----------------------- | ----------------------------------------------------------------------------- |
-| Calls to GitHub         | 30, within 20 s                                                               |
+| Calls to GitHub         | 30, none started after 20 s                                                   |
 | The tree                | One recursive call, 8 MiB. Cut or larger: the root directory only             |
 | Depth                   | 4 directories below the root                                                  |
 | Directories proposed    | 20. Beyond that, the user types the directory                                 |

@@ -111,13 +111,57 @@ export function validCommit(sha: string): boolean {
  */
 export function validConfigPath(path: string): boolean {
   return (
+    new TextEncoder().encode(path).length <= 255 && /\.ya?ml$/.test(path) && validFilePath(path)
+  );
+}
+
+/**
+ * A file's path as GitHub lists it: relative, at most 1024 bytes, without an empty, `.` or `..`
+ * segment, a backslash or a control character. A URL built from it then names that file alone.
+ */
+export function validFilePath(path: string): boolean {
+  return (
     path.length >= 1 &&
-    new TextEncoder().encode(path).length <= 255 &&
-    /\.ya?ml$/.test(path) &&
+    new TextEncoder().encode(path).length <= 1024 &&
     // eslint-disable-next-line no-control-regex -- control characters are what is refused
     !/[\u0000-\u001f\u007f\\]/.test(path) &&
     path.split('/').every((part) => part.length > 0 && part !== '.' && part !== '..')
   );
+}
+
+/** The regular files of a repository at a commit, each with its size in bytes (ADR 0039). */
+export interface RepositoryTree {
+  readonly files: ReadonlyMap<string, number>;
+  /** False when the list stops before the end. */
+  readonly whole: boolean;
+}
+
+/**
+ * A tree as the Git data API describes it, or undefined when it is not one. Links, submodules and
+ * directories are left out, and so is an entry whose path Shipkeep would not ask for.
+ */
+export function repositoryTreeOf(raw: unknown): RepositoryTree | undefined {
+  const value = record(raw);
+  const entries = value?.['tree'];
+  const truncated = value?.['truncated'];
+  if (!Array.isArray(entries) || typeof truncated !== 'boolean') return undefined;
+  const files = new Map<string, number>();
+  for (const item of entries as unknown[]) {
+    const entry = record(item);
+    const path = entry?.['path'];
+    const size = entry?.['size'];
+    if (
+      entry?.['type'] === 'blob' &&
+      (entry['mode'] === '100644' || entry['mode'] === '100755') &&
+      typeof path === 'string' &&
+      validFilePath(path) &&
+      typeof size === 'number' &&
+      Number.isSafeInteger(size) &&
+      size >= 0
+    )
+      files.set(path, size);
+  }
+  return { files, whole: !truncated };
 }
 
 /** The commit a branch points to, or undefined. */

@@ -1,6 +1,6 @@
 import { ServiceUnavailableException } from '@nestjs/common';
 import { Secret } from '@shipkeep/domain';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { RepositoryConfigChange } from '../../apps/application/ports';
 import type { TokenScope } from '../domain/github-api';
@@ -706,5 +706,118 @@ describe('finding the installation that reaches a repository now (#844)', () => 
     expect(await reached({ 7: 'no answer', 8: 'reaches' }).sources.locate('org', 70)).toMatchObject(
       { installationId: 8 },
     );
+  });
+});
+
+describe('a look at a repository (ADR 0039)', () => {
+  function looked(files: Record<string, string | number>, options: { slow?: boolean } = {}) {
+    const asked: string[] = [];
+    const revoked: string[] = [];
+    const scopes: TokenScope[] = [];
+    const github = {
+      appJwt: () => new Secret('jwt'),
+      installationToken: (_jwt: Secret, _installation: number, scope: TokenScope) => {
+        scopes.push(scope);
+        return Promise.resolve({ token: new Secret('ghs_token_look'), expiresAt: new Date() });
+      },
+      repository: () =>
+        Promise.resolve({
+          installationId: 7,
+          id: 70,
+          fullName: 'acme-corp/web',
+          defaultBranch: 'trunk',
+          private: true,
+        }),
+      branchHead: (_token: Secret, _fullName: string, branch: string) =>
+        Promise.resolve(branch === 'gone' ? undefined : HEAD),
+      tree: () => {
+        if (options.slow) vi.advanceTimersByTime(21_000);
+        return Promise.resolve({
+          files: new Map(
+            Object.entries(files).map(([path, content]) => [
+              path,
+              typeof content === 'number' ? content : content.length,
+            ]),
+          ),
+          whole: true,
+        });
+      },
+      text: (_token: Secret, _fullName: string, path: string, commit: string, max: number) => {
+        asked.push(`${path}@${commit === HEAD ? 'head' : commit}:${String(max)}`);
+        return Promise.resolve(files[path]);
+      },
+      revoke: (token: Secret) => {
+        revoked.push(token.expose());
+        return Promise.resolve(true);
+      },
+    } as unknown as GithubApi;
+    const store = {
+      credentials: () => Promise.resolve({ appId: 1, privateKey: new Secret('key') }),
+      activeInstallations: () => Promise.resolve([7]),
+    } as unknown as GithubAppStore;
+    const transaction: GitTransaction = { runTenant: (_organization, work) => work() };
+    return { sources: new GithubSources(store, github, transaction), asked, revoked, scopes };
+  }
+  const where = { installationId: 7, repositoryId: 70 };
+
+  it('reads at the head of the default branch, with a token for that alone, revoked at the end', async () => {
+    const { sources, asked, revoked, scopes } = looked({ Dockerfile: 'FROM x', 'big.txt': 70_000 });
+    const seen = await sources.look('org', where, async (look) => {
+      expect(revoked).toEqual([]);
+      return {
+        at: [look.fullName, look.branch, look.commitSha, look.whole],
+        files: [...look.files],
+        texts: [
+          await look.text('Dockerfile'),
+          await look.text('big.txt'),
+          await look.text('../secret'),
+        ],
+      };
+    });
+    expect(seen).toEqual({
+      at: ['acme-corp/web', 'trunk', HEAD, true],
+      files: ['Dockerfile', 'big.txt'],
+      texts: ['FROM x', undefined, undefined],
+    });
+    // Neither the large file nor the one that is not listed was asked for.
+    expect(asked).toEqual(['Dockerfile@head:65536']);
+    expect(scopes).toEqual([
+      { repositoryIds: [70], permissions: { contents: 'read', metadata: 'read' } },
+    ]);
+    expect(revoked).toEqual(['ghs_token_look']);
+  });
+
+  it('revokes its token when the reader fails, and refuses a branch that is not one', async () => {
+    const { sources, revoked } = looked({});
+    await expect(
+      sources.look('org', where, () => Promise.reject(new Error('reader'))),
+    ).rejects.toThrow('reader');
+    await expect(
+      sources.look('org', { ...where, branch: 'gone' }, () => Promise.resolve()),
+    ).rejects.toMatchObject({ code: 'github_branch_not_found' });
+    expect(revoked).toHaveLength(2);
+    await expect(
+      sources.look('org', { ...where, branch: 'a..b' }, () => Promise.resolve()),
+    ).rejects.toMatchObject({ code: 'invalid_branch' });
+    expect(revoked).toHaveLength(2);
+  });
+
+  it('stops after 20 files, and after 20 seconds', async () => {
+    const many = Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`f${String(i)}`, 'x']));
+    const { sources, asked } = looked(many);
+    await expect(
+      sources.look('org', where, async (look) => {
+        for (const path of look.files) await look.text(path);
+      }),
+    ).rejects.toBeInstanceOf(ServiceUnavailableException);
+    expect(asked).toHaveLength(20);
+    vi.useFakeTimers();
+    try {
+      await expect(
+        looked(many, { slow: true }).sources.look('org', where, (look) => look.text('f0')),
+      ).rejects.toBeInstanceOf(ServiceUnavailableException);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

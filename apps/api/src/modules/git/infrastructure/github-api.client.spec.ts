@@ -295,6 +295,110 @@ describe('GitHub REST API as the App', () => {
   });
 });
 
+describe('what a look at a repository reads (ADR 0039)', () => {
+  const commit = 'd'.repeat(40);
+  const entry = (path: string, rest: object = {}) => ({
+    path,
+    type: 'blob',
+    mode: '100644',
+    size: 10,
+    sha: 'e'.repeat(40),
+    ...rest,
+  });
+
+  it('lists the regular files of a commit, with their sizes', async () => {
+    const { client, calls } = github(() =>
+      json(200, {
+        truncated: false,
+        tree: [
+          entry('Dockerfile'),
+          entry('bin/run', { mode: '100755', size: 70 }),
+          entry('src', { type: 'tree', mode: '040000', size: undefined }),
+          entry('link', { mode: '120000' }),
+          entry('module', { type: 'commit', mode: '160000' }),
+          entry('../up'),
+          entry('/etc/passwd'),
+          entry('a\u0000b'),
+          entry('a\\b'),
+          entry('huge', { size: -1 }),
+          entry('x'.repeat(1025)),
+          null,
+          { path: 3 },
+        ],
+      }),
+    );
+    const { files, whole } = await client.tree(token, 'acme-corp/web', commit);
+    expect([...files]).toEqual([
+      ['Dockerfile', 10],
+      ['bin/run', 70],
+    ]);
+    expect(whole).toBe(true);
+    expect(calls.map(({ url }) => url)).toEqual([
+      `https://api.github.com/repos/acme-corp/web/git/trees/${commit}?recursive=1`,
+    ]);
+  });
+
+  it('keeps to the root when the list is cut, or longer than it reads', async () => {
+    for (const all of [
+      () => json(200, { truncated: true, tree: [entry('a/b/package.json')] }),
+      () => new Response(new Uint8Array((8 << 20) + 1), { status: 200 }),
+    ]) {
+      const { client, calls } = github((url) =>
+        url.endsWith('?recursive=1')
+          ? all()
+          : json(200, { truncated: false, tree: [entry('package.json')] }),
+      );
+      const { files, whole } = await client.tree(token, 'acme-corp/web', commit);
+      expect([[...files.keys()], whole, calls.length]).toEqual([['package.json'], false, 2]);
+    }
+  });
+
+  it('is unavailable for any other answer, and asks nothing for a name or a commit that is not one', async () => {
+    for (const answer of [
+      () => json(200, {}),
+      () => json(200, { tree: [], truncated: 'no' }),
+      () => new Response(null, { status: 404 }),
+      () => new Response(null, { status: 500 }),
+    ])
+      await expect(
+        github(answer).client.tree(token, 'acme-corp/web', commit),
+      ).rejects.toBeInstanceOf(ServiceUnavailableException);
+    const { client, calls } = github(() => json(200, {}));
+    for (const [name, at] of [
+      ['acme-corp/..', commit],
+      ['acme-corp/web', 'main'],
+      ['acme-corp/web', `${commit}?x`],
+    ] as const) {
+      await expect(client.tree(token, name, at)).rejects.toBeInstanceOf(
+        ServiceUnavailableException,
+      );
+      expect(await client.text(token, name, 'Dockerfile', at, 100)).toBeUndefined();
+    }
+    expect(await client.text(token, 'acme-corp/web', '../Dockerfile', commit, 100)).toBeUndefined();
+    expect(calls).toEqual([]);
+  });
+
+  it('reads any file as text, and none larger than asked', async () => {
+    const { client, calls } = github(() => new Response('x'.repeat(100), { status: 200 }));
+    const read = (max: number) =>
+      client.text(token, 'acme-corp/web', 'web app/.env.example', commit, max);
+    expect(await read(100)).toBe('x'.repeat(100));
+    expect(await read(99)).toBeUndefined();
+    expect(calls[0]?.url).toBe(
+      `https://api.github.com/repos/acme-corp/web/contents/web%20app/.env.example?ref=${commit}`,
+    );
+    expect(
+      await github(() => new Response(null, { status: 404 })).client.text(
+        token,
+        'acme-corp/web',
+        'gone',
+        commit,
+        100,
+      ),
+    ).toBeUndefined();
+  });
+});
+
 describe('the writes of a configuration change (#214)', () => {
   const commit = 'c'.repeat(40);
   /** The JSON body a call sent. */
@@ -626,6 +730,29 @@ describe('the writes of a configuration change (#214)', () => {
         json(200, { commit: { sha: commit, html_url: 'https://evil.example/commit' } }),
       ).client.writeFile(token, 'acme-corp/web', change),
     ).rejects.toBeInstanceOf(ServiceUnavailableException);
+  });
+
+  it('creates a file that does not exist yet, and never replaces one that does (ADR 0039)', async () => {
+    const page = `https://github.com/acme-corp/web/commit/${commit}`;
+    const create = (status: number) => {
+      const { client, calls } = github(() =>
+        json(status, { commit: { sha: commit, html_url: page } }),
+      );
+      const change = {
+        branch: 'main',
+        path: 'shipkeep.yml',
+        text: 'version: 1\n',
+        blobSha: null,
+        message: 'Add shipkeep.yml',
+      };
+      return { written: client.writeFile(token, 'acme-corp/web', change), calls };
+    };
+    const { written, calls } = create(201);
+    expect(await written).toEqual({ commitSha: commit, url: page });
+    expect(sent(calls[0])).not.toHaveProperty('sha');
+    // GitHub wants the blob of a file that exists, and refuses without it.
+    expect(await create(422).written).toBe('refused');
+    await expect(create(200).written).rejects.toBeInstanceOf(ServiceUnavailableException);
   });
 
   it('opens a pull request, and says when GitHub refuses it', async () => {

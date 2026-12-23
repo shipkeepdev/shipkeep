@@ -22,10 +22,13 @@ import {
   repositoryFileOf,
   repositoryOf,
   repositoryPageOf,
+  type RepositoryTree,
+  repositoryTreeOf,
   type TokenScope,
   validBranch,
   validCommit,
   validConfigPath,
+  validFilePath,
   validFullName,
   validGitText,
   validRepository,
@@ -35,12 +38,19 @@ import {
 import { appRefused } from '../domain/github-app';
 import { type InstallationRead, installationRead } from '../domain/github-webhook';
 
-import { discardGithubAnswer, githubUnavailable, readGithubAnswer } from './github-http';
+import {
+  discardGithubAnswer,
+  GithubAnswerTooLarge,
+  githubUnavailable,
+  readGithubAnswer,
+} from './github-http';
 
 const API = 'https://api.github.com';
 const TIMEOUT_MS = 10_000;
 /** A page of 100 repositories is a few hundred kilobytes: GitHub sends many links for each. */
 const MAX_ANSWER = 2 << 20;
+/** A repository's whole tree, which GitHub cuts at 7 MB. */
+const MAX_TREE = 8 << 20;
 const PAGE = 100;
 /** Commits a page of a branch's history holds: each is a few kilobytes, far below the bound. */
 const COMMIT_PAGE = 100;
@@ -194,6 +204,58 @@ export class GithubApiClient implements GithubApi {
     if (answer.status === 404) return undefined;
     if (answer.status !== 200 || typeof answer.body !== 'string') throw githubUnavailable();
     return answer.body;
+  }
+
+  async tree(token: Secret, fullName: string, commit: string): Promise<RepositoryTree> {
+    if (!validFullName(fullName) || !validCommit(commit)) throw githubUnavailable();
+    const path = `/repos/${repositoryPath(fullName)}/git/trees/${commit}`;
+    const read = async (query: string): Promise<RepositoryTree> => {
+      const answer = await this.call(
+        'GET',
+        `${path}${query}`,
+        token,
+        undefined,
+        'json',
+        [],
+        MAX_TREE,
+      );
+      const tree = answer.status === 200 ? repositoryTreeOf(answer.body) : undefined;
+      if (!tree) throw githubUnavailable();
+      return tree;
+    };
+    try {
+      const all = await read('?recursive=1');
+      if (all.whole) return all;
+    } catch (error: unknown) {
+      if (!(error instanceof GithubAnswerTooLarge)) throw error;
+    }
+    // Any part of a list that was cut could be missing: only a directory's own is whole.
+    return { files: (await read('')).files, whole: false };
+  }
+
+  async text(
+    token: Secret,
+    fullName: string,
+    path: string,
+    commit: string,
+    maxBytes: number,
+  ): Promise<string | undefined> {
+    if (!validFullName(fullName) || !validFilePath(path) || !validCommit(commit)) return undefined;
+    try {
+      const answer = await this.call(
+        'GET',
+        `/repos/${contentsPath(fullName, path)}?ref=${commit}`,
+        token,
+        undefined,
+        'raw',
+        [],
+        maxBytes,
+      );
+      return typeof answer.body === 'string' ? answer.body : undefined;
+    } catch (error: unknown) {
+      if (error instanceof GithubAnswerTooLarge) return undefined;
+      throw error;
+    }
   }
 
   async fileAt(
@@ -361,20 +423,20 @@ export class GithubApiClient implements GithubApi {
       readonly branch: string;
       readonly path: string;
       readonly text: string;
-      readonly blobSha: string;
+      readonly blobSha: string | null;
       readonly message: string;
     },
   ): Promise<WrittenCommit | 'refused'> {
     if (
       !validRepository(fullName, change.branch) ||
       !validConfigPath(change.path) ||
-      !validCommit(change.blobSha) ||
+      (change.blobSha !== null && !validCommit(change.blobSha)) ||
       !validGitText(change.message, 'text') ||
       new TextEncoder().encode(change.text).length > MAX_CONFIG_BYTES
     )
       throw githubUnavailable();
     // 409: the blob is no longer the file's, or a rule refuses the push; 422: GitHub refused the
-    // change itself, as a protected branch does.
+    // change itself, as a protected branch does, or as a file that exists does without its blob.
     const answer = await this.call(
       'PUT',
       `/repos/${contentsPath(fullName, change.path)}`,
@@ -382,14 +444,18 @@ export class GithubApiClient implements GithubApi {
       {
         message: change.message,
         content: Buffer.from(change.text, 'utf8').toString('base64'),
-        sha: change.blobSha,
+        ...(change.blobSha === null ? {} : { sha: change.blobSha }),
         branch: change.branch,
       },
       'json',
       [409, 422],
     );
     if (answer.status === 409 || answer.status === 422) return 'refused';
-    const written = answer.status === 200 ? writtenCommitOf(answer.body) : undefined;
+    // 201: the file is new.
+    const written =
+      answer.status === (change.blobSha === null ? 201 : 200)
+        ? writtenCommitOf(answer.body)
+        : undefined;
     if (!written) throw githubUnavailable();
     return written;
   }
@@ -478,8 +544,8 @@ export class GithubApiClient implements GithubApi {
   }
 
   /**
-   * One call. A `raw` answer is a file's bytes as text, read up to the largest shipkeep.yml;
-   * any other is JSON, read up to `MAX_ANSWER`.
+   * One call. A `raw` answer is a file's bytes as text, read up to the largest shipkeep.yml
+   * unless `max` says otherwise; any other is JSON, read up to `MAX_ANSWER`.
    */
   private async call(
     method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
@@ -489,6 +555,7 @@ export class GithubApiClient implements GithubApi {
     kind: 'json' | 'raw' = 'json',
     /** Statuses answered without a body instead of being GitHub unavailable. */
     expected: readonly number[] = [],
+    max = kind === 'raw' ? MAX_CONFIG_BYTES : MAX_ANSWER,
   ): Promise<{ status: number; body: unknown }> {
     let response: Response;
     try {
@@ -522,8 +589,8 @@ export class GithubApiClient implements GithubApi {
       throw githubUnavailable();
     }
     if (kind === 'raw')
-      return { status: response.status, body: await readGithubAnswer(response, MAX_CONFIG_BYTES) };
-    const text = await readGithubAnswer(response, MAX_ANSWER);
+      return { status: response.status, body: await readGithubAnswer(response, max) };
+    const text = await readGithubAnswer(response, max);
     try {
       return { status: response.status, body: JSON.parse(text) as unknown };
     } catch {

@@ -38,7 +38,8 @@ export interface RepositoryConfigChange {
    * an attempt that repeats an earlier one finds what that one wrote (#214).
    */
   readonly changeId: string;
-  readonly blobSha: string;
+  /** Null for a file that does not exist yet (ADR 0039): one that appeared since is not replaced. */
+  readonly blobSha: string | null;
   readonly text: string;
   /** The commit's first line, and the pull request's title. */
   readonly title: string;
@@ -68,6 +69,23 @@ export interface WriteFence {
 
 /** Where a Git application's configuration is read, without its name, which GitHub gives. */
 export type RepositoryLocation = Omit<ApplicationRepository, 'fullName' | 'commitSha'>;
+
+/** What a repository without a configuration is looked at through (ADR 0039). */
+export interface RepositoryLook {
+  readonly fullName: string;
+  readonly branch: string;
+  /** The branch's head: everything is read at this commit. */
+  readonly commitSha: string;
+  /** Its regular files, never a link or a submodule. */
+  readonly files: Iterable<string>;
+  /** False when the repository is too large to be listed: `files` are those at its root alone. */
+  readonly whole: boolean;
+  /**
+   * The text of one of `files`; undefined when it is not one, or is larger than 64 KiB. Asked more
+   * than 20 times, or more than 20 seconds after the look began, this throws.
+   */
+  text(path: string): Promise<string | undefined>;
+}
 
 /** The state of a deployment, as GitHub shows it on its commit (#845). */
 export interface ShownStatus {
@@ -100,6 +118,18 @@ export interface RepositorySource {
     organizationId: string,
     location: RepositoryLocation,
   ): Promise<RepositoryConfigFile>;
+  /**
+   * Opens a repository to look at what it holds (ADR 0039), at the head of `branch`, its default
+   * one when none is given, for as long as `reader` runs. Read through GitHub's API, with a token
+   * that reads that repository's contents only, revoked at the end: nothing is cloned or run.
+   */
+  look<T>(
+    organizationId: string,
+    location: Pick<RepositoryLocation, 'installationId' | 'repositoryId'> & {
+      readonly branch?: string;
+    },
+    reader: (look: RepositoryLook) => Promise<T>,
+  ): Promise<T>;
   /**
    * Writes a change of the file (#214, ADR 0031): a commit on the branch in `commit` mode, or a
    * pull request from a branch of its own. A commit that GitHub refuses on an unchanged file, as a

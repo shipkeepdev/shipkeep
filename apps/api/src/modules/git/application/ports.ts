@@ -7,6 +7,7 @@ import type {
   ListedPullRequest,
   OpenedPullRequest,
   RepositoryFile,
+  RepositoryTree,
   TokenScope,
   WrittenCommit,
 } from '../domain/github-api';
@@ -154,6 +155,22 @@ export interface GithubApi {
    */
   file(token: Secret, fullName: string, path: string, commit: string): Promise<string | undefined>;
   /**
+   * The repository's regular files at a commit (ADR 0039). GitHub cuts a very long list, and a
+   * longer one than Shipkeep reads is not read: the files at the root alone are answered then.
+   */
+  tree(token: Secret, fullName: string, commit: string): Promise<RepositoryTree>;
+  /**
+   * The text of any file at a commit, at most `maxBytes`; undefined when there is none, or it is
+   * larger.
+   */
+  text(
+    token: Secret,
+    fullName: string,
+    path: string,
+    commit: string,
+    maxBytes: number,
+  ): Promise<string | undefined>;
+  /**
    * The file at `ref`, a branch or a commit, with its blob (#214); undefined when there is none.
    */
   fileAt(
@@ -175,8 +192,9 @@ export interface GithubApi {
   /** The message of `commit`; undefined when the repository has no such commit. */
   commitMessage(token: Secret, fullName: string, commit: string): Promise<string | undefined>;
   /**
-   * Replaces the file on `branch`, whose blob is `blobSha`, in one commit. `refused` when GitHub
-   * does not take it: the file changed since, or a rule protects the branch.
+   * Replaces the file on `branch`, whose blob is `blobSha`, in one commit, or creates it when
+   * `blobSha` is null. `refused` when GitHub does not take it: the file changed since, or exists
+   * already, or a rule protects the branch.
    */
   writeFile(
     token: Secret,
@@ -185,7 +203,7 @@ export interface GithubApi {
       readonly branch: string;
       readonly path: string;
       readonly text: string;
-      readonly blobSha: string;
+      readonly blobSha: string | null;
       readonly message: string;
     },
   ): Promise<WrittenCommit | 'refused'>;

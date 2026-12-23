@@ -1,5 +1,14 @@
 import { ServiceUnavailableException } from '@nestjs/common';
 
+const UNAVAILABLE = 'GitHub could not be reached. Try again in a moment.';
+
+/** An answer longer than its reader takes: for the caller, GitHub unavailable as any other failure. */
+export class GithubAnswerTooLarge extends ServiceUnavailableException {
+  constructor() {
+    super(UNAVAILABLE);
+  }
+}
+
 /** A GitHub answer's body, read up to `max` bytes; any failure, or more, is GitHub unavailable. */
 export async function readGithubAnswer(response: Response, max: number): Promise<string> {
   // Node's fetch types its body loosely: it is a stream of bytes.
@@ -20,7 +29,7 @@ export async function readGithubAnswer(response: Response, max: number): Promise
   }
   if (size > max) {
     await reader.cancel().catch(() => undefined);
-    throw githubUnavailable();
+    throw new GithubAnswerTooLarge();
   }
   return Buffer.concat(chunks).toString('utf8');
 }
@@ -32,5 +41,5 @@ export async function discardGithubAnswer(response: Response): Promise<void> {
 
 /** GitHub's text and status stay private: the caller learns that it could not be reached. */
 export function githubUnavailable(): ServiceUnavailableException {
-  return new ServiceUnavailableException('GitHub could not be reached. Try again in a moment.');
+  return new ServiceUnavailableException(UNAVAILABLE);
 }

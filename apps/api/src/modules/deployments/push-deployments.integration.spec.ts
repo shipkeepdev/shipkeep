@@ -76,6 +76,9 @@ describe('deployments from GitHub pushes', () => {
         private: true,
       }),
     branchHead: () => Promise.resolve(head),
+    // One-click deployment (ADR 0039) is not what these tests are about.
+    tree: () => Promise.reject(new Error('no tree')),
+    text: () => Promise.resolve(undefined),
     file: async (_token, _fullName, _path, at) => {
       await duringRead?.();
       return files.get(at);

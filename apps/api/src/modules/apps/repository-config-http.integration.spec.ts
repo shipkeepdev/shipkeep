@@ -122,6 +122,9 @@ describe("a Git application's shipkeep.yml over HTTP", () => {
       }),
     branchHead: (_token, _fullName, branch) =>
       Promise.resolve(branch === 'main' ? mainHead : changeBranches.get(branch)),
+    // One-click deployment (ADR 0039) is not what these tests are about.
+    tree: () => Promise.reject(new Error('no tree')),
+    text: () => Promise.resolve(undefined),
     file: () => Promise.resolve(file),
     ...noGithubWrites,
     fileAt: async (_token, _fullName, path, ref) => {

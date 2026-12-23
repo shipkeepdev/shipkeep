@@ -77,6 +77,9 @@ describe('applications from a GitHub repository over HTTP', () => {
       ),
     branchHead: (_token, _fullName, branch) =>
       Promise.resolve(branch === 'main' ? HEAD : undefined),
+    // One-click deployment (ADR 0039) is not what these tests are about.
+    tree: () => Promise.reject(new Error('no tree')),
+    text: () => Promise.resolve(undefined),
     file: (_token, fullName, path, commit) => {
       read.push(`${fullName}:${path}@${commit}`);
       return Promise.resolve(files[path]);
