@@ -73,7 +73,9 @@ The assistant asks Shipkeep what it finds in the repository, and writes the `shi
 
 It reads the steps, the cause and the output of the build or of the application.
 
-> Return web to the release before.
+> The new version of web behaves badly. Go back to the one before.
+
+It lists the deployments, with the commit and the image of each, and says which one it returns to. The next push to the branch deploys the current code again, so correct it first. After a deployment that _failed_, there is nothing to return from: what ran before still serves.
 
 When the application needs a secret, the assistant names it, with the command and the page where you give its value. Do not paste it in the conversation.
 
