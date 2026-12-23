@@ -34,6 +34,8 @@ const REFUSALS: Readonly<Partial<Record<string, string>>> = {
   databases_missing: 'The environment has no database with that name.',
   databases_not_running: 'A database it uses is not running. Start it, then deploy.',
   legal_acceptance_required: 'Accept the updated terms of service to continue.',
+  backup_target_missing:
+    'Its shipkeep.yml backs a volume up, and the organization has no backup storage: an administrator adds one first.',
 };
 /** Reading the repository again is what settles these. */
 const READ_AGAIN = new Set([
@@ -49,12 +51,25 @@ export interface Refusal {
   readonly readAgain: boolean;
 }
 
+/** The API answers "not found" for what an account may not do, as for what is not there. */
+export function notAllowed(error: unknown): boolean {
+  return (
+    error instanceof IdentityRequestError &&
+    (error.status === 403 || error.problem?.code === 'resource_not_found')
+  );
+}
+const NOT_ALLOWED =
+  'You may not deploy there, or it no longer exists. Choose another project or environment.';
+
 /** Null for an error that says nothing of whether something was done. */
 export function launchRefusal(error: unknown): Refusal | null {
   if (!(error instanceof IdentityRequestError)) return null;
   const { problem } = error;
-  const text = problem && REFUSALS[problem.code];
-  return text ? { text, problem, readAgain: READ_AGAIN.has(problem.code) } : null;
+  const text = notAllowed(error) ? NOT_ALLOWED : problem && REFUSALS[problem.code];
+  if (!text) return null;
+  return problem
+    ? { text, problem, readAgain: READ_AGAIN.has(problem.code) }
+    : { text, readAgain: false };
 }
 
 export function readingRefusal(error: unknown): string {

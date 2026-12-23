@@ -112,6 +112,7 @@ describe('the proposal of a repository (ADR 0039)', () => {
 
   it('needs what deploying it will need, and asks GitHub nothing without it', async () => {
     const environment = { organizationId: ORG, projectId: 'p', environmentId: 'e' };
+    const project = { organizationId: ORG, projectId: 'p' };
     const allowed = subject({});
     await allowed.queries.propose(context, environment, repository);
     expect(allowed.asked).toEqual([
@@ -120,6 +121,7 @@ describe('the proposal of a repository (ADR 0039)', () => {
     ]);
     for (const [target, permission] of [
       [{ organizationId: ORG }, 'project.create'],
+      [project, 'environment.create'],
       [environment, 'deploy.run'],
     ] as const) {
       const { queries, asked } = subject({}, permission);

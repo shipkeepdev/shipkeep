@@ -3,9 +3,11 @@ import {
   Component,
   computed,
   effect,
+  type ElementRef,
   inject,
   input,
   untracked,
+  viewChild,
 } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
@@ -79,6 +81,20 @@ export class LaunchPage {
     }),
     { equal: (a, b) => a.project === b.project && a.environment === b.environment },
   );
+  /** A member creates no project: what they may deploy, and where, starts with a place. */
+  protected readonly member = computed(() => this.shell.roleIn(this.organizationId()) === 'member');
+  /** Reading takes the right to deploy in the place chosen, so a member's place comes first. */
+  protected readonly placed = computed(
+    () => !this.member() || (!!this.store.place().projectId && this.store.environments() !== null),
+  );
+  protected readonly nowhere = computed(
+    () => this.member() && this.shell.projectsIn(this.organizationId())?.length === 0,
+  );
+  /** The place, before there is an application to put there. */
+  protected readonly placeFirst = computed(
+    () =>
+      !this.store.deployable() && (this.store.denied() || (this.member() && !this.store.survey())),
+  );
   protected readonly unreachable = computed(
     () => this.store.sources() === 'ready' && !!this.wanted() && !this.store.repository(),
   );
@@ -88,13 +104,27 @@ export class LaunchPage {
   );
   /** A choice between the applications found is still to be made, or can be made again. */
   protected readonly several = computed(() => {
-    const { candidates = [], leftOut = 0 } = this.store.found() ?? {};
+    const { candidates = [], leftOut = 0 } = this.store.survey() ?? {};
     return candidates.length + leftOut > 1;
   });
   protected readonly nothing = computed(() => {
     const found = this.store.found();
-    return !!found && !found.candidates.length && !found.proposal;
+    return !!found && !found.candidates.length && !this.store.deployable() && !found.proposal;
   });
+  /** The directory asked for: the only one there is when none was named. */
+  protected readonly directory = computed(
+    () => this.store.asked()?.directory ?? this.store.candidate()?.directory,
+  );
+  /** Another directory can be typed, one that was refused included. */
+  protected readonly elsewhere = computed(
+    () =>
+      !!this.store.survey() ||
+      (this.store.reading() === 'failed' && this.store.asked()?.directory !== undefined),
+  );
+  /** Nothing else is left to do than to type one. */
+  protected readonly typing = computed(
+    () => this.nothing() || (this.store.reading() === 'failed' && this.elsewhere()),
+  );
   /** The language of an application that nothing here can build yet, by its own name. */
   protected readonly unbuilt = computed(() => {
     const proposal = this.store.proposal();
@@ -109,6 +139,7 @@ export class LaunchPage {
       ? ['/orgs', this.organizationId(), 'projects', projectId, 'environments', environmentId]
       : null;
   });
+  private readonly environmentId = computed(() => this.store.place().environmentId);
   /** What one confirmation does, in order. */
   protected readonly steps = computed(() => {
     const { projectId, environmentId } = this.store.place();
@@ -144,6 +175,13 @@ export class LaunchPage {
     ];
   });
 
+  /** The target applied last: what is chosen after it stays. */
+  private aimed = '';
+  private readonly picker = viewChild(RepositoryPicker);
+  private readonly chosen = viewChild<ElementRef<HTMLElement>>('chosen');
+  private picking = false;
+  private wasChosen = false;
+
   constructor() {
     effect(() => {
       const organizationId = this.organizationId();
@@ -152,9 +190,19 @@ export class LaunchPage {
     effect(() => {
       const wanted = this.wanted();
       if (this.store.sources() !== 'ready') return;
+      const may = this.shell.roleRead(this.organizationId()) && this.placed();
       untracked(() => {
-        if (wanted) void this.store.read(wanted);
-        else this.store.close();
+        if (!wanted) this.store.close();
+        else if (this.shown(wanted)) return;
+        else if (may) void this.store.read(wanted);
+        else this.store.ask(wanted);
+      });
+    });
+    // Where a member may not deploy, nothing was read: another place is another try.
+    effect(() => {
+      const environmentId = this.environmentId();
+      untracked(() => {
+        if (environmentId && this.store.denied()) this.store.readAgain();
       });
     });
     // The projects arrive with the shell, after the page: the one asked for, or the only choice of a
@@ -162,14 +210,34 @@ export class LaunchPage {
     effect(() => {
       const { project, environment } = this.target();
       const known = this.shell.projects().find(({ id }) => id === project);
-      const member = this.shell.roleIn(this.organizationId()) === 'member';
-      const first = known ?? (member ? this.shell.projects().at(0) : undefined);
-      if (!first) return;
-      untracked(() => {
-        if (this.store.place().projectId !== first.id)
-          void this.store.chooseProject(first.id, environment ?? undefined);
-      });
+      const first = known ?? (this.member() ? this.shell.projects().at(0) : undefined);
+      // The shell reads its projects again on every navigation: what was chosen since then stays.
+      const aim = JSON.stringify([this.organizationId(), project, environment]);
+      if (!first || aim === this.aimed) return;
+      this.aimed = aim;
+      untracked(() => void this.store.chooseProject(first.id, environment ?? undefined));
     });
+    // The list a repository was chosen in is gone, and the focus with it: it goes to the choice,
+    // and back to the list's title.
+    effect(() => {
+      const picker = this.picker();
+      const chosen = this.chosen();
+      if (picker && !this.picking && this.wasChosen) picker.focus();
+      if (chosen && this.picking) chosen.nativeElement.focus();
+      this.picking = !!picker;
+      this.wasChosen = !!chosen;
+    });
+  }
+
+  /** Read already, at this address: another place changes nothing of what it holds. */
+  private shown({ repository, branch, directory }: Reading): boolean {
+    const asked = this.store.asked();
+    return (
+      this.store.reading() === 'read' &&
+      asked?.repository === repository &&
+      asked.branch === branch &&
+      asked.directory === directory
+    );
   }
 
   protected kind(candidate: RepositoryCandidate): string {

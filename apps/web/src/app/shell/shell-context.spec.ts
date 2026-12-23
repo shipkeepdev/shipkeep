@@ -117,8 +117,13 @@ describe('whether an organization is new to Shipkeep', () => {
       nodes: () => Promise.resolve([]),
     });
     expect(shell.newIn(ORG)).toBeNull();
+    expect([shell.projectsIn(ORG), shell.roleRead(ORG)]).toEqual([null, false]);
     await shell.refresh();
     expect(shell.newIn(ORG)).toBe(true);
+    expect(shell.projectsIn(ORG)).toMatchObject([project]);
+    // Nobody in the list is this account: the role is not known, and it was asked for.
+    expect([shell.roleRead(ORG), shell.roleIn(ORG)]).toEqual([true, null]);
+    expect([shell.projectsIn(OTHER), shell.roleRead(OTHER)]).toEqual([null, false]);
   });
 
   it('says nothing of an organization whose projects could not be read', async () => {
@@ -129,6 +134,7 @@ describe('whether an organization is new to Shipkeep', () => {
     await shell.refresh();
     expect(shell.projects()).toEqual([]);
     expect(shell.newIn(ORG)).toBeNull();
+    expect(shell.projectsIn(ORG)).toBeNull();
   });
 
   it("never judges an organization by the previous one's lists while its own load", async () => {

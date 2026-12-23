@@ -65,8 +65,9 @@ const NEW = 'new';
           }}</label>
           <sk-select
             id="launch-environment"
-            [value]="place.environmentId ?? new"
+            [value]="place.environmentId ?? (store.environments() ? new : null)"
             [disabled]="!place.projectId || !store.environments()"
+            [placeholder]="store.environmentsFailed() ? '' : ('Reading the environments…' | t)"
             (valueChange)="chooseEnvironment($event)"
           >
             @for (environment of store.environments() ?? []; track environment.id) {
@@ -74,6 +75,16 @@ const NEW = 'new';
             }
             <sk-option [value]="new" [label]="'A new environment' | t" />
           </sk-select>
+          @if (store.environmentsFailed()) {
+            <div class="mt-1.5 flex flex-wrap items-center gap-2" role="alert">
+              <span class="text-[12px] text-amber">{{
+                'The environments of this project could not be read.' | t
+              }}</span>
+              <button type="button" class="btn btn-xs" (click)="chooseProject(place.projectId)">
+                {{ 'Try again' | t }}
+              </button>
+            </div>
+          }
           @if (!place.environmentId && store.environments()) {
             <label for="launch-environment-name" class="mt-1.5 text-[12px] text-fg3">{{
               'Its name' | t

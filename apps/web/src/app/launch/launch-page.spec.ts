@@ -15,6 +15,8 @@ const PROJECT = '0190f5a8-7b1c-7e2d-8f3a-0000000000bb';
 const ENV = '0190f5a8-7b1c-7e2d-8f3a-0000000000cc';
 const APP = '0190f5a8-7b1c-7e2d-8f3a-0000000000dd';
 const DEPLOYMENT = '0190f5a8-7b1c-7e2d-8f3a-0000000000ee';
+const OTHER = '0190f5a8-7b1c-7e2d-8f3a-0000000000bc';
+const STAGING = '0190f5a8-7b1c-7e2d-8f3a-0000000000cd';
 const BASE = `/api/v1/organizations/${ORG}`;
 const PROPOSALS = `POST ${BASE}/repository-proposals`;
 const LAUNCH = `POST ${BASE}/repository-applications`;
@@ -140,6 +142,8 @@ describe('deploying a repository', () => {
             ]),
             role: () => role,
             roleIn: () => role,
+            roleRead: () => true,
+            projectsIn: projects,
           },
         },
         {
@@ -412,5 +416,246 @@ describe('deploying a repository', () => {
     await settle();
     expect(sent(PROPOSALS).at(-1)?.body).toMatchObject({ dockerfile: 'Dockerfile.web' });
     expect(left()).not.toContain('Choose its Dockerfile.');
+  });
+
+  it('keeps the place chosen when the shell reads its projects again', async () => {
+    const list = () => [
+      { id: PROJECT, name: 'Shop', gitWriteMode: 'commit' },
+      { id: OTHER, name: 'Blog', gitWriteMode: 'commit' },
+    ];
+    projects.set(list());
+    routes[`GET ${BASE}/projects/${OTHER}/environments`] = () =>
+      json({ items: [{ id: STAGING, name: 'staging', protected: false }] });
+    await open(`?repository=31:701&project=${PROJECT}&environment=${ENV}`);
+    await choose('launch-project', 'Blog');
+    await settle();
+    projects.set(list());
+    await settle();
+    expect([shown('launch-project'), shown('launch-environment')]).toEqual(['Blog', 'staging']);
+    await choose('launch-project', 'A new project');
+    projects.set(list());
+    await settle();
+    expect(shown('launch-project')).toBe('A new project');
+  });
+
+  it('leaves nothing to deploy when another branch or Dockerfile cannot be read', async () => {
+    const several = candidate('', { dockerfiles: ['Dockerfile', 'Dockerfile.job'] });
+    routes[PROPOSALS] = () => json(read({ candidates: [several] }));
+    await open();
+    await click('3000');
+    await type('launch-variable-STRIPE_KEY', SECRET);
+    expect(button('Deploy').disabled).toBe(false);
+
+    routes[PROPOSALS] = () => problem('repository_dockerfile_unknown', 400);
+    await choose('launch-dockerfile', 'Dockerfile.job');
+    await settle();
+    expect(element().textContent).toContain('This Dockerfile is no longer in the repository');
+    expect(button('Deploy').disabled).toBe(true);
+
+    routes[PROPOSALS] = () => problem('github_branch_not_found', 400);
+    await open('?repository=31:701&branch=next');
+    expect(element().textContent).toContain('This branch does not exist in the repository.');
+    expect(element().textContent).not.toContain('What happens next');
+    // The answers given are for the same application, and still there once a branch is read.
+    routes[PROPOSALS] = () => json(read({ branch: 'next', candidates: [several] }));
+    await click('Read again');
+    expect(button('Deploy').disabled).toBe(false);
+    await click('Deploy');
+    expect(sent(LAUNCH)[0]?.body).toMatchObject({
+      branch: 'next',
+      config: { run: { port: 3000 } },
+      secrets: [{ name: 'STRIPE_KEY', value: SECRET }],
+    });
+  });
+
+  it('takes no change while it deploys', async () => {
+    await open();
+    await click('3000');
+    await type('launch-variable-STRIPE_KEY', SECRET);
+    let answer: (response: Response) => void = () => undefined;
+    routes[LAUNCH] = () => new Promise<Response>((resolve) => (answer = resolve));
+    await click('Deploy');
+    for (const id of ['launch-name', 'launch-project', 'launch-variable-STRIPE_KEY'])
+      expect(element().querySelector(`#${id}`)?.matches(':disabled')).toBe(true);
+    expect(button('Read').disabled).toBe(true);
+    answer(problem('application_name_taken'));
+    await settle();
+    expect(element().querySelector('#launch-name')?.matches(':disabled')).toBe(false);
+  });
+
+  it('can be tried again after a conflict that has no words here', async () => {
+    await open();
+    await click('3000');
+    await type('launch-variable-STRIPE_KEY', SECRET);
+    const accept = routes[LAUNCH];
+    routes[LAUNCH] = () => problem('something_new');
+    await click('Deploy');
+    expect(element().querySelector('[role="alert"].alert')).not.toBeNull();
+    routes[LAUNCH] = accept;
+    await click('Deploy');
+    const [first, second] = sent(LAUNCH);
+    expect(second.key).not.toBe(first.key);
+  });
+
+  it('keeps the secrets given when another one turns out to be missing', async () => {
+    routes[PROPOSALS] = () =>
+      json(read({ candidates: [candidate('', { configured: true })], proposal: null }));
+    await open();
+    const accept = routes[LAUNCH];
+    const missing = (name: string) => () =>
+      problem('secrets_missing', 409, { details: { missing: [name] } });
+    routes[LAUNCH] = missing('SMTP_PASSWORD');
+    await click('Deploy');
+    await type('launch-variable-SMTP_PASSWORD', SECRET);
+    routes[LAUNCH] = missing('STRIPE_KEY');
+    await click('Deploy');
+    await type('launch-variable-STRIPE_KEY', SECRET);
+    routes[LAUNCH] = accept;
+    await click('Deploy');
+    expect(sent(LAUNCH).at(-1)?.body).toMatchObject({
+      secrets: [
+        { name: 'SMTP_PASSWORD', value: SECRET },
+        { name: 'STRIPE_KEY', value: SECRET },
+      ],
+    });
+  });
+
+  it('uses a secret that is there and was not in the list', async () => {
+    projects.set([{ id: PROJECT, name: 'Shop', gitWriteMode: 'commit' }]);
+    routes[`GET ${BASE}/projects/${PROJECT}/environments/${ENV}/secrets`] = () => json({}, 503);
+    await open(`?repository=31:701&project=${PROJECT}&environment=${ENV}`);
+    await click('3000');
+    await type('launch-variable-STRIPE_KEY', SECRET);
+    const accept = routes[LAUNCH];
+    routes[LAUNCH] = () =>
+      problem('secret_already_set', 409, { details: { names: ['STRIPE_KEY'] } });
+    await click('Deploy');
+    expect(element().textContent).toContain('The environment has it already');
+    routes[LAUNCH] = accept;
+    await click('Deploy');
+    expect(sent(LAUNCH).at(-1)?.body).not.toHaveProperty('secrets');
+  });
+
+  it('reads a directory that was typed, whatever it holds', async () => {
+    const elsewhere = { candidates: [], leftOut: 1 };
+    routes[PROPOSALS] = () => json(read({ ...elsewhere, proposal: null }));
+    await open('?repository=31:702&directory=a/b/c/d/e');
+    expect(element().textContent).toContain('It has a shipkeep.yml, which is used as it is.');
+    expect(element().textContent).not.toContain('Nothing to deploy was found');
+
+    const dockerfiles = ['Dockerfile.web', 'Dockerfile.job'];
+    routes[PROPOSALS] = () =>
+      json(read({ ...elsewhere, proposal: { ...proposal, build: null, dockerfiles } }));
+    await open('?repository=31:702&directory=a/b/c/d/f');
+    routes[PROPOSALS] = () => json(read(elsewhere));
+    await choose('launch-dockerfile', 'Dockerfile.web');
+    await settle();
+    // Once one is chosen the other can still be.
+    await choose('launch-dockerfile', 'Dockerfile.job');
+    await settle();
+    expect(sent(PROPOSALS).at(-1)?.body).toMatchObject({ dockerfile: 'Dockerfile.job' });
+
+    routes[PROPOSALS] = () => problem('repository_directory_unknown', 400);
+    await open('?repository=31:702&directory=docs');
+    expect(element().textContent).toContain('No application was found in this directory');
+    expect(element().querySelector('details[open] #launch-directory')).not.toBeNull();
+  });
+
+  it('asks for no directory in a repository too large to be listed', async () => {
+    projects.set([{ id: PROJECT, name: 'Shop', gitWriteMode: 'commit' }]);
+    routes[PROPOSALS] = () => json(read({ whole: false, candidates: [], proposal: null }));
+    await open(`?repository=31:701&project=${PROJECT}&environment=${ENV}`);
+    expect(element().textContent).toContain('add it by its path');
+    expect(element().querySelector('#launch-directory')).toBeNull();
+    expect(element().querySelector('details[open] a[href*="create=github"]')).not.toBeNull();
+  });
+
+  it('reads with the right a member has, in an environment that is not protected', async () => {
+    role = 'member';
+    projects.set([{ id: PROJECT, name: 'Shop', gitWriteMode: 'pull_request' }]);
+    routes[`GET ${BASE}/projects/${PROJECT}/environments`] = () =>
+      json({
+        items: [
+          { id: ENV, name: 'production', protected: true },
+          { id: STAGING, name: 'staging', protected: false },
+        ],
+      });
+    await open();
+    expect(shown('launch-environment')).toBe('staging');
+    expect(sent(PROPOSALS).map(({ body }) => body)).toEqual([
+      { installationId: 31, repositoryId: 701, projectId: PROJECT, environmentId: STAGING },
+    ]);
+  });
+
+  it('lets a member choose another place when they may not deploy in the first', async () => {
+    role = 'member';
+    projects.set([{ id: PROJECT, name: 'Shop', gitWriteMode: 'pull_request' }]);
+    routes[`GET ${BASE}/projects/${PROJECT}/environments`] = () =>
+      json({
+        items: [
+          { id: ENV, name: 'production', protected: true },
+          { id: STAGING, name: 'staging', protected: true },
+        ],
+      });
+    const accept = routes[PROPOSALS];
+    routes[PROPOSALS] = () => problem('resource_not_found', 404);
+    await open();
+    expect(element().textContent).toContain('You may not deploy there');
+    routes[PROPOSALS] = accept;
+    await choose('launch-environment', 'staging');
+    await settle();
+    expect(sent(PROPOSALS).at(-1)?.body).toMatchObject({ environmentId: STAGING });
+    expect(element().textContent).toContain('What happens next');
+    expect(element().querySelectorAll('#launch-environment')).toHaveLength(1);
+    // A project administrator may also create one: it is read with that right.
+    routes[PROPOSALS] = () => problem('resource_not_found', 404);
+    await click('Read');
+    await choose('launch-environment', 'A new environment');
+    await settle();
+    await click('Read again');
+    expect(sent(PROPOSALS).at(-1)?.body).toEqual({
+      installationId: 31,
+      repositoryId: 701,
+      projectId: PROJECT,
+    });
+  });
+
+  it('tells a member without a project that they need a role in one', async () => {
+    role = 'member';
+    await open();
+    expect(element().textContent).toContain('You have no project to deploy in yet.');
+    expect(sent(PROPOSALS)).toEqual([]);
+  });
+
+  it('creates no environment because those of the project could not be read', async () => {
+    projects.set([{ id: PROJECT, name: 'Shop', gitWriteMode: 'commit' }]);
+    const answer = routes[`GET ${BASE}/projects/${PROJECT}/environments`];
+    routes[`GET ${BASE}/projects/${PROJECT}/environments`] = () => json({}, 503);
+    routes[PROPOSALS] = () => json(read({ proposal: { ...proposal, variables: [] } }));
+    await open(`?repository=31:701&project=${PROJECT}&environment=${ENV}`);
+    await click('3000');
+    expect(element().textContent).toContain('The environments of this project could not be read.');
+    expect(element().querySelector('#launch-environment-name')).toBeNull();
+    expect(button('Deploy').disabled).toBe(true);
+    routes[`GET ${BASE}/projects/${PROJECT}/environments`] = answer;
+    await click('Try again');
+    expect(shown('launch-environment')).toBe('production');
+    expect(button('Deploy').disabled).toBe(false);
+  });
+
+  it('keeps the focus on what follows', async () => {
+    await open('');
+    element().querySelector<HTMLElement>('a[href*="repository=31:701"]')?.click();
+    await settle();
+    expect(document.activeElement?.textContent).toContain('acme-corp/storefront');
+    await click('Paste a .env');
+    await type('launch-env', 'MINE=yes');
+    await click('Fill in the variables');
+    expect(document.activeElement?.textContent).toContain('Paste a .env');
+    element().querySelector<HTMLElement>('[aria-label="Remove MINE"]')?.click();
+    await settle();
+    expect(document.activeElement?.id).toBe('launch-new-variable');
+    await open('');
+    expect(document.activeElement?.id).toBe('repositories-title');
   });
 });

@@ -1,5 +1,6 @@
 import { type RepositoryProposal } from './launch-api';
 import {
+  askAlso,
   configOf,
   configuredDraft,
   type DraftVariable,
@@ -85,10 +86,57 @@ describe('the first draft', () => {
         variable('MINE', { source: 'plain', value: 'yes', added: true }),
       ],
     });
-    expect(keepAnswers(before, newDraft(PROPOSAL)).variables).toEqual([
+    const found = newDraft(PROPOSAL);
+    expect(keepAnswers(before, found, found).variables).toEqual([
       variable('STRIPE_KEY', { value: 'fake' }),
       variable('LOG_LEVEL'),
       variable('MINE', { source: 'plain', value: 'yes', added: true }),
+    ]);
+  });
+
+  it('keeps what a person changed, and takes the new proposal for the rest', () => {
+    const found = newDraft(PROPOSAL);
+    const next = newDraft({
+      ...PROPOSAL,
+      name: 'shop',
+      config: {
+        ...PROPOSAL.config,
+        name: 'shop',
+        run: { port: 8080 },
+        volumes: [
+          { name: 'uploads', path: '/app/uploads' },
+          { name: 'cache', path: '/app/cache' },
+        ],
+      },
+    });
+    expect(keepAnswers(found, found, next)).toEqual(next);
+    const changed: LaunchDraft = {
+      ...found,
+      port: '4000',
+      command: 'node .',
+      published: false,
+      volumes: found.volumes.map((volume) => ({ ...volume, kept: false })),
+    };
+    expect(keepAnswers(changed, found, next)).toMatchObject({
+      name: 'shop',
+      port: '4000',
+      command: 'node .',
+      published: false,
+      volumes: [
+        { path: '/app/uploads', kept: false },
+        { path: '/app/cache', kept: true },
+      ],
+    });
+  });
+
+  it('asks for another missing secret beside those already given', () => {
+    const given = {
+      ...configuredDraft(['SMTP_PASSWORD']),
+      variables: [variable('SMTP_PASSWORD', { required: true, value: 'fake' })],
+    };
+    expect(askAlso(given, ['SMTP_PASSWORD', 'STRIPE_KEY']).variables).toEqual([
+      variable('SMTP_PASSWORD', { required: true, value: 'fake' }),
+      variable('STRIPE_KEY', { required: true }),
     ]);
   });
 });
@@ -109,7 +157,11 @@ describe('what is still to be answered', () => {
     expect(about(answered(), PLACE, NOTHING_THERE, { ...PROPOSAL, commandUnknown: true })).toEqual([
       'command',
     ]);
-    expect(about(answered({ command: 'node "server.js' }))).toEqual(['command']);
+    const unclosed = answered({ command: 'node "server.js' });
+    const unknown = { ...PROPOSAL, commandUnknown: true };
+    expect(about(unclosed, PLACE, NOTHING_THERE, unknown)).toEqual(['command']);
+    // Its Dockerfile says it now: what was typed before is not asked, nor written.
+    expect(about(unclosed)).toEqual([]);
   });
 
   it('counts a variable the environment has, or that is left out, as answered', () => {
@@ -156,7 +208,7 @@ describe('what is still to be answered', () => {
 describe('the file the answers make', () => {
   it('names the secrets and never holds their values', () => {
     const config = configOf(
-      PROPOSAL,
+      { ...PROPOSAL, commandUnknown: true },
       answered({
         name: 'shop',
         port: '8080',

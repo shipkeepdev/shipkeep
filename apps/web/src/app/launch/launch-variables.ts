@@ -1,4 +1,13 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  type ElementRef,
+  inject,
+  input,
+  signal,
+  viewChild,
+} from '@angular/core';
 
 import { Icon } from '../shell/icon';
 import { Count, T } from '../ui/i18n';
@@ -30,6 +39,7 @@ import { LaunchStore } from './launch-store';
       <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
         <h2 id="variables-title" class="card-title">{{ 'Variables' | t }}</h2>
         <button
+          #opener
           type="button"
           class="btn btn-xs ml-auto"
           [attr.aria-expanded]="pasting()"
@@ -66,7 +76,7 @@ import { LaunchStore } from './launch-store';
             <button type="button" class="btn btn-sm btn-primary" (click)="paste(env)">
               {{ 'Fill in the variables' | t }}
             </button>
-            <button type="button" class="btn btn-sm" (click)="pasting.set(false)">
+            <button type="button" class="btn btn-sm" (click)="closePaste()">
               {{ 'Cancel' | t }}
             </button>
           </div>
@@ -235,6 +245,15 @@ export class LaunchVariables {
   protected readonly pasted = signal<{ filled: number; refused: number } | null>(null);
   protected readonly refused = signal<string | null>(null);
 
+  private readonly opener = viewChild.required<ElementRef<HTMLElement>>('opener');
+  private readonly newName = viewChild<ElementRef<HTMLElement>>('name');
+
+  /** What had the focus goes with the form: it is back on the button that opened it. */
+  protected closePaste(): void {
+    this.pasting.set(false);
+    this.opener().nativeElement.focus();
+  }
+
   protected isStored({ name, source }: DraftVariable): boolean {
     return source === 'secret' && this.store.facts().secrets.has(name);
   }
@@ -261,6 +280,7 @@ export class LaunchVariables {
 
   protected remove({ name }: DraftVariable): void {
     this.store.answer({ variables: this.variables().filter((one) => one.name !== name) });
+    this.newName()?.nativeElement.focus();
   }
 
   protected leaveOut(): void {
@@ -301,6 +321,6 @@ export class LaunchVariables {
       refused,
     });
     field.value = '';
-    this.pasting.set(false);
+    this.closePaste();
   }
 }

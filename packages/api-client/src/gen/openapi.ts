@@ -4755,7 +4755,7 @@ export type components = {
             readonly installationId: number;
             /**
              * Format: uuid
-             * @description With environmentId, where the application will go: `deploy.run` is needed there. Without them, `project.create` is.
+             * @description Where the application will go: `deploy.run` is needed on the environment given with it, or `environment.create` in the project when it is given alone. Without both, `project.create` is.
              */
             readonly projectId?: string;
             /** @description GitHub's identifier of the repository. */

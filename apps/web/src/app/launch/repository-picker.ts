@@ -1,4 +1,13 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  type ElementRef,
+  inject,
+  input,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { RouterLink } from '@angular/router';
 
 import { type GithubApp, type GithubRepositories } from '../integrations/github-api';
@@ -20,7 +29,9 @@ const SHOWN = 50;
   template: `
     <section class="card overflow-hidden" aria-labelledby="repositories-title">
       <div class="flex flex-wrap items-center gap-x-4 gap-y-3 px-5 py-4">
-        <h2 id="repositories-title" class="card-title">{{ 'Choose a repository' | t }}</h2>
+        <h2 #title id="repositories-title" class="card-title focus:outline-none" tabindex="-1">
+          {{ 'Choose a repository' | t }}
+        </h2>
         <div class="relative ml-auto w-full sm:w-[280px]">
           <sk-icon
             name="search"
@@ -112,4 +123,9 @@ export class RepositoryPicker {
   });
   protected readonly shown = computed(() => this.matching().slice(0, SHOWN));
   protected readonly more = computed(() => this.matching().length - this.shown().length);
+  private readonly title = viewChild.required<ElementRef<HTMLElement>>('title');
+
+  focus(): void {
+    this.title().nativeElement.focus();
+  }
 }

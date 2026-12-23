@@ -21,6 +21,7 @@ import {
   type RepositoryProposals,
 } from './launch-api';
 import {
+  askAlso,
   configOf,
   configuredDraft,
   keepAnswers,
@@ -32,7 +33,7 @@ import {
   openQuestions,
   type PlaceFacts,
 } from './launch-draft';
-import { launchRefusal, readingRefusal, type Refusal } from './launch-refusals';
+import { launchRefusal, notAllowed, readingRefusal, type Refusal } from './launch-refusals';
 
 /** What is read: a repository, at a branch, in one of its directories. */
 export interface Reading {
@@ -67,6 +68,11 @@ export class LaunchStore {
   readonly asked = signal<Reading | null>(null);
   readonly reading = signal<'idle' | 'reading' | 'read' | 'failed'>('idle');
   readonly problem = signal<string | null>(null);
+  /** The repository was not read because this person may not deploy in the place chosen. */
+  readonly denied = signal(false);
+  /** What is at this branch: it stays while another of its directories is read. */
+  readonly survey = signal<RepositoryProposals | null>(null);
+  /** What was read of the application asked for. */
   readonly found = signal<RepositoryProposals | null>(null);
   readonly repository = computed(() => {
     const key = this.asked()?.repository;
@@ -80,8 +86,20 @@ export class LaunchStore {
     return candidates.find((one) => one.directory === directory) ?? null;
   });
   readonly proposal = computed(() => this.found()?.proposal ?? null);
-  /** Its directory has a shipkeep.yml, which is used as it is. */
-  readonly configured = computed(() => !this.proposal() && !!this.candidate()?.configured);
+  /**
+   * Its directory has a shipkeep.yml, which is used as it is. A directory that was typed is not
+   * always among those found: it was read, and nothing is proposed for it.
+   */
+  readonly configured = computed(
+    () =>
+      !!this.found() &&
+      !this.proposal() &&
+      (this.asked()?.directory !== undefined || !!this.candidate()?.configured),
+  );
+  /** The Dockerfiles to choose among, once one was chosen too. */
+  readonly dockerfiles = computed(() => this.candidate()?.dockerfiles ?? this.offered());
+  /** Those of a directory that was typed, as its first reading named them. */
+  private readonly offered = signal<readonly string[]>([]);
   /** There is something to deploy, or to answer first. */
   readonly deployable = computed(() => {
     const proposal = this.proposal();
@@ -89,6 +107,8 @@ export class LaunchStore {
   });
 
   readonly draft = signal<LaunchDraft>(configuredDraft());
+  /** The draft as the last reading proposed it, to tell what a person changed. */
+  private proposed = configuredDraft();
   readonly place = signal<LaunchPlace>({
     projectId: null,
     projectName: '',
@@ -99,7 +119,9 @@ export class LaunchStore {
   });
   /** Whether someone named the new project: until then it takes the repository's name. */
   private projectNamed = false;
+  /** Those of the project chosen, null until they are read. */
   readonly environments = signal<readonly Environment[] | null>([]);
+  readonly environmentsFailed = signal(false);
   readonly facts = signal<PlaceFacts>(NOTHING_THERE);
   readonly refusal = signal<Refusal | null>(null);
   /** Moves with each answer: a retry of the same ones is the same request, others are not. */
@@ -126,8 +148,14 @@ export class LaunchStore {
     const checked = validateShipkeepConfig(config);
     return checked.ok ? [] : checked.issues.slice(0, 20);
   });
+  /** What is on the screen was read as it is asked for, and nothing is left to answer. */
   readonly ready = computed(
-    () => this.deployable() && !this.questions().length && !this.issues().length,
+    () =>
+      this.reading() === 'read' &&
+      this.environments() !== null &&
+      this.deployable() &&
+      !this.questions().length &&
+      !this.issues().length,
   );
   /** How Shipkeep writes to the repositories of the project chosen. */
   readonly writeMode = computed(() => {
@@ -153,6 +181,7 @@ export class LaunchStore {
     this.organizationId.set(organizationId);
     const revision = ++this.sourcesRead;
     this.kept.clear();
+    this.close();
     this.sources.set('loading');
     try {
       const app = await this.github.app(organizationId);
@@ -170,28 +199,36 @@ export class LaunchStore {
   close(): void {
     this.repositoryRead++;
     this.asked.set(null);
-    this.found.set(null);
-    this.problem.set(null);
-    this.refusal.set(null);
-    this.reading.set('idle');
-    this.draft.set(configuredDraft());
+    this.survey.set(null);
+    this.forget();
   }
 
-  /** Reads a repository. The answers given so far stay when it is the same application. */
-  async read(request: Reading): Promise<void> {
+  /**
+   * Names what is to be read. The answers given so far stay when it is the same application, and
+   * nothing read at another branch or directory stays to be deployed, whatever the reading answers.
+   */
+  ask(request: Reading): void {
     const before = untracked(this.asked);
-    const revision = ++this.repositoryRead;
+    this.repositoryRead++;
     this.asked.set(request);
+    const there = before?.repository === request.repository && before.branch === request.branch;
+    if (!there) this.survey.set(null);
+    if (before?.repository !== request.repository || before.directory !== request.directory)
+      this.forget();
+    else if (!there) this.unread();
+    // The reading under way answers nothing any more.
+    else if (untracked(this.reading) === 'reading') this.reading.set('idle');
+  }
+
+  /** Reads what is asked for, from what this page read before when it did. */
+  async read(request: Reading): Promise<void> {
+    this.ask(request);
+    const revision = this.repositoryRead;
     const repository = untracked(this.repository);
     if (!repository) return;
-    const same =
-      before?.repository === request.repository && before.directory === request.directory;
-    if (!same) {
-      this.found.set(null);
-      this.draft.set(configuredDraft());
-    }
     this.problem.set(null);
-    this.refusal.set(null);
+    this.denied.set(false);
+    this.changed();
     this.reading.set('reading');
     const { projectId, environmentId } = untracked(this.place);
     const { branch, directory, dockerfile } = request;
@@ -206,13 +243,18 @@ export class LaunchStore {
           ...(directory === undefined ? {} : { directory }),
           ...(dockerfile ? { dockerfile } : {}),
           // Who may deploy there and not create a project reads with that right.
-          ...(projectId && environmentId ? { projectId, environmentId } : {}),
+          ...(projectId ? { projectId } : {}),
+          ...(projectId && environmentId ? { environmentId } : {}),
         }));
       if (revision !== this.repositoryRead) return;
       this.kept.set(key, found);
+      const { proposed } = this;
       const next = found.proposal ? newDraft(found.proposal) : configuredDraft();
-      this.draft.update((draft) => (same && found.proposal ? keepAnswers(draft, next) : next));
+      this.draft.update((draft) => (found.proposal ? keepAnswers(draft, proposed, next) : next));
+      this.proposed = next;
+      this.survey.set(found);
       this.found.set(found);
+      if (!dockerfile) this.offered.set(found.proposal?.dockerfiles ?? []);
       this.reading.set('read');
       if (!this.projectNamed)
         this.place.update((place) => ({
@@ -222,6 +264,7 @@ export class LaunchStore {
     } catch (error: unknown) {
       if (revision !== this.repositoryRead) return;
       this.problem.set(readingRefusal(error));
+      this.denied.set(notAllowed(error));
       this.reading.set('failed');
     }
   }
@@ -261,14 +304,23 @@ export class LaunchStore {
     const revision = ++this.placeRead;
     this.facts.set(NOTHING_THERE);
     this.placed({ projectId, environmentId: null });
+    this.environmentsFailed.set(false);
     this.environments.set(projectId ? null : []);
     if (!projectId) return;
     const environments = await this.delivery
       .environments(this.organizationId(), projectId)
-      .catch(() => []);
+      .catch(() => null);
     if (revision !== this.placeRead) return;
+    // Not read is not "there is none": deploying would then create a second one.
+    this.environmentsFailed.set(!environments);
+    if (!environments) return;
+    // A developer deploys in the environments that are not protected (SPEC 7).
+    const member = this.shell.roleIn(this.organizationId()) === 'member';
+    const chosen =
+      environments.find(({ id }) => id === environmentId) ??
+      (member ? environments.find((one) => !one.protected) : undefined) ??
+      environments.at(0);
     this.environments.set(environments);
-    const chosen = environments.find(({ id }) => id === environmentId) ?? environments.at(0);
     await this.chooseEnvironment(chosen?.id ?? null);
   }
 
@@ -278,22 +330,26 @@ export class LaunchStore {
     await this.readFacts();
   }
 
-  /** What the environment has: a secret of the same name is used, and a database can be named. */
-  private async readFacts(): Promise<void> {
+  /**
+   * What the environment has: a secret of the same name is used, and a database can be named. False
+   * when another place was chosen meanwhile.
+   */
+  private async readFacts(): Promise<boolean> {
     const revision = ++this.placeRead;
     const { projectId, environmentId } = untracked(this.place);
     this.facts.set(NOTHING_THERE);
-    if (!projectId || !environmentId) return;
+    if (!projectId || !environmentId) return true;
     const environment = { organizationId: this.organizationId(), projectId, environmentId };
     const [secrets, databases] = await Promise.all([
       this.delivery.secrets(environment).catch(() => []),
       this.databaseApi.databases(environment).catch(() => []),
     ]);
-    if (revision !== this.placeRead) return;
+    if (revision !== this.placeRead) return false;
     this.facts.set({
       secrets: new Set(secrets.map(({ name }) => name)),
       databases: databases.filter(({ state }) => state === 'running').map(({ name }) => name),
     });
+    return true;
   }
 
   /** Creates what is missing, writes the file and deploys it. Null when it was refused. */
@@ -302,7 +358,10 @@ export class LaunchStore {
     const found = this.found();
     const candidate = this.candidate();
     if (!repository || !found || !this.ready()) return null;
+    // A conflict without words here, or an attempt too old to be repeated: this is another try.
+    if (this.runner.restartRequired()) this.runner.reset();
     const organizationId = this.organizationId();
+    const shown = this.repositoryRead;
     const body = launchRequest(
       {
         installationId: repository.installationId,
@@ -323,7 +382,8 @@ export class LaunchStore {
         try {
           return await this.api.launch(organizationId, body, key);
         } catch (error: unknown) {
-          this.refusal.set(launchRefusal(error));
+          // The browser's Back may have opened another application meanwhile.
+          if (shown === this.repositoryRead) this.refusal.set(launchRefusal(error));
           throw error;
         }
       },
@@ -335,9 +395,34 @@ export class LaunchStore {
     this.runner.reset();
     const { code, variables = [] } = refusal.problem ?? {};
     if (code === 'secrets_missing' && this.configured())
-      this.draft.update((draft) => keepAnswers(draft, configuredDraft(variables)));
-    if (code === 'secrets_missing' || code === 'secret_already_set') await this.readFacts();
+      this.draft.update((draft) => askAlso(draft, variables));
+    if (code === 'secrets_missing' || code === 'secret_already_set') {
+      const current = await this.readFacts();
+      // The list of the secrets is bounded, and may not be readable: the refusal names these.
+      if (current && code === 'secret_already_set')
+        this.facts.update((facts) => ({
+          ...facts,
+          secrets: new Set([...facts.secrets, ...variables]),
+        }));
+    }
     return null;
+  }
+
+  private unread(): void {
+    this.found.set(null);
+    this.offered.set([]);
+    this.problem.set(null);
+    this.denied.set(false);
+    this.reading.set('idle');
+  }
+
+  /** Another application: neither the answers nor the refusal of the one before are its own. */
+  private forget(): void {
+    this.unread();
+    this.draft.set(configuredDraft());
+    this.proposed = configuredDraft();
+    this.changed();
+    if (!this.runner.busy()) this.runner.reset();
   }
 
   private changed(): void {

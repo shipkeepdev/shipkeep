@@ -41,7 +41,7 @@ import { LaunchStore } from './launch-store';
         </div>
 
         <div class="field-row">
-          @if (dockerfiles().length > 1) {
+          @if (store.dockerfiles().length > 1) {
             <div>
               <label class="field-label block" for="launch-dockerfile">{{ 'Build' | t }}</label>
               <div class="field-hint">
@@ -56,7 +56,7 @@ import { LaunchStore } from './launch-store';
               [ariaInvalid]="asks('build')"
               (valueChange)="chooseDockerfile($event)"
             >
-              @for (dockerfile of dockerfiles(); track dockerfile) {
+              @for (dockerfile of store.dockerfiles(); track dockerfile) {
                 <sk-option [value]="dockerfile" [label]="dockerfile" />
               }
             </sk-select>
@@ -248,7 +248,6 @@ export class LaunchFindings {
   readonly proposal = input.required<RepositoryProposal>();
   readonly organizationId = input.required<string>();
   protected readonly inputText = inputText;
-  protected readonly dockerfiles = computed(() => this.store.candidate()?.dockerfiles ?? []);
   protected readonly dockerfilePath = computed(() => {
     const { context, dockerfile } = this.proposal().build ?? {};
     return [context, dockerfile ?? 'Dockerfile'].filter(Boolean).join('/');

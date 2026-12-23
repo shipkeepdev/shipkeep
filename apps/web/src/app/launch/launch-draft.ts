@@ -95,12 +95,36 @@ export const emptyVariable = (name: string): DraftVariable => ({
   database: '',
 });
 
-/** The answers of an earlier reading, for what the new one still asks. */
-export function keepAnswers(before: LaunchDraft, next: LaunchDraft): LaunchDraft {
+/** Names that turned out to be missing, asked beside those asked already. */
+export function askAlso(draft: LaunchDraft, missing: readonly string[]): LaunchDraft {
+  const asked = new Set(draft.variables.map(({ name }) => name));
+  const more = configuredDraft(missing.filter((name) => !asked.has(name)));
+  return { ...draft, variables: [...draft.variables, ...more.variables] };
+}
+
+/**
+ * The answers of an earlier reading, for what the new one still asks. `found` is what that reading
+ * proposed: where a person left it as it was, the new proposal stands.
+ */
+export function keepAnswers(
+  before: LaunchDraft,
+  found: LaunchDraft,
+  next: LaunchDraft,
+): LaunchDraft {
+  const answer = <K extends 'name' | 'port' | 'command' | 'published'>(field: K): LaunchDraft[K] =>
+    before[field] === found[field] ? next[field] : before[field];
   const given = new Map(before.variables.map((variable) => [variable.name, variable]));
-  const found = new Set(next.variables.map(({ name }) => name));
+  const asked = new Set(next.variables.map(({ name }) => name));
+  const kept = new Map(before.volumes.map((volume) => [volume.path, volume.kept]));
   return {
-    ...next,
+    name: answer('name'),
+    port: answer('port'),
+    command: answer('command'),
+    published: answer('published'),
+    volumes: next.volumes.map((volume) => ({
+      ...volume,
+      kept: kept.get(volume.path) ?? volume.kept,
+    })),
     variables: [
       ...next.variables.map((variable) => {
         const earlier = given.get(variable.name);
@@ -113,7 +137,7 @@ export function keepAnswers(before: LaunchDraft, next: LaunchDraft): LaunchDraft
             }
           : variable;
       }),
-      ...before.variables.filter(({ added, name }) => added && !found.has(name)),
+      ...before.variables.filter(({ added, name }) => added && !asked.has(name)),
     ],
   };
 }
@@ -162,7 +186,8 @@ export function openQuestions(
       });
     if (portOf(draft.port) === null)
       open.push({ about: 'port', text: 'Give the port it listens on, from 1 to 65535.' });
-    const words = parseCommand(draft.command);
+    // Asked only when nothing says it: an answer to an earlier reading is no part of the file then.
+    const words = proposal.commandUnknown ? parseCommand(draft.command) : [];
     if (words === null)
       open.push({ about: 'command', text: 'Its start command has a quote that is never closed.' });
     else if (proposal.commandUnknown && !words.length)
@@ -212,7 +237,7 @@ export function configOf(proposal: RepositoryProposal, draft: LaunchDraft): Ship
     ...proposed
   } = proposal.config as unknown as ShipkeepConfig;
   const port = portOf(draft.port);
-  const command = parseCommand(draft.command) ?? [];
+  const command = proposal.commandUnknown ? (parseCommand(draft.command) ?? []) : [];
   const from = (source: VariableSource) =>
     draft.variables.filter((variable) => variable.source === source);
   const plain: Record<string, string> = {

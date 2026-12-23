@@ -196,6 +196,16 @@ export class ShellContext {
     return this.roleOrganization() === organizationId ? this.role() : null;
   }
 
+  /** Its projects, or null until they were read for that organization. */
+  projectsIn(organizationId: string): readonly ShellProject[] | null {
+    return this.projectsOrganization() === organizationId ? this.projects() : null;
+  }
+
+  /** Whether the members of this organization were asked for, and answered or not. */
+  roleRead(organizationId: string): boolean {
+    return this.roleOrganization() === organizationId;
+  }
+
   /** Every member, page after page, so names and the count cover all of them (#251). */
   private async allMembers(organizationId: string): Promise<Member[]> {
     const all: Member[] = [];

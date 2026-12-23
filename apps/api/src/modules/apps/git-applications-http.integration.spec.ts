@@ -286,8 +286,9 @@ describe('applications from a GitHub repository over HTTP', () => {
     await propose({}, 'outsider').expect(404);
     const [, projectId, , environmentId] = fixture.environment.split('/').slice(-4);
     await propose({ projectId, environmentId }, 'outsider').expect(404);
+    await propose({ projectId }, 'outsider').expect(404);
     for (const body of [
-      { projectId },
+      { projectId: 'x' },
       { environmentId },
       { projectId: 'x', environmentId },
       { directory: null },
@@ -299,11 +300,13 @@ describe('applications from a GitHub repository over HTTP', () => {
       await propose(body).expect(400);
     expect(scopes).toHaveLength(asked);
     await propose({ projectId, environmentId }).expect(200);
+    await propose({ projectId }).expect(200);
 
     // A token needs both: what reads the organization, and what deploys to the environment (ADR 0040).
     const { organizationId } = fixture;
     const deploys = { permission: 'deploy.run', organizationId, projectId, environmentId };
     const reads = { permission: 'organization.read', organizationId };
+    const creates = { permission: 'environment.create', organizationId, projectId };
     const proposeWith = async (tokenScopes: object[], body: object) => {
       const { token } = await fixture.app
         .get(ApiTokenCommands)
@@ -323,7 +326,9 @@ describe('applications from a GitHub repository over HTTP', () => {
     expect((await proposeWith([reads, deploys], target)).status).toBe(200);
     expect((await proposeWith([reads], target)).status).toBe(403);
     expect((await proposeWith([deploys], target)).status).toBe(403);
-    // Without an environment it asks for a project to come, which these scopes do not create.
+    // Without an environment it asks for one to come, or for a project: neither is in these scopes.
+    expect((await proposeWith([reads, deploys], { projectId })).status).toBe(403);
+    expect((await proposeWith([reads, creates], { projectId })).status).toBe(200);
     expect((await proposeWith([reads, deploys], {})).status).toBe(403);
     await propose({ directory: '../..' })
       .expect(400)

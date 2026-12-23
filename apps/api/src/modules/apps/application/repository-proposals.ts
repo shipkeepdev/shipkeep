@@ -49,7 +49,8 @@ export interface RepositoryProposals
 /**
  * Looks at a repository that has no `shipkeep.yml`, and proposes one (ADR 0039, section 1).
  * Nothing is written, cloned or run, so nothing is audited. The caller needs what deploying it will
- * need: `project.create` for a project to come, or `deploy.run` on the environment they chose.
+ * need: `project.create` for a project to come, `environment.create` in the project they chose for an
+ * environment to come, or `deploy.run` on the environment they chose.
  */
 @Injectable()
 export class RepositoryProposalQueries {
@@ -62,11 +63,19 @@ export class RepositoryProposalQueries {
 
   async propose(
     context: SecurityContext,
-    target: { readonly organizationId: string } | ApplicationTarget,
+    target:
+      | { readonly organizationId: string }
+      | Pick<ApplicationTarget, 'organizationId' | 'projectId'>
+      | ApplicationTarget,
     request: ProposalRequest,
     now = Date.now(),
   ): Promise<RepositoryProposals> {
-    const permission = 'environmentId' in target ? 'deploy.run' : 'project.create';
+    const permission =
+      'environmentId' in target
+        ? 'deploy.run'
+        : 'projectId' in target
+          ? 'environment.create'
+          : 'project.create';
     await this.accounts.run(
       context,
       () => this.access.require(context.userId, permission, target),

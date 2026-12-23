@@ -170,7 +170,7 @@ export class ApplicationController {
    */
   @Post(':organizationId/repository-proposals')
   @HttpCode(200)
-  // `project.create`, or `deploy.run` on the environment of the body, is checked inside.
+  // What deploying to the place of the body needs is checked inside.
   @RequireTenant('organization.read', 'organization')
   @AllowApiToken('organization.read')
   @ApiOkResponse({
@@ -187,9 +187,11 @@ export class ApplicationController {
     const { organizationId } = path;
     const { candidates, ...answer } = await this.proposals.propose(
       resourceContext(request),
-      projectId !== undefined && environmentId !== undefined
-        ? { organizationId, projectId, environmentId }
-        : { organizationId },
+      projectId === undefined
+        ? { organizationId }
+        : environmentId === undefined
+          ? { organizationId, projectId }
+          : { organizationId, projectId, environmentId },
       repository,
     );
     return {

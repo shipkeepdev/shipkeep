@@ -315,6 +315,14 @@ describe('deploying a repository in Chromium', () => {
     await owner.getByRole('heading', { name: 'Deployment #1', exact: true, level: 1 }).waitFor();
     expect(await owner.getByText('Merge pull request', { exact: false }).count()).toBe(0);
 
+    // A directory that holds nothing says so, and can be corrected where it was typed.
+    await owner.goto(`/orgs/${organizationId}/new/repository?repository=31:702&directory=docs`);
+    await owner.getByText('No application was found in this directory', { exact: false }).waitFor();
+    await fits();
+    await owner.locator('#launch-directory').fill('apps/web');
+    await owner.getByRole('button', { name: 'Read this directory', exact: true }).click();
+    await owner.getByText('built without a Dockerfile by Railpack', { exact: false }).waitFor();
+
     await owner.goto(`/orgs/${organizationId}/new/repository?repository=31:703`);
     await owner.getByText('Nothing to deploy was found', { exact: false }).waitFor();
     await accessible(owner);

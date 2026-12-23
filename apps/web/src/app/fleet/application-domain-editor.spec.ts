@@ -142,6 +142,18 @@ describe('the domain of a server, in its form', () => {
     expect(sent.map(({ route }) => route)).toEqual([CHECK, CHECK]);
   });
 
+  it('says why an address pasted from a browser is no domain', async () => {
+    await render();
+    const save = () =>
+      [...element().querySelectorAll('button')].find((one) => one.type === 'submit')?.disabled;
+    expect(save()).toBe(true);
+    await type('https://apps.example.com');
+    expect(save()).toBe(false);
+    await click('Check and save');
+    expect(text()).toContain('Enter a full name such as apps.example.com.');
+    expect(sent).toEqual([]);
+  });
+
   it('refuses here what is no domain, and says what the API refused', async () => {
     await render();
     await type('https://apps.example.com');

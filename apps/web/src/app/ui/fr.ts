@@ -3179,8 +3179,17 @@ export const FR: Readonly<Record<string, string>> = {
   'Another repository': 'Un autre dépôt',
   'Reading {name} through GitHub. Nothing is cloned, and nothing of it runs…':
     'Lecture de {name} par GitHub. Rien n’est cloné, et rien de ce dépôt ne s’exécute…',
-  'This repository is too large to be listed: only its root was read. Type the directory of the application.':
-    'Ce dépôt est trop grand pour être listé : seule sa racine a été lue. Saisissez le répertoire de l’application.',
+  'This repository is too large to be listed: only its root was read. For an application in another directory, write its shipkeep.yml there, then add it by its path from the page of its environment.':
+    'Ce dépôt est trop grand pour être listé : seule sa racine a été lue. Pour une application dans un autre répertoire, écrivez-y son shipkeep.yml, puis ajoutez-la par son chemin depuis la page de son environnement.',
+  'You may not deploy there, or it no longer exists. Choose another project or environment.':
+    'Vous ne pouvez pas déployer à cet endroit, ou il n’existe plus. Choisissez un autre projet ou un autre environnement.',
+  'You have no project to deploy in yet. An administrator of the organization gives you a role in one.':
+    'Vous n’avez pas encore de projet où déployer. Un administrateur de l’organisation vous donne un rôle dans l’un d’eux.',
+  'Its shipkeep.yml backs a volume up, and the organization has no backup storage: an administrator adds one first.':
+    'Son shipkeep.yml sauvegarde un volume, et l’organisation n’a pas de stockage de sauvegarde : un administrateur en ajoute un d’abord.',
+  'Reading the environments…': 'Lecture des environnements…',
+  'The environments of this project could not be read.':
+    'Les environnements de ce projet n’ont pas pu être lus.',
   'This repository has several applications': 'Ce dépôt a plusieurs applications',
   'Choose the one to deploy. Come back for the others: each has its own shipkeep.yml.':
     'Choisissez celle à déployer. Revenez pour les autres : chacune a son propre shipkeep.yml.',

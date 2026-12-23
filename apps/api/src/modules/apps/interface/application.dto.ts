@@ -149,14 +149,14 @@ export class RepositoryProposalRequestDto {
   @ApiPropertyOptional({
     format: 'uuid',
     description:
-      'With environmentId, where the application will go: `deploy.run` is needed there. Without them, `project.create` is.',
+      'Where the application will go: `deploy.run` is needed on the environment given with it, or `environment.create` in the project when it is given alone. Without both, `project.create` is.',
   })
   @ValidateIf(given('projectId', 'environmentId'))
   @Length(36, 36)
   @Matches(UUID)
   projectId?: string;
   @ApiPropertyOptional({ format: 'uuid' })
-  @ValidateIf(given('projectId', 'environmentId'))
+  @ValidateIf(given('environmentId'))
   @Length(36, 36)
   @Matches(UUID)
   environmentId?: string;

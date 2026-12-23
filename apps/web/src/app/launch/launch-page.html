@@ -53,9 +53,12 @@
                     [name]="repository.private ? 'lock' : 'world'"
                     class="shrink-0 text-[17px] text-mute"
                   />
-                  <span class="min-w-0 font-mono text-[14px] break-words">{{
-                    repository.fullName
-                  }}</span>
+                  <span
+                    #chosen
+                    tabindex="-1"
+                    class="min-w-0 font-mono text-[14px] break-words focus:outline-none"
+                    >{{ repository.fullName }}</span
+                  >
                 </div>
                 <form
                   class="flex min-w-0 items-center gap-2 max-sm:w-full"
@@ -75,7 +78,7 @@
                   <button
                     type="submit"
                     class="btn btn-sm"
-                    [disabled]="store.reading() === 'reading'"
+                    [disabled]="store.reading() === 'reading' || store.runner.busy() || !placed()"
                   >
                     <sk-icon name="refresh" />{{ 'Read' | t }}
                   </button>
@@ -102,18 +105,36 @@
             @if (store.problem(); as problem) {
               <div class="alert flex-wrap items-center justify-between" role="alert">
                 <span class="min-w-[200px] flex-1">{{ problem | t }}</span>
-                <button type="button" class="btn btn-sm" (click)="store.readAgain()">
+                <button
+                  type="button"
+                  class="btn btn-sm"
+                  [disabled]="!placed()"
+                  (click)="store.readAgain()"
+                >
                   {{ 'Read again' | t }}
                 </button>
               </div>
             }
+            @if (placeFirst()) {
+              @if (nowhere()) {
+                <div class="note" role="status">
+                  <sk-icon name="info-circle" class="text-mute" />
+                  <span>{{
+                    'You have no project to deploy in yet. An administrator of the organization gives you a role in one.'
+                      | t
+                  }}</span>
+                </div>
+              } @else {
+                <sk-launch-place [writes]="false" />
+              }
+            }
 
-            @if (store.found(); as found) {
+            @if (store.survey(); as found) {
               @if (!found.whole) {
                 <div class="note note-warn">
                   <sk-icon name="alert-triangle" class="text-amber" />
                   <span>{{
-                    'This repository is too large to be listed: only its root was read. Type the directory of the application.'
+                    'This repository is too large to be listed: only its root was read. For an application in another directory, write its shipkeep.yml there, then add it by its path from the page of its environment.'
                       | t
                   }}</span>
                 </div>
@@ -134,7 +155,7 @@
                     class="mt-3.5 grid grid-cols-[repeat(auto-fill,minmax(min(100%,230px),1fr))] gap-2.5"
                   >
                     @for (one of found.candidates; track one.directory) {
-                      @let chosen = store.candidate() === one;
+                      @let chosen = directory() === one.directory;
                       <a
                         class="flex min-w-0 flex-col gap-1.5 rounded-[14px] border p-3.5 transition-[border-color] duration-200 hover:border-[#3A3A40]"
                         [class.border-line]="!chosen"
@@ -167,7 +188,7 @@
                 </section>
               }
 
-              @if (nothing()) {
+              @if (nothing() && found.whole) {
                 <div class="note" role="status">
                   <sk-icon name="info-circle" class="text-mute" />
                   <span>{{
@@ -196,8 +217,11 @@
                   }}</span>
                 </div>
               }
+            }
 
-              <details class="group" [open]="nothing() || !found.whole">
+            @let listed = store.survey()?.whole !== false;
+            @if (elsewhere() && (listed || byPath())) {
+              <details class="group" [open]="typing() || !listed">
                 <summary
                   class="inline-flex cursor-pointer items-center gap-1.5 text-[12.5px] text-mute2 hover:text-fg"
                 >
@@ -206,30 +230,32 @@
                     class="text-[14px] transition-transform group-open:rotate-90 motion-reduce:transition-none"
                   />{{ 'The application is in another directory' | t }}
                 </summary>
-                <form
-                  class="mt-2.5 flex flex-wrap items-center gap-2"
-                  (submit)="$event.preventDefault(); look({ directory: directoryField.value })"
-                >
-                  <label class="sr-only" for="launch-directory">{{ 'Directory' | t }}</label>
-                  <input
-                    #directoryField
-                    id="launch-directory"
-                    class="input w-[260px] py-2 font-mono text-[12.5px] max-sm:w-auto max-sm:min-w-0 max-sm:flex-1"
-                    placeholder="apps/api"
-                    maxlength="255"
-                    autocomplete="off"
-                    autocapitalize="none"
-                    spellcheck="false"
-                    [value]="store.asked()?.directory ?? ''"
-                  />
-                  <button
-                    type="submit"
-                    class="btn btn-sm"
-                    [disabled]="store.reading() === 'reading'"
+                @if (listed) {
+                  <form
+                    class="mt-2.5 flex flex-wrap items-center gap-2"
+                    (submit)="$event.preventDefault(); look({ directory: directoryField.value })"
                   >
-                    {{ 'Read this directory' | t }}
-                  </button>
-                </form>
+                    <label class="sr-only" for="launch-directory">{{ 'Directory' | t }}</label>
+                    <input
+                      #directoryField
+                      id="launch-directory"
+                      class="input w-[260px] py-2 font-mono text-[12.5px] max-sm:w-auto max-sm:min-w-0 max-sm:flex-1"
+                      placeholder="apps/api"
+                      maxlength="255"
+                      autocomplete="off"
+                      autocapitalize="none"
+                      spellcheck="false"
+                      [value]="store.asked()?.directory ?? ''"
+                    />
+                    <button
+                      type="submit"
+                      class="btn btn-sm"
+                      [disabled]="store.reading() === 'reading' || store.runner.busy()"
+                    >
+                      {{ 'Read this directory' | t }}
+                    </button>
+                  </form>
+                }
                 @if (byPath(); as link) {
                   <p class="mt-2.5 text-[12.5px] text-mute2">
                     {{ 'Its shipkeep.yml has another name?' | t }}
@@ -242,142 +268,140 @@
                   </p>
                 }
               </details>
+            }
 
-              @if (store.deployable()) {
-                <div class="grid items-start gap-[18px] lg:grid-cols-[minmax(0,1fr)_340px]">
-                  <div class="flex min-w-0 flex-col gap-[18px]">
-                    @if (store.proposal(); as proposal) {
-                      <sk-launch-findings
-                        [proposal]="proposal"
-                        [organizationId]="organizationId()"
-                      />
-                      <sk-launch-variables />
-                    } @else {
-                      <div class="note">
-                        <sk-icon name="check" class="text-green" />
-                        <span>{{
-                          'It has a shipkeep.yml, which is used as it is. Nothing is written to the repository.'
-                            | t
-                        }}</span>
-                      </div>
-                      @if (store.draft().variables.length) {
-                        <sk-launch-variables [configured]="true" />
-                      }
-                    }
-                    <sk-launch-place [writes]="!store.configured()" />
-                    @if (store.file(); as file) {
-                      <details class="card group">
-                        <summary
-                          class="flex cursor-pointer items-center gap-2 px-5 py-4 text-[13px] text-fg2 hover:text-fg"
-                        >
-                          <sk-icon
-                            name="chevron-right"
-                            class="text-[15px] text-mute transition-transform group-open:rotate-90 motion-reduce:transition-none"
-                          />{{ 'See the file' | t }}
-                          <span class="ml-auto font-mono text-[11.5px] text-dim">{{
-                            store.proposal()?.configPath
-                          }}</span>
-                        </summary>
-                        <pre
-                          class="m-0 overflow-x-auto border-t border-line2 px-5 py-4 font-mono text-[12px] leading-[1.7] text-fg2"
-                          tabindex="0"
-                          [attr.aria-label]="'The shipkeep.yml that is written' | t"
-                          >{{ file }}</pre>
-                      </details>
-                    }
-                  </div>
-
-                  <section
-                    class="card flex flex-col gap-4 p-5 lg:sticky lg:top-3"
-                    aria-labelledby="confirm-title"
-                  >
-                    <h2 id="confirm-title" class="card-title">{{ 'What happens next' | t }}</h2>
-                    <ol class="m-0 flex list-none flex-col gap-2.5 p-0">
-                      @for (step of steps(); track step.t) {
-                        <li class="flex gap-2.5 text-[12.5px] leading-normal text-fg2">
-                          <span
-                            class="mt-px grid size-[18px] shrink-0 place-items-center rounded-full border border-ctl2 text-[10.5px] text-mute"
-                            aria-hidden="true"
-                            >{{ $index + 1 }}</span
-                          >
-                          <span class="min-w-0 break-words">{{ step.t | t: step.values }}</span>
-                        </li>
-                      }
-                    </ol>
-
-                    @if (store.questions().length || store.issues().length) {
-                      <div class="border-t border-line2 pt-3.5" id="launch-left">
-                        <p class="text-[12.5px] font-medium">{{ 'Before that' | t }}</p>
-                        <ul class="m-0 mt-2 flex list-none flex-col gap-1.5 p-0">
-                          @for (question of store.questions(); track question.text) {
-                            <li class="flex gap-2 text-[12.5px] leading-normal text-amber">
-                              <span class="dot mt-[7px]"></span>
-                              <span class="min-w-0">{{ say(question) }}</span>
-                            </li>
-                          }
-                          @for (issue of store.issues(); track $index) {
-                            <li class="flex gap-2 text-[12.5px] leading-normal text-rose">
-                              <span class="dot mt-[7px]"></span>
-                              <span class="min-w-0 break-words"
-                                ><code class="font-mono">{{ issue.path || '/' }}</code>
-                                {{ issue.message | issue }}</span
-                              >
-                            </li>
-                          }
-                        </ul>
-                      </div>
-                    }
-
-                    @if (store.refusal(); as refusal) {
-                      <div class="alert flex-col" role="alert">
-                        <span>{{ refusal.text | t }}</span>
-                        @if (refusal.readAgain) {
-                          <button
-                            type="button"
-                            class="btn btn-xs self-start"
-                            (click)="store.readAgain()"
-                          >
-                            {{ 'Read the repository again' | t }}
-                          </button>
-                        }
-                      </div>
-                    } @else if (store.runner.problem(); as problem) {
-                      <div class="alert" role="alert">{{ problem | t }}</div>
-                    }
-
-                    <div class="flex flex-col gap-2.5">
-                      <button
-                        type="button"
-                        class="btn btn-primary w-full"
-                        [disabled]="
-                          !store.ready() ||
-                          store.reading() === 'reading' ||
-                          store.runner.busy() ||
-                          !!store.runner.cooldown()
-                        "
-                        [attr.aria-describedby]="
-                          store.questions().length || store.issues().length ? 'launch-left' : null
-                        "
-                        (click)="deploy()"
-                      >
-                        <sk-icon name="rocket" />{{
-                          (store.runner.busy() ? 'Deploying…' : 'Deploy') | t
-                        }}
-                      </button>
-                      <p class="text-[12px] leading-normal text-mute2" role="status">
-                        @if (store.runner.busy()) {
-                          {{
-                            (store.configured()
-                              ? 'Creating the application. Its deployment opens in a moment.'
-                              : 'Writing shipkeep.yml on GitHub. The deployment opens in a moment.'
-                            ) | t
-                          }}
-                        }
-                      </p>
+            @if (store.deployable()) {
+              <div class="grid items-start gap-[18px] lg:grid-cols-[minmax(0,1fr)_340px]">
+                <fieldset
+                  class="m-0 flex min-w-0 flex-col gap-[18px] border-0 p-0"
+                  [disabled]="store.runner.busy()"
+                >
+                  @if (store.proposal(); as proposal) {
+                    <sk-launch-findings [proposal]="proposal" [organizationId]="organizationId()" />
+                    <sk-launch-variables />
+                  } @else {
+                    <div class="note">
+                      <sk-icon name="check" class="text-green" />
+                      <span>{{
+                        'It has a shipkeep.yml, which is used as it is. Nothing is written to the repository.'
+                          | t
+                      }}</span>
                     </div>
-                  </section>
-                </div>
-              }
+                    @if (store.draft().variables.length) {
+                      <sk-launch-variables [configured]="true" />
+                    }
+                  }
+                  <sk-launch-place [writes]="!store.configured()" />
+                  @if (store.file(); as file) {
+                    <details class="card group">
+                      <summary
+                        class="flex cursor-pointer items-center gap-2 px-5 py-4 text-[13px] text-fg2 hover:text-fg"
+                      >
+                        <sk-icon
+                          name="chevron-right"
+                          class="text-[15px] text-mute transition-transform group-open:rotate-90 motion-reduce:transition-none"
+                        />{{ 'See the file' | t }}
+                        <span class="ml-auto font-mono text-[11.5px] text-dim">{{
+                          store.proposal()?.configPath
+                        }}</span>
+                      </summary>
+                      <pre
+                        class="m-0 overflow-x-auto border-t border-line2 px-5 py-4 font-mono text-[12px] leading-[1.7] text-fg2"
+                        tabindex="0"
+                        [attr.aria-label]="'The shipkeep.yml that is written' | t"
+                        >{{ file }}</pre>
+                    </details>
+                  }
+                </fieldset>
+
+                <section
+                  class="card flex flex-col gap-4 p-5 lg:sticky lg:top-3"
+                  aria-labelledby="confirm-title"
+                >
+                  <h2 id="confirm-title" class="card-title">{{ 'What happens next' | t }}</h2>
+                  <ol class="m-0 flex list-none flex-col gap-2.5 p-0">
+                    @for (step of steps(); track step.t) {
+                      <li class="flex gap-2.5 text-[12.5px] leading-normal text-fg2">
+                        <span
+                          class="mt-px grid size-[18px] shrink-0 place-items-center rounded-full border border-ctl2 text-[10.5px] text-mute"
+                          aria-hidden="true"
+                          >{{ $index + 1 }}</span
+                        >
+                        <span class="min-w-0 break-words">{{ step.t | t: step.values }}</span>
+                      </li>
+                    }
+                  </ol>
+
+                  @if (store.questions().length || store.issues().length) {
+                    <div class="border-t border-line2 pt-3.5" id="launch-left">
+                      <p class="text-[12.5px] font-medium">{{ 'Before that' | t }}</p>
+                      <ul class="m-0 mt-2 flex list-none flex-col gap-1.5 p-0">
+                        @for (question of store.questions(); track question.text) {
+                          <li class="flex gap-2 text-[12.5px] leading-normal text-amber">
+                            <span class="dot mt-[7px]"></span>
+                            <span class="min-w-0">{{ say(question) }}</span>
+                          </li>
+                        }
+                        @for (issue of store.issues(); track $index) {
+                          <li class="flex gap-2 text-[12.5px] leading-normal text-rose">
+                            <span class="dot mt-[7px]"></span>
+                            <span class="min-w-0 break-words"
+                              ><code class="font-mono">{{ issue.path || '/' }}</code>
+                              {{ issue.message | issue }}</span
+                            >
+                          </li>
+                        }
+                      </ul>
+                    </div>
+                  }
+
+                  @if (store.refusal(); as refusal) {
+                    <div class="alert flex-col" role="alert">
+                      <span>{{ refusal.text | t }}</span>
+                      @if (refusal.readAgain) {
+                        <button
+                          type="button"
+                          class="btn btn-xs self-start"
+                          [disabled]="store.runner.busy()"
+                          (click)="store.readAgain()"
+                        >
+                          {{ 'Read the repository again' | t }}
+                        </button>
+                      }
+                    </div>
+                  } @else if (store.runner.problem(); as problem) {
+                    <div class="alert" role="alert">{{ problem | t }}</div>
+                  }
+
+                  <div class="flex flex-col gap-2.5">
+                    <button
+                      type="button"
+                      class="btn btn-primary w-full"
+                      [disabled]="
+                        !store.ready() || store.runner.busy() || !!store.runner.cooldown()
+                      "
+                      [attr.aria-describedby]="
+                        store.questions().length || store.issues().length ? 'launch-left' : null
+                      "
+                      (click)="deploy()"
+                    >
+                      <sk-icon name="rocket" />{{
+                        (store.runner.busy() ? 'Deploying…' : 'Deploy') | t
+                      }}
+                    </button>
+                    <p class="text-[12px] leading-normal text-mute2" role="status">
+                      @if (store.runner.busy()) {
+                        {{
+                          (store.configured()
+                            ? 'Creating the application. Its deployment opens in a moment.'
+                            : 'Writing shipkeep.yml on GitHub. The deployment opens in a moment.'
+                          ) | t
+                        }}
+                      }
+                    </p>
+                  </div>
+                </section>
+              </div>
             }
           } @else {
             @if (unreachable()) {

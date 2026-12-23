@@ -243,7 +243,12 @@ export class ApplicationDomainEditor implements AfterViewInit, OnDestroy {
   protected readonly records = computed(() =>
     wildcardRecords(this.domain() ?? '', this.current().publicAddresses),
   );
-  protected readonly changed = computed(() => this.domain() !== this.current().applicationDomain);
+  /** Something else than the domain there is. What is no domain counts: saving it says why. */
+  protected readonly changed = computed(
+    () =>
+      !!this.typed().trim() &&
+      (!this.domain() || this.domain() !== this.current().applicationDomain),
+  );
   protected readonly message = signal<string | null>(null);
   protected readonly copied = signal<string | null>(null);
   protected readonly step = signal<'checking' | 'saving' | null>(null);
