@@ -51,14 +51,18 @@ sboms:
 
 # Keyless signatures (Sigstore), verified with `cosign verify-blob`: the checksum file, and each
 # agent archive on its own, which an agent verifies offline before it upgrades (ADR 0028).
+# GoReleaser runs the two entries at the same time. Each has its own cache of Sigstore's metadata
+# (TUF_ROOT): cosign fails with "failed to persist metadata" when another one writes the same file.
 signs:
   - id: checksum
     cmd: cosign
+    env: ['TUF_ROOT={{ .Env.HOME }}/.sigstore/root-checksum']
     artifacts: checksum
     signature: '${artifact}.sigstore.json'
     args: [sign-blob, '--bundle=${signature}', '${artifact}', --yes]
   - id: agent
     cmd: cosign
+    env: ['TUF_ROOT={{ .Env.HOME }}/.sigstore/root-agent']
     artifacts: archive
     ids: [agent]
     signature: '${artifact}.sigstore.json'
