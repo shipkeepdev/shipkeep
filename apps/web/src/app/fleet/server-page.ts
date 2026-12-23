@@ -288,7 +288,8 @@ const COLUMNS =
                           <div class="field-label">{{ f.label | t }}</div>
                           <div class="flex min-w-0 items-center gap-3">
                             <div
-                              class="min-w-0 flex-1 truncate text-[13px]"
+                              class="min-w-0 flex-1 text-[13px]"
+                              [class.truncate]="f.value"
                               [class.font-mono]="f.mono && f.value"
                               [class.text-dim]="!f.value"
                             >

@@ -151,6 +151,43 @@ describe('server page (#264)', () => {
     expect(element().textContent).not.toContain('None declared');
   });
 
+  it('sets the domain of its applications, one form at a time (ADR 0039)', async () => {
+    const domain = `${BASE}/nodes/${NODE}/application-domain`;
+    const addressed = { ...node, publicAddresses: ['8.8.8.8'] };
+    routes[`GET ${BASE}/nodes/${NODE}`] = () => json(addressed);
+    routes[`POST ${domain}/check`] = () =>
+      json({
+        hostname: 'check.apps.example.com',
+        status: 'public',
+        match: 'serving',
+        addresses: ['8.8.8.8'],
+      });
+    routes[`POST ${domain}`] = () => json({ ...addressed, applicationDomain: 'apps.example.com' });
+    await open(`/orgs/${ORG}/servers/${NODE}`);
+    expect(element().textContent).toContain('None: they get a test address in plain HTTP');
+    const edit = async (label: string) => {
+      element().querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)?.click();
+      await harness.fixture.whenStable();
+      harness.fixture.detectChanges();
+    };
+    await edit('Edit the public addresses of edge-1');
+    expect(element().querySelector('#public-addresses')).not.toBeNull();
+    await edit('Edit the domain for the applications of edge-1');
+    expect(element().querySelector('#public-addresses')).toBeNull();
+    const field = element().querySelector<HTMLInputElement>('#application-domain');
+    if (!field) throw new Error('no field');
+    field.value = 'apps.example.com';
+    field.dispatchEvent(new Event('input'));
+    field.closest('form')?.dispatchEvent(new Event('submit', { cancelable: true }));
+    for (let i = 0; i < 6; i++) {
+      await harness.fixture.whenStable();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+    harness.fixture.detectChanges();
+    expect(element().querySelector('#application-domain')).toBeNull();
+    expect(element().textContent).toContain('*.apps.example.com');
+  });
+
   it('lists its volumes with what each holds, and says what closes it (ADR 0038)', async () => {
     const { application, project, environment } = replica;
     const volume = {

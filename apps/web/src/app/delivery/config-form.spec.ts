@@ -160,6 +160,13 @@ describe('applyEdits', () => {
     expect(said({ '/run/healthcheck/path': '' })).toEqual([]);
   });
 
+  it('asks for an automatic address, and removes it from the file when turned off', () => {
+    const written = applyEdits(base, edits({ '/auto_domain': true }));
+    expect(written.auto_domain).toBe(true);
+    expect(sectionFields('domains', base).map((field) => field.path)).toContain('/auto_domain');
+    expect(applyEdits(written, edits({ '/auto_domain': false }))).toEqual(base);
+  });
+
   it('reads back in its field each value it writes', () => {
     const written = apply({ '/run/command': 'sh -c "echo \\"hi\\" there"' });
     expect(written.run?.command).toEqual(['sh', '-c', 'echo "hi" there']);

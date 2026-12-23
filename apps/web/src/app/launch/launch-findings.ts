@@ -35,7 +35,7 @@ import { LaunchStore } from './launch-store';
             autocapitalize="none"
             spellcheck="false"
             [value]="draft.name"
-            [attr.aria-invalid]="asks('name') ? 'true' : null"
+            [attr.aria-invalid]="draft.name && asks('name') ? 'true' : null"
             (input)="store.answer({ name: inputText($event) })"
           />
         </div>
@@ -102,7 +102,7 @@ import { LaunchStore } from './launch-store';
               autocomplete="off"
               placeholder="8080"
               [value]="draft.port"
-              [attr.aria-invalid]="asks('port') ? 'true' : null"
+              [attr.aria-invalid]="draft.port && asks('port') ? 'true' : null"
               aria-describedby="launch-port-hint"
               (input)="store.answer({ port: inputText($event) })"
             />
@@ -144,7 +144,7 @@ import { LaunchStore } from './launch-store';
               spellcheck="false"
               [placeholder]="commandExample()"
               [value]="draft.command"
-              [attr.aria-invalid]="asks('command') ? 'true' : null"
+              [attr.aria-invalid]="draft.command && asks('command') ? 'true' : null"
               aria-describedby="launch-command-hint"
               (input)="store.answer({ command: inputText($event) })"
             />
@@ -171,8 +171,12 @@ import { LaunchStore } from './launch-store';
             @if (draft.published) {
               @let outlook = address();
               <p
-                class="min-w-0 text-[12.5px] leading-normal text-mute2"
-                [class.text-amber]="outlook.kind === 'test' || outlook.kind === 'none'"
+                class="min-w-0 text-[12.5px] leading-normal"
+                [class]="
+                  outlook.kind === 'https' || outlook.kind === 'unknown'
+                    ? 'text-mute2'
+                    : 'text-amber'
+                "
               >
                 {{ outlook.text.t | t: outlook.text.values }}
                 @if (outlook.server; as server) {

@@ -25,6 +25,30 @@ const limits = (resources?: { cpu?: string; memory?: string; disk?: string }) =>
   return block?.type === 'fields' ? block.items.map((item) => [item.l, item.v]) : [];
 };
 
+describe('an application that has no address (ADR 0039)', () => {
+  const notes = (section: string, config: Partial<SectionData['config']>) => {
+    const { config: base, ...rest } = data();
+    const blocks = configSection(section, { ...rest, config: { ...base, ...config } })?.blocks;
+    return JSON.stringify(blocks);
+  };
+
+  it('says how it gets one, and that it waits for its next deployment once asked for', () => {
+    expect(notes('domains', {})).toContain('No address: only the other applications');
+    expect(notes('domains', { auto_domain: true })).toContain('No address yet');
+  });
+
+  it('says that its port is checked when visitors reach it and no check is declared', () => {
+    const run = { port: 3000 };
+    const checked = 'No check is declared: a new replica receives traffic once its exposed port';
+    expect(notes('health', { run })).not.toContain(checked);
+    expect(notes('health', { run, auto_domain: true })).toContain(checked);
+    expect(notes('health', { run, domains: ['app.example.com'] })).toContain(checked);
+    expect(
+      notes('health', { run: { ...run, healthcheck: { path: '/' } }, auto_domain: true }),
+    ).not.toContain(checked);
+  });
+});
+
 describe('resource limits section', () => {
   it('shows the default limits of an application that declares none, never "no limit"', () => {
     expect(limits()).toEqual([

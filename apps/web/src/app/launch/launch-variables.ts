@@ -94,7 +94,12 @@ import { LaunchStore } from './launch-store';
             @let id = 'launch-variable-' + variable.name;
             @let stored = isStored(variable);
             <li
-              class="grid grid-cols-[minmax(0,1.1fr)_130px_minmax(0,1.5fr)_28px] items-center gap-x-3 gap-y-2 border-b border-line2 py-2.5 last:border-b-0 max-sm:grid-cols-[minmax(0,1fr)_auto]"
+              class="grid items-center gap-x-3 gap-y-2 border-b border-line2 py-2.5 last:border-b-0 max-sm:grid-cols-[minmax(0,1fr)_auto]"
+              [class]="
+                removable()
+                  ? 'grid-cols-[minmax(0,1.1fr)_130px_minmax(0,1.5fr)_28px]'
+                  : 'grid-cols-[minmax(0,1.1fr)_130px_minmax(0,1.5fr)]'
+              "
             >
               <label
                 class="min-w-0 font-mono text-[12.5px] break-words"
@@ -194,7 +199,7 @@ import { LaunchStore } from './launch-store';
           <input
             #name
             id="launch-new-variable"
-            class="input w-[220px] py-2 font-mono text-[12.5px] max-sm:w-auto max-sm:flex-1"
+            class="input w-[220px] py-2 font-mono text-[12.5px] max-sm:w-auto max-sm:min-w-0 max-sm:flex-1"
             placeholder="DATABASE_URL"
             maxlength="128"
             autocomplete="off"
@@ -222,6 +227,7 @@ export class LaunchVariables {
   protected readonly inputText = inputText;
   protected readonly variables = computed(() => this.store.draft().variables);
   protected readonly databases = computed(() => this.store.facts().databases);
+  protected readonly removable = computed(() => this.variables().some(({ added }) => added));
   protected readonly empty = computed(
     () => this.variables().filter((one) => unanswered(one, this.store.facts())).length,
   );

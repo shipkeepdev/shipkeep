@@ -102,6 +102,13 @@ export class LaunchPage {
       ? (languageOf(proposal.language)?.name ?? '')
       : null;
   });
+  /** The form that takes a file by its path, in the environment chosen. */
+  protected readonly byPath = computed(() => {
+    const { projectId, environmentId } = this.store.place();
+    return projectId && environmentId
+      ? ['/orgs', this.organizationId(), 'projects', projectId, 'environments', environmentId]
+      : null;
+  });
   /** What one confirmation does, in order. */
   protected readonly steps = computed(() => {
     const { projectId, environmentId } = this.store.place();

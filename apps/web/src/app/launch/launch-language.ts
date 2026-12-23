@@ -1,6 +1,6 @@
 import { type BrandName } from '../shell/brands';
 
-interface Language {
+export interface Language {
   readonly name: string;
   readonly brand?: BrandName;
 }

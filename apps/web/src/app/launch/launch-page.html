@@ -65,7 +65,7 @@
                   <input
                     #branchField
                     id="launch-branch"
-                    class="input w-[170px] py-2 font-mono text-[12.5px] max-sm:w-auto max-sm:flex-1"
+                    class="input w-[170px] py-2 font-mono text-[12.5px] max-sm:w-auto max-sm:min-w-0 max-sm:flex-1"
                     maxlength="255"
                     autocomplete="off"
                     autocapitalize="none"
@@ -214,7 +214,7 @@
                   <input
                     #directoryField
                     id="launch-directory"
-                    class="input w-[260px] py-2 font-mono text-[12.5px] max-sm:w-auto max-sm:flex-1"
+                    class="input w-[260px] py-2 font-mono text-[12.5px] max-sm:w-auto max-sm:min-w-0 max-sm:flex-1"
                     placeholder="apps/api"
                     maxlength="255"
                     autocomplete="off"
@@ -230,6 +230,17 @@
                     {{ 'Read this directory' | t }}
                   </button>
                 </form>
+                @if (byPath(); as link) {
+                  <p class="mt-2.5 text-[12.5px] text-mute2">
+                    {{ 'Its shipkeep.yml has another name?' | t }}
+                    <a
+                      class="text-fg2 underline underline-offset-2 hover:text-fg"
+                      [routerLink]="link"
+                      [queryParams]="{ create: 'github' }"
+                      >{{ 'Give its path' | t }}</a
+                    >
+                  </p>
+                }
               </details>
 
               @if (store.deployable()) {

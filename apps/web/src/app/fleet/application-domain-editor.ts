@@ -93,9 +93,12 @@ import { SuggestedAddressesNote } from './suggested-addresses';
           </div>
         } @else if (domain(); as name) {
           <div>
-            <h3 class="text-[12.5px] font-medium">
-              {{ 'The record to create where this domain is managed' | t }}
-            </h3>
+            <div class="flex flex-wrap items-baseline justify-between gap-x-3">
+              <h3 class="text-[12.5px] font-medium">
+                {{ 'The record to create where this domain is managed' | t }}
+              </h3>
+              <p class="text-[12px] text-mute2" role="status">{{ copied() ?? '' | t }}</p>
+            </div>
             <ul class="m-0 mt-2 flex list-none flex-col gap-2 p-0">
               @for (record of records(); track record.value) {
                 <li
@@ -103,7 +106,9 @@ import { SuggestedAddressesNote } from './suggested-addresses';
                 >
                   <div>
                     <div class="text-[11px] text-mute2">{{ 'Type' | t }}</div>
-                    <div class="mt-0.5 font-mono">{{ record.type }}</div>
+                    <div class="mt-0.5 flex min-h-[27px] items-center font-mono">
+                      {{ record.type }}
+                    </div>
                   </div>
                   <div>
                     <div class="text-[11px] text-mute2">{{ 'Name' | t }}</div>
@@ -136,9 +141,6 @@ import { SuggestedAddressesNote } from './suggested-addresses';
                 </li>
               }
             </ul>
-            <p class="mt-1.5 min-h-[18px] text-[12px] text-mute2" role="status">
-              {{ copied() ?? '' | t }}
-            </p>
           </div>
         }
 

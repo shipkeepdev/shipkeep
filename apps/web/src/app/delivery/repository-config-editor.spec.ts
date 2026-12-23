@@ -59,7 +59,7 @@ const preview = (writeMode: 'commit' | 'pull_request'): RepositoryConfigPreview 
   writeMode,
 });
 
-function setup(first: RepositoryConfig | Error = file()) {
+function setup(first: RepositoryConfig | Error = file(), shown: Application = application) {
   const api = {
     repositoryConfig: vi.fn(() =>
       first instanceof Error ? Promise.reject(first) : Promise.resolve(first),
@@ -83,7 +83,7 @@ function setup(first: RepositoryConfig | Error = file()) {
   });
   TestBed.inject(I18n).use('en');
   const fixture = TestBed.createComponent(RepositoryConfigEditor);
-  fixture.componentRef.setInput('application', application);
+  fixture.componentRef.setInput('application', shown);
   fixture.componentRef.setInput('environment', env);
   const root = () => fixture.nativeElement as HTMLElement;
   const settle = async () => {
@@ -127,6 +127,17 @@ describe("a Git application's shipkeep.yml, edited here (#214)", () => {
     await page.settle();
     expect(page.editor()?.value).toBe(TEXT);
     expect(page.text()).toContain('The application runs this file, at commit a1b2c3d.');
+  });
+
+  it('reads nothing while the branch does not have the file yet (ADR 0039)', async () => {
+    const { repository } = application;
+    if (!repository) throw new Error('no repository');
+    const pendingFile = { state: 'proposed', refusal: null, pullRequestUrl: null } as const;
+    const page = setup(file(), { ...application, repository: { ...repository, pendingFile } });
+    await page.settle();
+    expect(page.api.repositoryConfig).not.toHaveBeenCalled();
+    expect(page.editor()).toBeNull();
+    expect(page.text()).toContain('main does not have this file yet.');
   });
 
   it('says when the file changed in the repository, or is not valid for this application', async () => {

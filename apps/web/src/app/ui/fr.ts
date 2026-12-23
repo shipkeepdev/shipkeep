@@ -3032,6 +3032,11 @@ export const FR: Readonly<Record<string, string>> = {
   'Its Dockerfile keeps files there. In a volume, they outlive each deployment, which then stops the application for a moment':
     'Son Dockerfile garde des fichiers à cet endroit. Dans un volume, ils survivent à chaque déploiement, qui arrête alors l’application un instant',
   'Keep {path} in a volume': 'Garder {path} dans un volume',
+  'in a volume': 'dans un volume',
+  'lost at each deployment': 'perdu à chaque déploiement',
+  'the root': 'la racine',
+  'Its shipkeep.yml has another name?': 'Son shipkeep.yml a un autre nom ?',
+  'Give its path': 'Indiquez son chemin',
   '{n} name or path that shipkeep.yml cannot hold was left out.':
     '{n} nom ou chemin que shipkeep.yml ne peut pas contenir a été écarté.',
   '{n} names or paths that shipkeep.yml cannot hold were left out.':
