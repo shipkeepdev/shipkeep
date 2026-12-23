@@ -41,7 +41,7 @@ The milestones below describe the whole MVP. The first stable version ships part
 - Managed databases: PostgreSQL, MySQL, MariaDB, MongoDB and Redis (M5.1). An application reaches a database on the same server; from another server, where the private network is up.
 - Backups of databases and volumes to the user's own S3 storage, and their restore on any server (M5.2, M5.3).
 - One-click deployment from a repository (M3.9).
-- An MCP server in the CLI (#928).
+- An MCP server in the CLI (M3.10).
 
 **Out of scope, kept for later at `priority:P2`:**
 
@@ -62,7 +62,7 @@ The milestones below describe the whole MVP. The first stable version ships part
 | 5    | Real-server acceptance, control plane backup, upgrades                           | #200, #202, #18, #216, #239, #352, #377, #231, #240 | Real servers and the domain; #231 lands before #240          |
 | 6    | Hardening and documentation (M10.2, M10.4)                                       | #244, #246                                          | Nothing                                                      |
 | 7    | Volumes, databases, backups and restores (M5.0 to M5.3, ADR 0038)                | #732, #228, #229, #230                              | A bucket and step 5's servers                                |
-| 8    | One-click deployment (M3.9, ADR 0039), then the MCP server                       | #927, #928                                          | Nothing                                                      |
+| 8    | One-click deployment (M3.9, ADR 0039), then the MCP server (M3.10, ADR 0040)     | #927, #928                                          | Nothing                                                      |
 
 **Releases:** `v0.1.0-beta.1` once steps 1 to 4 are merged, then a release candidate, `v0.1.0-rc.1`, once step 5 has passed on real servers, step 6 is merged, step 7 is merged and accepted on a real server with a real bucket, and step 8 is merged and accepted on a fresh installation. Until then, betas carry step 7 as it lands. People outside the project then try the release candidate on their own servers for a few days ([Test a prerelease](https://docs.shipkeep.dev/start/test-a-prerelease/)), and `v0.1.0` follows once no blocking bug they found is open; a blocking bug gets its fix in a new release candidate first. The maintainer decided this on 2026-12-21. Each tag needs the maintainer's go-ahead.
 
@@ -371,6 +371,11 @@ What anyone needs to run Shipkeep for other people ([ADR 0037](adr/0037-shipkeep
   - [x] **M3.9f** The operation that creates the project, the environment, the application and its file, then deploys that commit. Writing the file again after a refusal or a closed pull request.
   - [ ] **M3.9g** The screen: what was found, what is left to fill in, one confirmation.
   - [ ] **M3.9h** Documentation and acceptance.
+- [ ] **M3.10 MCP server in the CLI** (C). Depends: M3.9. Issue #928. [ADR 0040](adr/0040-mcp-server-in-the-cli.md) holds the design.
+  - [ ] **M3.10a** The API: a token reads its own scopes, the list of servers and a proposed configuration accept a token, and the audit log says what came through the CLI or through an assistant.
+  - [ ] **M3.10b** `shipkeep mcp`: the tools that read.
+  - [ ] **M3.10c** The tools that change something, and the request of a deletion.
+  - [ ] **M3.10d** Documentation, threat model and acceptance on a real server.
   - Acceptance: from a fresh installation with GitHub connected, a Dockerfile, a Node.js and a Python repository without `shipkeep.yml` each answer over the web, without a file written by hand and without touching DNS.
 
 ## M4. Networking and multi-node
