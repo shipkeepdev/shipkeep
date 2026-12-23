@@ -121,7 +121,7 @@ describe('server page (#264)', () => {
     expect(table).toContain('0.25');
     expect(table).toContain('256 MiB');
     expect(table).toContain('running');
-    expect(table).not.toContain('Only the first 200 replicas are listed.');
+    expect(table).not.toContain('Only the first 200 replicas are counted.');
   });
 
   it('sets its public addresses from its own page, not only from the list', async () => {
@@ -221,7 +221,7 @@ describe('server page (#264)', () => {
     expect(element().textContent).toContain('8 Gio');
     await open(`/orgs/${ORG}/servers/${NODE}?section=resources`);
     expect(element().textContent).toContain('Aucune réplique ne tourne sur ce serveur.');
-    expect(element().textContent).toContain('Seules les 200 premières répliques sont listées.');
+    expect(element().textContent).toContain('Seules les 200 premières répliques sont comptées.');
     // A quarter of a core, with the French decimal comma.
     routes[`GET ${BASE}/nodes/${NODE}/replicas`] = () =>
       json({ items: [replica], truncated: false });
@@ -230,6 +230,20 @@ describe('server page (#264)', () => {
     expect(element().textContent).toContain('0,25');
     expect(element().textContent).toContain('256 Mio');
     expect(element().textContent).not.toContain('0.25');
+  });
+
+  it('lists an application once, however many replicas it has', async () => {
+    routes[`GET ${BASE}/nodes/${NODE}/replicas`] = () =>
+      json({
+        items: [replica, { ...replica, id: 'second', replica: 1, state: 'exited' }],
+        truncated: false,
+      });
+    await open(`/orgs/${ORG}/servers/${NODE}?section=resources`);
+    const names = [...element().querySelectorAll('a')].filter((a) => a.textContent === 'shop-web');
+    expect(names).toHaveLength(1);
+    expect(element().textContent).toContain('1 of 2 replicas running');
+    expect(element().textContent).toContain('exited');
+    expect(element().textContent).toContain('512 MiB');
   });
 
   it('says when the server is not there', async () => {

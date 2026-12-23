@@ -2380,10 +2380,10 @@ export const FR: Readonly<Record<string, string>> = {
   Agent: 'Agent',
   'The agent log is not shown here yet. Each application lists the actions its agent ran.':
     "Le journal de l'agent n'est pas encore affiché ici. Chaque application liste les actions que son agent a exécutées.",
-  'Replicas placed on this server, as its agent last reported them.':
-    'Les répliques placées sur ce serveur, telles que son agent les a signalées en dernier.',
+  'The applications with replicas on this server, as its agent last reported them. CPU and memory are what those replicas reserve together.':
+    'Les applications qui ont des répliques sur ce serveur, telles que son agent les a signalées en dernier. Le processeur et la mémoire sont ce que ces répliques réservent ensemble.',
   'No replica runs on this server.': 'Aucune réplique ne tourne sur ce serveur.',
-  'Only the first 200 replicas are listed.': 'Seules les 200 premières répliques sont listées.',
+  'Only the first 200 replicas are counted.': 'Seules les 200 premières répliques sont comptées.',
   'Not reported': 'Non signalé',
   Enrolled: 'Inscrit le',
   '{cpu} reserved for the control plane': '{cpu} réservé au plan de contrôle',
