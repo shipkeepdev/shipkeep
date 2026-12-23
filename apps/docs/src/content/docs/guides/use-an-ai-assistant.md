@@ -1,8 +1,6 @@
 ---
 title: Use an AI assistant
 description: Let Claude Code, Cursor or another assistant deploy your project to your servers, explain a failed deployment and roll back, over the Model Context Protocol.
-sidebar:
-  order: 1.5
 ---
 
 The `shipkeep` CLI holds a server for the [Model Context Protocol](https://modelcontextprotocol.io) (MCP), which most coding assistants speak. Yours can then deploy the project you are working on, say why a deployment failed, and return to the release before.

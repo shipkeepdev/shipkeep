@@ -1,9 +1,6 @@
 ---
 title: Install on an is*hosting VPS
 description: Order a VPS at is*hosting, point a domain at it, install Shipkeep on that single machine, and deploy a first application.
-sidebar:
-  label: Install on is*hosting
-  order: 7
 ---
 
 This guide goes from an empty order form to an application served over HTTPS, on one is\*hosting VPS that runs both the control plane and your applications. [Install](/start/install/) stays the reference, for any provider: this page adds what is particular to this one.
@@ -20,21 +17,21 @@ is\*hosting provides the server this guide was written on, and the link to order
 
 ## 1. Order the server
 
-Open <a href="https://ishosting.com/affiliate/ODM1MyM2" rel="sponsored noopener">is\*hosting</a> (affiliate link), go to **Virtual Private Servers**, and configure a Linux VPS:
+Open <a href="https://ishosting.com/affiliate/ODM1MyM2" rel="sponsored noopener">is\*hosting</a> (affiliate link), open its **VPS** page, and configure a Linux VPS:
 
-| Setting          | Choose                           | Why                                                                                                            |
-| ---------------- | -------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| Plan             | **Medium** (3 vCPU, 4 GB, 40 GB) | One machine for everything needs at least 2 CPUs and 3 GiB of memory. 1 GiB and half a CPU stay for Shipkeep.  |
-| Location         | The one closest to your visitors | Shipkeep does not depend on it.                                                                                |
-| Operating system | **Ubuntu 24.04**, plain          | It is the system the installer supports. The menu can start on an older version, so check it before you order. |
-| Control panel    | None                             | A hosting panel takes ports 80 and 443, which Shipkeep needs. The same goes for the ready-made images.         |
-| IPv4 address     | The one included                 | Visitors and Let's Encrypt reach the server through it.                                                        |
+| Setting          | Choose                           | Why                                                                                                                                                                      |
+| ---------------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Plan             | **Medium** (3 vCPU, 4 GB, 40 GB) | One machine for everything needs at least 2 CPUs and 3 GiB of memory. 1 GiB and half a CPU stay for Shipkeep. Medium exists with Xeon or Ryzen processors: either works. |
+| Location         | The one closest to your visitors | Shipkeep does not depend on it.                                                                                                                                          |
+| Operating system | **Ubuntu 24.04**, plain          | It is the system the installer supports. The menu can start on an older version, so check it before you order.                                                           |
+| Control panel    | None                             | A hosting panel takes ports 80 and 443, which Shipkeep needs. The same goes for the ready-made images.                                                                   |
+| IPv4 address     | **One, always**                  | It is an option of the plan. Without it, most visitors cannot reach your applications.                                                                                   |
 
 New is\*hosting customers get 20% off their first VPS with the code `SHIPKEEP20`.
 
 ## 2. Sign in to the server
 
-Once the server is ready, its address and its user are in your client area. The user of our server was `root`. Copy your SSH key to it, so that you no longer need the password:
+Once the server is ready, its address, its user and its password are in your client area. The user of our server was `root`. Copy your SSH key to it, so that you no longer need the password:
 
 ```sh
 ssh-copy-id root@<server address>
@@ -86,6 +83,8 @@ getent ahostsv4 shipkeep.example.com
 
 The installer adds Docker, starts the control plane, makes the machine its own first server, and waits for the HTTPS certificate. On our server it took 4 minutes, and ended with `Shipkeep is running at https://…`.
 
+If it stops, it says why, and [Troubleshooting](/start/install/#troubleshooting) has the usual reasons. The most common one is a DNS name that does not point at the server yet.
+
 ## 5. Sign in and save the key
 
 1. Open `https://shipkeep.example.com` and sign in.
@@ -100,6 +99,7 @@ A Medium leaves room for several small applications. Give each one its [`resourc
 
 ## 7. Keep it safe
 
+- **Turn off password sign-in over SSH** once your key works, as the [Ubuntu documentation](https://documentation.ubuntu.com/server/how-to/security/openssh-server/) says. Shipkeep itself never signs in over SSH.
 - **Back up off the server,** to an S3-compatible storage at another provider: a copy kept on the same VPS goes away with it. There are two kinds, and you need both.
   - [Nightly backups](/start/install/#nightly-backups) save Shipkeep itself: its settings, its users and its secrets.
   - [Backups of databases and volumes](/guides/back-up-and-restore/) save what your applications store. The nightly ones do not hold it.
@@ -112,7 +112,7 @@ On 21 and 22 December 2026, on a Medium VPS in Germany (Ubuntu 24.04, IPv4 only)
 
 - the installation from the bundle of `v0.1.0-beta.5`, in 3 minutes 54 seconds, with its public certificate;
 - the upgrade to `0.1.0-beta.6` from the web interface, in 30 seconds, of which the interface was unavailable for about 14 while the application kept answering;
-- an upgrade whose service we killed during its check, then started again by hand: it put the previous release back in 20 seconds. The service of `0.1.0-beta.7` or later starts again by itself, and [Upgrade](/start/install/#upgrade) says how an older installation gets it;
+- an upgrade cut in the middle on purpose, then started again by hand: it put the previous release back in 20 seconds, with nothing lost. Since `0.1.0-beta.7`, it starts again by itself;
 - a restart of the server, after which everything answered again within 42 seconds.
 
 If something differs on yours, open a [test report](https://github.com/shipkeepdev/shipkeep/issues/new?template=test-report.yml).

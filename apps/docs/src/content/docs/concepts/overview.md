@@ -50,7 +50,7 @@ The routes live on the servers. If the control plane goes down, applications kee
 
 ## Private network between servers
 
-This part is being built ([ADR 0033](https://github.com/shipkeepdev/shipkeep/blob/main/docs/adr/0033-wireguard-mesh.md), [ADR 0034](https://github.com/shipkeepdev/shipkeep/blob/main/docs/adr/0034-private-traffic-between-servers.md)). It arrived after `v0.1.0-beta.2`, and has not run on real servers yet.
+New in `v0.1.0-beta.3` ([ADR 0033](https://github.com/shipkeepdev/shipkeep/blob/main/docs/adr/0033-wireguard-mesh.md), [ADR 0034](https://github.com/shipkeepdev/shipkeep/blob/main/docs/adr/0034-private-traffic-between-servers.md)). It ran between two servers of a test lab, not yet between real servers.
 
 - The servers of an organization are joined in a WireGuard network. They need UDP port 51820 open between them, as [Add a server](/start/install/#add-a-server) says.
 - The containers of one environment reach each other across servers by name, as `<application>.<environment>.<project>.internal`.
@@ -64,8 +64,12 @@ Secrets are set per environment, by name, and are write-only: nobody reads a val
 
 ## Roles and safety
 
-- Organization roles are `owner`, `admin` and `member`. Members get `admin`, `developer` or `viewer` on a project or an environment.
+- Organization roles are `owner`, `admin` and `member`. Members get `admin`, `developer` or `viewer` on a project or an environment. [People and roles](/guides/people-and-roles/) says what each one may do.
 - Only an owner connects the organization's GitHub App.
 - Every change is recorded in the audit log, with who made it.
 - Anything destructive, such as deleting an application or removing a server, asks you to confirm it by typing its name.
-- API tokens carry scopes, which can only narrow what their owner may do.
+- [API tokens](/guides/account-and-tokens/#create-an-api-token) carry scopes, which can only narrow what their owner may do.
+
+## What is not there yet
+
+Failover between servers, preview environments, alerts and notifications, variables shared between environments and Compose applications are planned. The menu lists some of them under **Coming soon**. The [roadmap](https://github.com/shipkeepdev/shipkeep/blob/main/docs/PLAN.md) says what comes in which order.

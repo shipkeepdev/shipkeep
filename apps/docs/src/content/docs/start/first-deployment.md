@@ -48,7 +48,7 @@ Applications live in an environment, inside a project. Only a deployment from Gi
 
 ## 3. Deploy it
 
-Creating the application deploys it at once, and that deployment's page opens. Each step shows as it happens. To deploy again later, select **Application** on that page, then **Deploy** on the application's page. Its **Deployments** tab lists every deployment, and **Details** opens one's timeline, with the action each server ran:
+Creating the application deploys it at once, and that deployment's page opens. Each step shows as it happens, and **Cancel deployment** stops it. To deploy again later, select **Application** on that page, then **Deploy** on the application's page. Its **Deployments** tab lists every deployment, and **Details** opens one's timeline, with the action each server ran:
 
 1. **Queued**: the image tag is resolved to a digest.
 2. **Placement**: the replicas are placed on servers with room for them.
@@ -66,14 +66,14 @@ For an address without a DNS record for each application, set the server's **Dom
 
 1. On a public DNS server, point the domain at the server's public address, with an `A` or `AAAA` record. The server must answer on ports 80 and 443.
 2. On **Servers**, an administrator records that address under **Public address**, with **Set**, then **Save addresses**. The **Domains** section of the application's **Configuration** tab then tells whether the domain points at a server that runs it.
-3. On the application's **Configuration** tab, select **Edit shipkeep.yml** and add the domain:
+3. On the application's **Configuration** tab, open **Domains**, then **Edit settings**, and **Add a domain**. Select **Review changes**, **Save configuration**, then **Deploy**. Saving alone does not apply a change. In the file, it reads:
 
    ```yaml
    domains:
      - shop.example.com
    ```
 
-   Then **Review changes**, **Save configuration**, and **Deploy**. Saving alone does not apply a change.
+[Change an application](/guides/change-an-application/) says how the other settings work.
 
 Caddy obtains the certificate from Let's Encrypt once the domain answers, and renews it about 30 days before it expires. Wildcard domains are not supported yet.
 
@@ -82,7 +82,7 @@ Caddy obtains the certificate from Let's Encrypt once the domain answers, and re
 Secrets belong to the environment, and an application names the ones it uses:
 
 1. On the environment's page, open **Variables and secrets**. Give a **Name**, such as `DATABASE_URL`, and a **Value**, then **Set secret**. A value can never be read back, only replaced.
-2. List the names in `shipkeep.yml`, save, and deploy:
+2. On the application's **Configuration** tab, under **Variables and secrets**, **Add a secret** with that name, save, and deploy. In the file, it reads:
 
    ```yaml
    secrets:

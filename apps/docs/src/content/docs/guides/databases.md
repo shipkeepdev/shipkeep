@@ -1,13 +1,11 @@
 ---
 title: Databases
 description: Create a PostgreSQL, MySQL, MariaDB, Redis or MongoDB database, connect your application to it, then resize it, update it, change its password or delete it.
-sidebar:
-  order: 2
 ---
 
 Shipkeep runs databases on your servers, next to your applications. Each one is a container of the engine's official image, with a volume for its data. Shipkeep makes its password, gives it to the applications that need it, and [backs the data up](/guides/back-up-and-restore/) to a storage of yours.
 
-:::note[New, and not tried on real servers yet]
+:::note[What has been tested]
 New in `v0.1.0-beta.4`. It is tested with real engines, a real Docker and an S3 storage, in continuous integration. With `v0.1.0-beta.6`, on a real server with a real S3-compatible bucket, every engine was backed up; PostgreSQL was restored into a new database and in place, MySQL, MariaDB and Redis in place, and MongoDB into a new database, each read back with what it held at the backup.
 :::
 
@@ -81,6 +79,15 @@ MariaDB uses `mysql://` too. The **Connection** section of the database's page h
 An application and its databases run on the same server, unless your servers are joined by the [private network](/concepts/overview/#private-network-between-servers). When they cannot share one, the deployment fails and says why.
 
 Shipkeep opens no terminal in a database yet. To run SQL by hand, open the **Terminal** of an application that uses the database and has a client in its image, such as `psql "$DATABASE_URL"`.
+
+## Start, stop and watch it
+
+The database's page has **Restart** at the top, and **Stop** under **Danger zone**. A stopped database keeps its data, its address, its password and its place on the server: **Start** brings it back. The applications that use it lose their connection meanwhile.
+
+- **Logs** shows what the engine writes, with a search. Lines are kept for 30 days.
+- **Metrics** draws its CPU and its memory, and **Storage** says how full its disk is.
+
+With the CLI: `shipkeep db list`, then `shipkeep db stop orders-db`, `db start` or `db restart`.
 
 ## When the disk fills up
 

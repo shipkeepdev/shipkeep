@@ -1,8 +1,6 @@
 ---
 title: Restore by hand
 description: Open a backup without Shipkeep, with the recovery key and the age program, then restore a PostgreSQL, MySQL, MariaDB, Redis or MongoDB database, or the files of a volume.
-sidebar:
-  order: 5
 ---
 
 Use this page when the control plane is lost. As long as it runs, [Back up and restore](/guides/back-up-and-restore/) does all of this for you.

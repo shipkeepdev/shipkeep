@@ -1,15 +1,13 @@
 ---
 title: Keep files
 description: Give an application volumes that outlive its containers, back them up, restore them, and move the application to another server.
-sidebar:
-  order: 4
 ---
 
 What a container writes is lost when it is replaced, at the next deployment. To keep files, such as uploads, give the application a volume.
 
 For a database, do not use a volume of your own: [create a database](/guides/databases/) instead. The files of a running database are no good backup of it.
 
-:::note[New, and not tried on real servers yet]
+:::note[What has been tested]
 New in `v0.1.0-beta.4`. It is tested with real engines, a real Docker and an S3 storage, in continuous integration. With `v0.1.0-beta.6`, on a real server with a real S3-compatible bucket, a volume was backed up and restored in place, with the same files byte for byte.
 :::
 

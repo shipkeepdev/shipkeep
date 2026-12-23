@@ -1,15 +1,13 @@
 ---
 title: Back up and restore
 description: Connect an S3 storage, back your databases up on a schedule, restore one into a new database or in place, and test the backups every week.
-sidebar:
-  order: 3
 ---
 
 Shipkeep backs your databases up to an S3 storage of yours. Each backup is encrypted on the server of the database, before it leaves it. The storage only holds encrypted files, and your servers never get its access key.
 
 This page is about databases. For the files of an application, see [Keep files](/guides/application-volumes/). To back up Shipkeep itself, see [Back up](/start/install/#back-up-and-restore).
 
-:::note[New, and not tried on real servers yet]
+:::note[What has been tested]
 New in `v0.1.0-beta.4`. It is tested with real engines, a real Docker and an S3 storage, in continuous integration. With `v0.1.0-beta.6`, on a real server with a real S3-compatible bucket, every engine was backed up; PostgreSQL was restored into a new database and in place, MySQL, MariaDB and Redis in place, and MongoDB into a new database, each read back with what it held at the backup.
 :::
 
@@ -31,7 +29,9 @@ Then, as an owner or an administrator of the organization:
 3. Give the **Access key ID** and the **Secret key**.
 4. Select **Test and save**. Shipkeep writes a small object, reads it back and deletes it. If a permission is missing, it says which one.
 
-The first storage becomes the default one, where every backup goes.
+The first storage becomes the default one, where every backup goes. With several, **Make default** on another one sends the next backups there. Those already made stay where they are, and can still be restored.
+
+If the test cannot find the bucket, the provider may want it in the host name: tick **The provider wants the bucket in the host name (virtual-hosted style)**.
 
 ### Save the recovery key
 

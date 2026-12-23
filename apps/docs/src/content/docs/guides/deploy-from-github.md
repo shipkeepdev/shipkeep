@@ -1,8 +1,6 @@
 ---
 title: Deploy from GitHub
 description: Connect GitHub, choose a repository, and deploy it with one confirmation. Shipkeep proposes the shipkeep.yml, then deploys each push to its branch.
-sidebar:
-  order: 1
 ---
 
 Choose a repository: Shipkeep reads it, proposes the `shipkeep.yml` it lacks, and deploys it. The file then lives in the repository. Shipkeep builds the image from there, deploys each push to the branch, and writes a change made in the web UI back, as a pull request or a commit.

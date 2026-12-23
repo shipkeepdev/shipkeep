@@ -1,11 +1,9 @@
 ---
 title: Move an application to Shipkeep
 description: Move an application from Docker Compose, Coolify or another platform to Shipkeep, by hand, then switch its domain.
-sidebar:
-  order: 6
 ---
 
-Shipkeep runs container images, and builds them from GitHub repositories. An application moves when it runs from an image or builds from a GitHub repository, and keeps its data in files, on a [volume](#4-move-its-files), in a [database](/guides/databases/), or in an object store it reaches over the network. An import from Coolify that does this for you is planned. To move an application between two servers of Shipkeep, see [Keep files](/guides/application-volumes/#move-to-another-server).
+An application moves when it runs from an image or builds from a GitHub repository, and keeps its data in files, on a [volume](#4-move-its-files), in a [database](/guides/databases/), or in an object store it reaches over the network. An import from Coolify that does this for you is planned. To move an application between two servers of Shipkeep, see [Keep files](/guides/application-volumes/#move-to-another-server).
 
 :::caution[What cannot move yet]
 

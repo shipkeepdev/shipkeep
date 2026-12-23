@@ -43,12 +43,38 @@ export default defineConfig({
           items: [
             { label: 'Introduction', slug: 'index' },
             { label: 'Install', slug: 'start/install' },
+            { label: 'Install on is*hosting', slug: 'guides/install-on-ishosting' },
             { label: 'First deployment', slug: 'start/first-deployment' },
+            { label: 'Concepts', slug: 'concepts/overview' },
             { label: 'Test a prerelease', slug: 'start/test-a-prerelease' },
           ],
         },
-        { label: 'Concepts', items: [{ autogenerate: { directory: 'concepts' } }] },
-        { label: 'Guides', items: [{ autogenerate: { directory: 'guides' } }] },
+        {
+          label: 'Applications',
+          items: [
+            { label: 'Deploy from GitHub', slug: 'guides/deploy-from-github' },
+            { label: 'Use an AI assistant', slug: 'guides/use-an-ai-assistant' },
+            { label: 'Change an application', slug: 'guides/change-an-application' },
+            { label: 'Watch an application', slug: 'guides/watch-an-application' },
+            { label: 'Keep files', slug: 'guides/application-volumes' },
+            { label: 'Move an application', slug: 'guides/move-an-application' },
+          ],
+        },
+        {
+          label: 'Databases and backups',
+          items: [
+            { label: 'Databases', slug: 'guides/databases' },
+            { label: 'Back up and restore', slug: 'guides/back-up-and-restore' },
+            { label: 'Restore without Shipkeep', slug: 'guides/restore-by-hand' },
+          ],
+        },
+        {
+          label: 'People and access',
+          items: [
+            { label: 'People and roles', slug: 'guides/people-and-roles' },
+            { label: 'Your account and API tokens', slug: 'guides/account-and-tokens' },
+          ],
+        },
         {
           label: 'Reference',
           items: [
