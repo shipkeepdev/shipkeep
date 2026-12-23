@@ -174,6 +174,7 @@ describe('application domains over HTTP', () => {
             nodeId,
             container: 'sk-moving-from-0',
             port: 3000,
+            route: { hosts: [], tls: 'auto' },
             cpuMillis: 0,
             memoryBytes: 0,
           },
@@ -330,6 +331,7 @@ describe('application domains over HTTP', () => {
             nodeId,
             container: 'sk-relisted-0',
             port: 3000,
+            route: { hosts: [], tls: 'auto' },
             cpuMillis: 0,
             memoryBytes: 0,
           },
@@ -411,19 +413,25 @@ describe('application domains over HTTP', () => {
       .expect(201);
     const releaseId = (queued.body as { release: { id: string } }).release.id;
     const place = (index: number, nodeId: string, container: string) =>
-      fixture.app
-        .get(PrismaUnitOfWork)
-        .runTenant(fixture.organizationId, () =>
-          fixture.app
-            .get<PipelineStore>(PIPELINE_STORE)
-            .place(
-              fixture.organizationId,
-              applicationId,
-              releaseId,
-              [{ index, nodeId, container, port: 3000, cpuMillis: 0, memoryBytes: 0 }],
-              new Date(),
-            ),
-        );
+      fixture.app.get(PrismaUnitOfWork).runTenant(fixture.organizationId, () =>
+        fixture.app.get<PipelineStore>(PIPELINE_STORE).place(
+          fixture.organizationId,
+          applicationId,
+          releaseId,
+          [
+            {
+              index,
+              nodeId,
+              container,
+              port: 3000,
+              route: { hosts: [], tls: 'auto' },
+              cpuMillis: 0,
+              memoryBytes: 0,
+            },
+          ],
+          new Date(),
+        ),
+      );
     const observe = (nodeId: string, name: string, state: ContainerStatus_State) =>
       fixture.app
         .get(AllocationObservations)

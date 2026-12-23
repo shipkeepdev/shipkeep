@@ -56,6 +56,7 @@ describe('private addresses with PostgreSQL', () => {
           nodeId,
           container: `sk-${name}-0123456789ab-r1-${String(index)}`,
           port: 80,
+          route: { hosts: [], tls: 'auto' },
           cpuMillis: 0,
           memoryBytes: 0,
         })),

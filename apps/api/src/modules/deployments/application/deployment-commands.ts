@@ -481,7 +481,8 @@ export class DeploymentCommands {
         const release = await this.store.release(application.id, placed.releaseId);
         if (!release) throw new NotFoundError('release');
         if (change === 'enter') {
-          if (!release.config.domains?.length) throw maintenanceWithoutDomain();
+          const placements = await this.pipeline.allocations(application.id);
+          if (!placements.some(({ route }) => route.hosts.length)) throw maintenanceWithoutDomain();
           const hosting = new Set(replicas.map((replica) => replica.nodeId));
           const outdated = (await this.pipeline.nodes(application.organizationId)).filter(
             (node) => hosting.has(node.id) && !servesMaintenancePage(node.facts['agent_version']),

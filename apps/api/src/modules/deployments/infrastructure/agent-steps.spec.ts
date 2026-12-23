@@ -247,6 +247,7 @@ describe('agentAction', () => {
         step('upsert_route', {
           routeId: 'app',
           hosts: ['api.acme.example.com'],
+          tls: 'auto',
           upstreams: [{ container: container.name, port: 3000 }],
           drainMs: 30_000,
         }),

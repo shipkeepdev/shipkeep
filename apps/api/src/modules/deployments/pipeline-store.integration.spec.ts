@@ -57,6 +57,7 @@ describe('pipeline store', () => {
       nodeId,
       container: 'sk-billing-api-0123456789ab-r1-0',
       port: 3000,
+      route: { hosts: [], tls: 'auto' as const },
       cpuMillis: 500,
       memoryBytes: 2 ** 29,
     };
@@ -153,6 +154,7 @@ describe('pipeline store', () => {
       nodeId: node,
       container: name,
       port: 3000,
+      route: { hosts: [], tls: 'auto' as const },
       cpuMillis: 100,
       memoryBytes: 2 ** 27,
     });

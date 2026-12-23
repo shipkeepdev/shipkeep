@@ -955,6 +955,7 @@ describe('DeploymentPipeline', () => {
       nodeId: NODE,
       container: 'sk-billing-api-0123456789ab-r0-0',
       port: 3000,
+      route: { hosts: config.domains ?? [], tls: 'auto' },
       ...DEFAULT_LIMITS,
     };
 
@@ -1150,6 +1151,7 @@ describe('DeploymentPipeline', () => {
       nodeId,
       container: `sk-billing-api-0123456789ab-r1-${String(index)}`,
       port: 3000,
+      route: { hosts: config.domains ?? [], tls: 'auto' },
       ...DEFAULT_LIMITS,
     });
 
@@ -1372,6 +1374,7 @@ describe('DeploymentPipeline', () => {
       nodeId,
       container: `sk-billing-api-0123456789ab-r0-${String(index)}`,
       port: 3000,
+      route: { hosts: ['old.acme.example.com'], tls: 'auto' },
       ...DEFAULT_LIMITS,
     });
     const recreating = (options: Parameters<typeof world>[0] = {}) =>

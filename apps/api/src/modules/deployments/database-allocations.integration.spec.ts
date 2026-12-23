@@ -73,6 +73,7 @@ describe('the allocation of a database with PostgreSQL', () => {
             nodeId,
             container: REPLICA,
             port: 80,
+            route: { hosts: [], tls: 'auto' },
             cpuMillis: 500,
             memoryBytes: 2 ** 29,
           },

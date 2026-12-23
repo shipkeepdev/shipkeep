@@ -50,6 +50,7 @@ describe('a server and its replicas over HTTP', () => {
           nodeId,
           container,
           port: 80,
+          route: { hosts: [], tls: 'auto' },
           cpuMillis: 250,
           memoryBytes: 268_435_456,
         })),

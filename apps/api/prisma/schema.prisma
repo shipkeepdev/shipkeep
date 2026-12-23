@@ -1101,6 +1101,10 @@ model Allocation {
   replica        Int
   container      String                 @db.VarChar(63)
   port           Int
+  /// What its server's route answers to for the application; empty without a route (ADR 0039).
+  routeHosts     String[]               @default([]) @map("route_hosts") @db.VarChar(253)
+  /// `auto` for HTTPS, `off` for a test address in plain HTTP.
+  routeTls       String                 @default("auto") @map("route_tls") @db.VarChar(8)
   cpuMillis      Int                    @map("cpu_millis")
   memoryBytes    BigInt                 @map("memory_bytes")
   state          String                 @db.VarChar(16)

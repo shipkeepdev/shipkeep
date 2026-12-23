@@ -408,9 +408,8 @@ export class DeploymentPipeline {
     const previous = replaced.filter((a) => !a.serverRemoved);
     const ownReplicas =
       stopping || maintenance ? [] : allocations.filter((a) => a.releaseId === release.id);
-    // The route before this deployment matched the hostnames of the release it served: the newest
-    // of the previous replicas', read from that release, which never changes (issue #485). A
-    // maintenance change keeps the release, and so its hostnames.
+    // The release that serves: the newest of the previous replicas'. Their routes are the ones to
+    // put back (issue #485). A maintenance change keeps the release.
     const servedBy = maintenance ? release : await this.newestRelease(previous, release.id);
     const restoring =
       deployment.trigger === 'restore' ? await this.restoring.volumes.of(deployment.id) : [];
@@ -447,7 +446,6 @@ export class DeploymentPipeline {
           ? ownReplicas.filter((a) => !a.serverRemoved)
           : ownReplicas,
         previous,
-        previousHosts: [...(servedBy?.config.domains ?? [])],
         serving: previous.filter((a) => a.releaseId === servedBy?.id),
         servingHealth: servedBy ? servingHealth(servedBy) : null,
         volumes: releaseVolumes(release.config, volumes, ownReplicas[0]?.nodeId, restoring),
@@ -517,6 +515,7 @@ export class DeploymentPipeline {
         nodeId: node.id,
         container: containerName(application, context.release.number, index),
         port: config.run?.port ?? 0,
+        route: { hosts: config.domains ?? [], tls: 'auto' as const },
         // What placement reserved, which is also what the container plan enforces.
         ...placed.resources,
       }));

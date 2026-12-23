@@ -4,6 +4,7 @@ import { advance, type DeploymentState, stop } from '@shipkeep/domain';
 import { containerName } from './container-plan';
 import {
   type Allocation,
+  type Route,
   type PipelineContext,
   type PipelineStep,
   plan,
@@ -56,9 +57,10 @@ const minimal: ShipkeepConfig = {
 };
 
 /** The release serving before the deployment: one replica on NODES[0], one on OLD_NODE. */
+const NONE = { hosts: [], tls: 'auto' } as const;
 const previous: Allocation[] = [
-  { index: 0, nodeId: NODES[0], container: containerName(APP, 1, 0), port: 3000 },
-  { index: 1, nodeId: OLD_NODE, container: containerName(APP, 1, 1), port: 3000 },
+  { index: 0, nodeId: NODES[0], container: containerName(APP, 1, 0), port: 3000, route: NONE },
+  { index: 1, nodeId: OLD_NODE, container: containerName(APP, 1, 1), port: 3000, route: NONE },
 ];
 
 interface World {
@@ -72,8 +74,8 @@ interface World {
   routes: Map<string, string[]>;
   /** The hostnames each node's route matches: a restored route must match the previous ones. */
   hosts: Map<string, string[]>;
-  /** The domains of the release serving before the deployment. */
-  previousHosts: string[];
+  /** The replicas that serve before the deployment, with the route recorded for them. */
+  previous: Allocation[];
   stopped: Set<string>;
   executed: PipelineStep[];
   states: DeploymentState[];
@@ -92,9 +94,8 @@ function context(world: World, config: ShipkeepConfig): PipelineContext {
       commitSha: world.commit,
     },
     allocations: world.allocations,
-    previous,
-    previousHosts: world.previousHosts,
-    serving: previous,
+    previous: world.previous,
+    serving: world.previous,
     servingHealth: null,
     volumes: [],
     steps: world.steps,
@@ -147,6 +148,11 @@ function simulate(
   serving: 'replicas' | 'page' = 'replicas',
   /** The domains of the release serving before the deployment: by default, the same ones. */
   previousHosts: string[] = config.domains ?? [],
+  /** What the servers route, where it depends on them: by default, the domains, in HTTPS. */
+  routeOn: (nodeId: string, release: 1 | 2) => Route = (_, release) => ({
+    hosts: release === 1 ? previousHosts : (config.domains ?? []),
+    tls: 'auto',
+  }),
 ) {
   const world: World = {
     deployment: {
@@ -183,7 +189,10 @@ function simulate(
           ]
         : [],
     ),
-    previousHosts,
+    previous: previous.map((replica) => ({
+      ...replica,
+      route: routeOn(replica.nodeId, 1),
+    })),
     stopped: new Set(),
     executed: [],
     states: ['queued'],
@@ -200,12 +209,16 @@ function simulate(
         world.pinned = `${REGISTRY}/${APP.id}@${decision.digest}`;
         break;
       case 'place':
-        world.allocations = Array.from({ length: decision.replicas }, (_, index) => ({
-          index,
-          nodeId: NODES[index % NODES.length] ?? NODES[0],
-          container: containerName(APP, 2, index),
-          port: config.run?.port ?? 0,
-        }));
+        world.allocations = Array.from({ length: decision.replicas }, (_, index) => {
+          const nodeId = NODES[index % NODES.length] ?? NODES[0];
+          return {
+            index,
+            nodeId,
+            container: containerName(APP, 2, index),
+            port: config.run?.port ?? 0,
+            route: routeOn(nodeId, 2),
+          };
+        });
         break;
       case 'run':
         if (!decision.steps.length) throw new Error('the simulation never leaves steps in flight');
@@ -661,6 +674,56 @@ describe('deployment pipeline', () => {
     expect(Object.fromEntries(world.routes)).toEqual({
       [NODES[0]]: [previous[0]?.container],
       [OLD_NODE]: [previous[1]?.container],
+    });
+  });
+
+  // ADR 0039: an automatic address depends on the server, and a test one is not encrypted.
+  describe('with a route of its own on each server', () => {
+    const routeOn = (nodeId: string, release: 1 | 2): Route =>
+      nodeId === NODES[0]
+        ? { hosts: [`r${String(release)}.apps.example.com`], tls: 'auto' }
+        : { hosts: release === 1 ? ['web.203-0-113-7.sslip.io'] : [], tls: 'off' };
+    const sent = (world: World) =>
+      world.executed.flatMap((step) =>
+        step.kind === 'upsert_route'
+          ? [[step.nodeId, step.hosts, step.tls]]
+          : step.kind === 'remove_route'
+            ? [[step.nodeId]]
+            : [],
+      );
+
+    it('gives each server its own, and removes the one a server no longer has', () => {
+      const world = simulate(
+        { ...full, domains: [] },
+        undefined,
+        undefined,
+        'replicas',
+        [],
+        routeOn,
+      );
+      expect(world.deployment.state).toBe('succeeded');
+      expect(sent(world)).toEqual([[NODES[0], ['r2.apps.example.com'], 'auto'], [OLD_NODE]]);
+    });
+
+    it('puts back the names and the encryption that were there', () => {
+      const world = simulate(
+        { ...full, domains: [] },
+        (step) =>
+          step.kind === 'upsert_route' && step.key.includes(':route:')
+            ? { state: 'failed', reason: 'action_failed' }
+            : undefined,
+        undefined,
+        'replicas',
+        [],
+        routeOn,
+      );
+      expect(world.deployment.state).toBe('failed');
+      expect(sent(world).slice(1)).toEqual([
+        [NODES[0], ['r1.apps.example.com'], 'auto'],
+        [OLD_NODE, ['web.203-0-113-7.sslip.io'], 'off'],
+        // Nothing was routed on the server only the new release uses.
+        [NODES[1]],
+      ]);
     });
   });
 

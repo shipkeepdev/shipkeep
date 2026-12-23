@@ -88,19 +88,25 @@ describe('metrics with PostgreSQL and VictoriaMetrics', () => {
         .post(`${environment}/applications/${application}/deployments`, 'owner', {})
         .expect(201);
       const releaseId = (queued.body as { release: { id: string } }).release.id;
-      await fixture.app
-        .get(PrismaUnitOfWork)
-        .runTenant(fixture.organizationId, () =>
-          fixture.app
-            .get<PipelineStore>(PIPELINE_STORE)
-            .place(
-              fixture.organizationId,
-              application,
-              releaseId,
-              [{ index: 0, nodeId, container, port: 80, cpuMillis: 0, memoryBytes: 0 }],
-              new Date(),
-            ),
-        );
+      await fixture.app.get(PrismaUnitOfWork).runTenant(fixture.organizationId, () =>
+        fixture.app.get<PipelineStore>(PIPELINE_STORE).place(
+          fixture.organizationId,
+          application,
+          releaseId,
+          [
+            {
+              index: 0,
+              nodeId,
+              container,
+              port: 80,
+              route: { hosts: [], tls: 'auto' },
+              cpuMillis: 0,
+              memoryBytes: 0,
+            },
+          ],
+          new Date(),
+        ),
+      );
     };
     await place(fixture.environment, applicationId, CONTAINER);
     await place(hidden, hiddenApplicationId, HIDDEN_CONTAINER);

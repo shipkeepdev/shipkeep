@@ -16,6 +16,14 @@ import { type ActionReason, reasonText } from '../../fleet/domain/agent-action';
 import { type DeploymentRecord, repositoryPath } from './release';
 import { type ReleaseVolume, volumesNotThere } from './volumes';
 
+/** What a server's route answers to for an application, and whether it is encrypted (ADR 0039). */
+export interface Route {
+  /** Empty: the application has no route there. */
+  readonly hosts: readonly string[];
+  /** `auto`: HTTPS, with a certificate for each name. `off`: plain HTTP, for a test address. */
+  readonly tls: 'auto' | 'off';
+}
+
 /** One replica of the release on a node (SPEC 4 `Allocation`), placed before it starts. */
 export interface Allocation {
   readonly index: number;
@@ -23,6 +31,11 @@ export interface Allocation {
   readonly container: string;
   /** Port its release listens on (`run.port`), so routes can be restored to older releases. */
   readonly port: number;
+  /**
+   * The route to it, recorded when it was placed: a deployment that fails puts back exactly what
+   * was there, whatever the configuration or the server says since (issue #485, ADR 0039).
+   */
+  readonly route: Route;
   /**
    * On a server that serves routed networks (ADR 0034): its environment's /27 there, the address
    * the control plane gave the replica in it, and whether the server holds a private network set
@@ -106,12 +119,6 @@ export interface PipelineContext {
    */
   readonly previous: readonly Allocation[];
   /**
-   * The hostnames the route matched before this deployment: the domains of the newest release in
-   * `previous`, or of this release for a maintenance change. Restoring the previous route needs
-   * them, since a deployment can change `domains` (issue #485). Empty when nothing was routed.
-   */
-  readonly previousHosts: readonly string[];
-  /**
    * Those of `previous` that serve: the replicas of its newest release. A release whose draining
    * failed leaves its older ones placed, stopped or not: a `recreate` deployment that ends before
    * its switch starts the serving ones again, and only those (ADR 0038).
@@ -181,6 +188,7 @@ export type PipelineStep = { readonly key: string; readonly nodeId: string } & (
       readonly kind: 'upsert_route';
       readonly routeId: string;
       readonly hosts: readonly string[];
+      readonly tls: Route['tls'];
       readonly upstreams: readonly { readonly container: string; readonly port: number }[];
       readonly drainMs: number;
       /** Serve the agent's maintenance page instead of upstreams, which are then empty. */
@@ -286,20 +294,17 @@ export function recovery(context: PipelineContext, routing: RoutingOutcome): Pip
   if (routing === 'new_release_serving') return [];
   const steps: PipelineStep[] = [];
   if (routing === 'restore_previous') {
-    const hosts = context.previousHosts;
-    const previous = byNode(context.previous);
     const added = byNode(context.allocations);
     // Leaving maintenance was interrupted: the page goes back on every node, as it was.
     const page = context.deployment.plan.maintenance === 'leave';
-    if (hosts.length)
-      for (const [nodeId, replicas] of previous) {
-        const route = restoreRoute(context, nodeId, page ? [] : replicas);
-        steps.push(page ? { ...route, maintenance: true } : route);
-      }
+    for (const { nodeId, route, replicas } of before(context)) {
+      const step = restoreRoute(context, nodeId, route, page ? [] : replicas);
+      steps.push(page ? { ...step, maintenance: true } : step);
+    }
     // A node the switch may have routed loses that route when it had none before: it hosts only
-    // new replicas, or nothing was routed before this deployment.
+    // new replicas, or nothing was routed there before this deployment.
     for (const nodeId of added.keys())
-      if (!hosts.length || !previous.has(nodeId)) steps.push(unrouteNew(context, nodeId));
+      if (!routeBefore(context, nodeId)) steps.push(unrouteNew(context, nodeId));
   }
   return [...steps, ...createdReplicas(context)];
 }
@@ -325,16 +330,15 @@ function stopPrevious(context: PipelineContext): Progress | PipelineDecision {
   const stored = ensureVolumes(context);
   if (!('status' in stored) || stored.status !== 'done') return stored;
   if (context.paused) return { status: 'pending', steps: [] };
-  const routed = context.previousHosts.length ? byNode(context.serving).keys() : [];
   const pages = all(
-    [...routed].map((nodeId) =>
+    routed(context.serving).map(({ nodeId, route }) =>
       chain(context, [
         {
           kind: 'upsert_route',
           key: key(context, `page:${nodeId}`),
           nodeId,
           routeId: context.application.id,
-          hosts: [...context.previousHosts],
+          ...route,
           upstreams: [],
           drainMs: drainMs(context),
           maintenance: true,
@@ -446,12 +450,14 @@ function restorePrevious(context: PipelineContext): PipelineDecision {
   if (checks.some((step) => UNSETTLED.has(context.steps.get(step.key)?.state ?? 'queued')))
     return { kind: 'run', steps: [] };
 
-  const routed = attempt(
+  const answering = attempt(
     context,
-    [...byNode(back)].map(([nodeId, replicas]) => restoreRoute(context, nodeId, replicas)),
+    routed(back).map(({ nodeId, route, replicas }) =>
+      restoreRoute(context, nodeId, route, replicas),
+    ),
   );
-  if (routed.steps) return { kind: 'run', steps: routed.steps };
-  const problem = restarted.refused.size || routed.refused.size ? NOT_RESTORED : null;
+  if (answering.steps) return { kind: 'run', steps: answering.steps };
+  const problem = restarted.refused.size || answering.refused.size ? NOT_RESTORED : null;
   return { kind: 'restored', problem };
 }
 
@@ -548,10 +554,41 @@ function unrouteNew(context: PipelineContext, nodeId: string): PipelineStep {
   };
 }
 
-/** The route as it was: the previous release's hostnames, not this release's (issue #485). */
+/** The route these replicas have on a server; none when nothing is routed there. */
+function routeOn(replicas: readonly Allocation[], nodeId: string): Route | undefined {
+  const route = replicas.find((replica) => replica.nodeId === nodeId)?.route;
+  return route?.hosts.length ? route : undefined;
+}
+
+/**
+ * What a server routed before this deployment: the route of the release that serves there or,
+ * where only an older one is left, of that one.
+ */
+function routeBefore(context: PipelineContext, nodeId: string): Route | undefined {
+  return routeOn([...context.serving, ...context.previous], nodeId);
+}
+
+/** The servers that had a route before this deployment, each with the replicas it then held. */
+function before(context: PipelineContext) {
+  return routed(context.previous, (nodeId) => routeBefore(context, nodeId));
+}
+
+/** The servers of these replicas that have a route, each with the replicas it holds. */
+function routed(
+  replicas: readonly Allocation[],
+  routeOf = (nodeId: string) => routeOn(replicas, nodeId),
+): { nodeId: string; route: Route; replicas: readonly Allocation[] }[] {
+  return [...byNode(replicas)].flatMap(([nodeId, there]) => {
+    const route = routeOf(nodeId);
+    return route ? [{ nodeId, route, replicas: there }] : [];
+  });
+}
+
+/** The route as it was: the previous release's, not this release's (issue #485). */
 function restoreRoute(
   context: PipelineContext,
   nodeId: string,
+  route: Route,
   replicas: readonly Allocation[],
 ): Extract<PipelineStep, { kind: 'upsert_route' }> {
   return {
@@ -559,7 +596,7 @@ function restoreRoute(
     key: key(context, `restore:${nodeId}`),
     nodeId,
     routeId: context.application.id,
-    hosts: [...context.previousHosts],
+    ...route,
     upstreams: replicas.map((replica) => ({ container: replica.container, port: replica.port })),
     drainMs: 0,
   };
@@ -732,17 +769,15 @@ function healthDeadlineMs(health: HealthPlan): number {
 }
 
 function switchRoutes(context: PipelineContext): Progress {
-  const hosts = domains(context.release.config);
-  if (!hosts.length) return { status: 'done' };
   return all(
-    [...byNode(context.allocations)].map(([nodeId, replicas]) =>
+    routed(context.allocations).map(({ nodeId, route, replicas }) =>
       chain(context, [
         {
           kind: 'upsert_route',
           key: key(context, `route:${nodeId}`),
           nodeId,
           routeId: context.application.id,
-          hosts,
+          ...route,
           upstreams: replicas.map((replica) => ({
             container: replica.container,
             port: replica.port,
@@ -761,18 +796,16 @@ function switchRoutes(context: PipelineContext): Progress {
  * routes the same way.
  */
 function maintenanceRoutes(context: PipelineContext): Progress {
-  const hosts = domains(context.release.config);
-  if (!hosts.length) return { status: 'done' };
   const entering = context.deployment.plan.maintenance === 'enter';
   return all(
-    [...byNode(context.previous)].map(([nodeId, replicas]) =>
+    before(context).map(({ nodeId, route, replicas }) =>
       chain(context, [
         {
           kind: 'upsert_route',
           key: key(context, `route:${nodeId}`),
           nodeId,
           routeId: context.application.id,
-          hosts,
+          ...route,
           upstreams: entering
             ? []
             : replicas.map((replica) => ({ container: replica.container, port: replica.port })),
@@ -788,10 +821,8 @@ function maintenanceRoutes(context: PipelineContext): Progress {
 function drain(context: PipelineContext): Progress {
   // The replicas of a stop: a deployment that replaces them waited before it stopped them.
   if (context.paused && context.deployment.plan.stop) return { status: 'pending', steps: [] };
-  const serving = new Set(
-    domains(context.release.config).length ? context.allocations.map((a) => a.nodeId) : [],
-  );
-  const routes = [...byNode(context.previous).keys()]
+  const serving = new Set(routed(context.allocations).map(({ nodeId }) => nodeId));
+  const unrouted = [...byNode(context.previous).keys()]
     .filter((nodeId) => !serving.has(nodeId))
     .map((nodeId) =>
       chain(context, [
@@ -817,7 +848,7 @@ function drain(context: PipelineContext): Progress {
       },
     ]),
   );
-  return all([...routes, ...stops]);
+  return all([...unrouted, ...stops]);
 }
 
 /** The first step without a final outcome: missing ones are enqueued, running ones awaited. */
@@ -995,10 +1026,6 @@ function byNode(allocations: readonly Allocation[]): Map<string, Allocation[]> {
   for (const allocation of [...allocations].sort((a, b) => a.index - b.index))
     nodes.set(allocation.nodeId, [...(nodes.get(allocation.nodeId) ?? []), allocation]);
   return nodes;
-}
-
-function domains(config: ShipkeepConfig): string[] {
-  return [...(config.domains ?? [])];
 }
 
 function drainMs(context: PipelineContext): number {

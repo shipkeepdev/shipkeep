@@ -14,6 +14,7 @@ import { dockerVolumeName, releaseVolumes, type StoredVolume } from '../domain/v
 
 import { agentAction } from './agent-steps';
 
+const ROUTE = { hosts: ['api.acme.example.com'], tls: 'auto' } as const;
 const CONFIG: ShipkeepConfig = {
   version: 1,
   name: 'billing-api',
@@ -65,6 +66,7 @@ export function plannedActions(
       nodeId: '0190f5a8-7b1c-7e2d-8f3a-00000000000b',
       container: containerName(application, 1, 0),
       port: 3000,
+      route: ROUTE,
     },
   ];
   const allocations = [
@@ -73,6 +75,7 @@ export function plannedActions(
       nodeId: node,
       container: containerName(application, 2, 0),
       port: 3000,
+      route: ROUTE,
       ...(options.routed
         ? { routed: { subnet: '10.216.8.0/27', address: '10.216.8.2', named: true } }
         : {}),
@@ -94,7 +97,6 @@ export function plannedActions(
       },
       allocations,
       previous,
-      previousHosts: ['api.acme.example.com'],
       serving: previous,
       servingHealth: healthPlan(CONFIG),
       volumes: options.recreate
@@ -160,6 +162,7 @@ export function maintenanceActions(): ActionRequest['action'][] {
       nodeId: '0190f5a8-7b1c-7e2d-8f3a-00000000000a',
       container: containerName(application, 2, 0),
       port: 3000,
+      route: ROUTE,
     },
   ];
   const sent: PipelineStep[] = [];
@@ -201,7 +204,6 @@ export function maintenanceActions(): ActionRequest['action'][] {
         },
         allocations: [],
         previous: serving,
-        previousHosts: ['api.acme.example.com'],
         serving,
         servingHealth: null,
         volumes: [],

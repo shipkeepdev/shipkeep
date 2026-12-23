@@ -174,7 +174,7 @@ export function agentAction(
               container: upstream.container,
               port: upstream.port,
             })),
-            tlsMode: TlsMode.AUTO_HTTP,
+            tlsMode: step.tls === 'off' ? TlsMode.OFF : TlsMode.AUTO_HTTP,
             drainTimeout: duration(step.drainMs),
             maintenance: step.maintenance === true,
           },
