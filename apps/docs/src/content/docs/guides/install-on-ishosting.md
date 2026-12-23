@@ -13,7 +13,7 @@ is\*hosting provides the server this guide was written on, and the link to order
 
 - **A domain** whose DNS records you can change. This guide uses `shipkeep.example.com` for Shipkeep, and `app.example.com` for the application.
 - **A terminal with SSH** on your computer, and a password manager.
-- **A prerelease in mind.** Shipkeep has no stable version yet: put nothing on this server that you cannot rebuild.
+- **Backups in mind.** Shipkeep is in beta, and a bug can still lose data: keep a copy of what you put on this server. [Step 7](#7-keep-it-safe) says how.
 
 ## 1. Order the server
 
