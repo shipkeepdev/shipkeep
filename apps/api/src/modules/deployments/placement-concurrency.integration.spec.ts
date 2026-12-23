@@ -113,7 +113,9 @@ describe('concurrent placements with PostgreSQL', () => {
       const failed = deployments.rows.filter((row) => row.state === 'failed');
       expect(failed).toHaveLength(APPLICATIONS - 1);
       for (const row of failed)
-        expect(row.error).toBe('No node can run replica 1 of 1 (edge-one-cpu: cpu).');
+        expect(row.error).toBe(
+          'No node can run replica 1 of 1 (edge-one-cpu: not enough free CPU: a replica reserves 1 CPU and 0 CPU is left; lower resources.cpu or place the application on another server).',
+        );
       expect(deployments.rows.filter((row) => row.state === 'starting')).toHaveLength(1);
     } finally {
       await admin.end();

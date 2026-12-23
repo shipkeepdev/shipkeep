@@ -4,11 +4,26 @@ import { type Text } from './deployment-view';
 const PINNED =
   /^The volumes of this application are on (\S+), so it runs only there, and that server cannot take it now: /;
 
+/** What the only server lacks, for an application that could run on any (SPEC 6). */
+const SHORT =
+  /^No node can run replica (\d+) of (\d+) \(([^\s:]+): not enough free (CPU|memory): a replica reserves (\S+ \S+) and (\S+ \S+) is left; [^:]+\)\.$/;
+
 /**
  * Why a deployment failed, as a text to translate: the name of the server goes into the values,
  * so that the sentence around it has its French copy. Any other message is its own text.
  */
 export function deploymentError(message: string): Text {
+  const short = SHORT.exec(message);
+  if (short) {
+    const [, replica, replicas, server, what, reserved, left] = short;
+    return {
+      t:
+        what === 'CPU'
+          ? 'No server can run replica {replica} of {replicas}. {server} does not have enough free CPU: a replica reserves {reserved} and {left} is left. Lower resources.cpu, or place the application on another server.'
+          : 'No server can run replica {replica} of {replicas}. {server} does not have enough free memory: a replica reserves {reserved} and {left} is left. Lower resources.memory, or place the application on another server.',
+      values: { replica, replicas, server, reserved, left },
+    };
+  }
   const server = PINNED.exec(message)?.[1];
   return server
     ? { t: message.replace(`are on ${server},`, 'are on {server},'), values: { server } }

@@ -147,7 +147,10 @@ function schedule(
   // plane machines (ADR 0028).
   const reasons =
     Object.entries(rejections)
-      .map(([node, why]) => `${node}: ${explain(why)}`)
+      .map(
+        ([node, why]) =>
+          `${node}: ${shortage(why, node, request, placed.nodes, nodes) ?? explain(why)}`,
+      )
       .join(', ') || NO_SERVER;
   return {
     failure: `No node can run replica ${String(replicas - placed.unplaced + 1)} of ${String(replicas)} (${reasons}).`,
@@ -176,6 +179,33 @@ const REJECTIONS: Partial<Record<PlacementRejection, string>> = {
   private_network:
     "the environment runs there on its routed network, which the server cannot serve now (its page says why), and a replica on its plain network would be cut off from the environment's other containers",
 };
+
+/**
+ * How much a node lacks: what a replica reserves, and what is left there beside the replicas of the
+ * same release placed before it. Whoever wrote no `resources` learns from it that the default counts.
+ */
+function shortage(
+  why: PlacementRejection,
+  name: string,
+  { resources }: PlacementRequest,
+  placed: readonly string[],
+  nodes: readonly SchedulableNode[],
+): string | undefined {
+  const node = nodes.find((candidate) => candidate.name === name);
+  if (!node || (why !== 'cpu' && why !== 'memory')) return undefined;
+  const [amount, what, print] =
+    why === 'cpu'
+      ? (['cpuMillis', 'CPU', cpus] as const)
+      : (['memoryBytes', 'memory', mebibytes] as const);
+  if (node.capacity[amount] === 0)
+    return `its agent has not reported its ${why === 'cpu' ? 'CPU count' : 'memory'}`;
+  const before = placed.filter((other) => other === name).length * resources[amount];
+  const left = Math.max(0, node.capacity[amount] - node.reserved[amount] - before);
+  return `not enough free ${what}: a replica reserves ${print(resources[amount])} and ${print(left)} is left; lower resources.${why} or place the application on another server`;
+}
+
+const cpus = (millis: number): string => `${String(millis / 1000)} CPU`;
+const mebibytes = (bytes: number): string => `${String(Math.floor(bytes / 2 ** 20))} MiB`;
 
 function explain(why: PlacementRejection): string {
   return REJECTIONS[why] ?? why;

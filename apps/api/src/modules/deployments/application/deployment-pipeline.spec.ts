@@ -1029,9 +1029,30 @@ describe('DeploymentPipeline', () => {
       await w.subject.run(ORG, w.deployment.id, () => NOW);
       expect(w.deployment).toMatchObject({
         state: 'failed',
-        error: 'No node can run replica 1 of 1 (edge-1: cpu).',
+        error:
+          'No node can run replica 1 of 1 (edge-1: not enough free CPU: a replica reserves 1 CPU and 0 CPU is left; lower resources.cpu or place the application on another server).',
       });
       expect(w.allocations).toEqual([]);
+    });
+
+    it('says how much is left beside the replicas placed before the one that does not fit', async () => {
+      const w = world({
+        nodes: [{ ...oneCore, facts: { ...oneCore.facts, memory_bytes: 700 * 2 ** 20 } }],
+        config: { ...config, resources: { cpu: '100m', memory: '256Mi' }, scale: { replicas: 3 } },
+      });
+      await w.subject.run(ORG, w.deployment.id, () => NOW);
+      expect(w.deployment.error).toBe(
+        'No node can run replica 3 of 3 (edge-1: not enough free memory: a replica reserves 256 MiB and 188 MiB is left; lower resources.memory or place the application on another server).',
+      );
+    });
+
+    it('does not count what is left on a node whose agent reported no size', async () => {
+      const { cpu_count: _, ...facts } = oneCore.facts;
+      const w = world({ nodes: [{ ...oneCore, facts }] });
+      await w.subject.run(ORG, w.deployment.id, () => NOW);
+      expect(w.deployment.error).toBe(
+        'No node can run replica 1 of 1 (edge-1: its agent has not reported its CPU count).',
+      );
     });
   });
 

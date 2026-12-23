@@ -1978,6 +1978,10 @@ export const FR: Readonly<Record<string, string>> = {
     "Les volumes de cette application sont sur {server} : elle ne tourne que là, et ce serveur ne peut pas la prendre maintenant : pas assez d'espace disque libre.",
   'The volumes of this application are on {server}, so it runs only there, and that server cannot take it now: scale.placement.nodes does not name it.':
     'Les volumes de cette application sont sur {server} : elle ne tourne que là, et ce serveur ne peut pas la prendre maintenant : scale.placement.nodes ne le nomme pas.',
+  'No server can run replica {replica} of {replicas}. {server} does not have enough free CPU: a replica reserves {reserved} and {left} is left. Lower resources.cpu, or place the application on another server.':
+    "Aucun serveur ne peut faire tourner la réplique {replica} sur {replicas}. {server} n'a pas assez de CPU libre : une réplique réserve {reserved}, et il reste {left}. Baissez resources.cpu, ou placez l'application sur un autre serveur.",
+  'No server can run replica {replica} of {replicas}. {server} does not have enough free memory: a replica reserves {reserved} and {left} is left. Lower resources.memory, or place the application on another server.':
+    "Aucun serveur ne peut faire tourner la réplique {replica} sur {replicas}. {server} n'a pas assez de mémoire libre : une réplique réserve {reserved}, et il reste {left}. Baissez resources.memory, ou placez l'application sur un autre serveur.",
   'The data of this application is on a server that was removed. It was not started on another one, where it would start without that data. To start it empty, give its volumes other names in the configuration.':
     "Les données de cette application sont sur un serveur qui a été retiré. Elle n'a pas été démarrée sur un autre, où elle démarrerait sans ces données. Pour la démarrer vide, donnez d'autres noms à ses volumes dans la configuration.",
   'The volumes of this application are on different servers, so no server can run it with all its data. Remove one of them from the configuration, or give it another name to start with it empty.':

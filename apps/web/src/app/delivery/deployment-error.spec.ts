@@ -25,6 +25,26 @@ describe('why a deployment failed, in both languages', () => {
       expect(FR[deploymentError(fixed).t], fixed).toBeTruthy();
   });
 
+  it('says in French how much the only server lacks', () => {
+    for (const [what, field, reserved, left] of [
+      ['CPU', 'cpu', '1 CPU', '0.05 CPU'],
+      ['memory', 'memory', '512 MiB', '188 MiB'],
+    ]) {
+      const { t, values } = deploymentError(
+        `No node can run replica 2 of 3 (edge-1: not enough free ${what}: a replica reserves ${reserved} and ${left} is left; lower resources.${field} or place the application on another server).`,
+      );
+      expect(values).toEqual({ replica: '2', replicas: '3', server: 'edge-1', reserved, left });
+      expect(FR[t]).toContain(`resources.${field}`);
+      for (const name of Object.keys(values ?? {})) expect(FR[t]).toContain(`{${name}}`);
+    }
+  });
+
+  it('leaves the reasons of several servers as they are', () => {
+    const message =
+      'No node can run replica 1 of 1 (edge-1: not enough free CPU: a replica reserves 1 CPU and 0 CPU is left; lower resources.cpu or place the application on another server, edge-2: not_ready).';
+    expect(deploymentError(message)).toEqual({ t: message });
+  });
+
   it('leaves any other message as it is', () => {
     expect(deploymentError('Too slow.')).toEqual({ t: 'Too slow.' });
   });
