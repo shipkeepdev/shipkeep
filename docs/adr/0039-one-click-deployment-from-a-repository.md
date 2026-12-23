@@ -85,7 +85,7 @@ The first `shipkeep.yml` is written as the project's `git_write_mode` says: a pu
 
 1. **Intent.** One transaction checks permissions, names and quotas. It creates what is missing (project, environment, application and secret values) and records the operation.
 2. **Apply.** The file is written on GitHub, outside any transaction. As for a change, an attempt first looks for an earlier one, by its branch or its trailer.
-3. **Complete.** One transaction records the commit and the configuration, publishes the events and queues the deployment.
+3. **Complete.** One transaction records the commit and the configuration, publishes the events and queues the deployment. When a push already brought that commit, for example because the control plane restarted after the second step, the application may have a deployment of it, finished or not. This step then records that deployment as the operation's own and queues nothing.
 
 When GitHub refuses, the application stays, not deployed. Its page says why, shows the file to copy, and offers to try again. A deployment that cannot be queued, for example because no server has room, says why as any deployment does.
 
