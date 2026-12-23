@@ -69,3 +69,4 @@ Write the requirement instead. "The backup is at another provider than the host"
 | [0036](0036-durable-external-operations.md)                   | Durable external operations                                     |
 | [0037](0037-shipkeep-cloud-shared-control-plane.md)           | A shared control plane for many organizations                   |
 | [0038](0038-volumes-databases-and-backups.md)                 | Persistent volumes, managed databases, backups and restores     |
+| [0039](0039-one-click-deployment-from-a-repository.md)        | One-click deployment from a repository                          |

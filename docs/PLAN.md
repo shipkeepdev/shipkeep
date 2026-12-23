@@ -25,7 +25,7 @@ Open work is tracked as [GitHub issues](https://github.com/shipkeepdev/shipkeep/
 
 ## First stable version (v0.1.0)
 
-The milestones below describe the whole MVP. The first stable version ships part of it: the maintainer decided this scope on 2026-11-18 and confirmed it with this order on 2026-11-21. On 2026-12-19 the maintainer added persistent volumes, managed databases, backups and restores (step 7), ahead of the stable release: it is the largest gap with Coolify. Issues in scope carry the `v0.1-stable` label and `priority:P1` or `P0`; [#413](https://github.com/shipkeepdev/shipkeep/issues/413) tracks them.
+The milestones below describe the whole MVP. The first stable version ships part of it: the maintainer decided this scope on 2026-11-18 and confirmed it with this order on 2026-11-21. On 2026-12-19 the maintainer added persistent volumes, managed databases, backups and restores (step 7), ahead of the stable release: it is the largest gap with Coolify. On 2026-12-22 the maintainer added the one-click deployment and the MCP server (step 8), before the release candidate. Issues in scope carry the `v0.1-stable` label and `priority:P1` or `P0`; [#413](https://github.com/shipkeepdev/shipkeep/issues/413) tracks them.
 
 **In scope:**
 
@@ -40,6 +40,8 @@ The milestones below describe the whole MVP. The first stable version ships part
 - Persistent volumes for applications (M5.0).
 - Managed databases: PostgreSQL, MySQL, MariaDB, MongoDB and Redis (M5.1). An application reaches a database on the same server; from another server, where the private network is up.
 - Backups of databases and volumes to the user's own S3 storage, and their restore on any server (M5.2, M5.3).
+- One-click deployment from a repository (M3.9).
+- An MCP server in the CLI (#928).
 
 **Out of scope, kept for later at `priority:P2`:**
 
@@ -60,8 +62,9 @@ The milestones below describe the whole MVP. The first stable version ships part
 | 5    | Real-server acceptance, control plane backup, upgrades                           | #200, #202, #18, #216, #239, #352, #377, #231, #240 | Real servers and the domain; #231 lands before #240          |
 | 6    | Hardening and documentation (M10.2, M10.4)                                       | #244, #246                                          | Nothing                                                      |
 | 7    | Volumes, databases, backups and restores (M5.0 to M5.3, ADR 0038)                | #732, #228, #229, #230                              | A bucket and step 5's servers                                |
+| 8    | One-click deployment (M3.9, ADR 0039), then the MCP server                       | #927, #928                                          | Nothing                                                      |
 
-**Releases:** `v0.1.0-beta.1` once steps 1 to 4 are merged, then a release candidate, `v0.1.0-rc.1`, once step 5 has passed on real servers, step 6 is merged, and step 7 is merged and accepted on a real server with a real bucket. Until then, betas carry step 7 as it lands. People outside the project then try the release candidate on their own servers for a few days ([Test a prerelease](https://docs.shipkeep.dev/start/test-a-prerelease/)), and `v0.1.0` follows once no blocking bug they found is open; a blocking bug gets its fix in a new release candidate first. The maintainer decided this on 2026-12-21. Each tag needs the maintainer's go-ahead.
+**Releases:** `v0.1.0-beta.1` once steps 1 to 4 are merged, then a release candidate, `v0.1.0-rc.1`, once step 5 has passed on real servers, step 6 is merged, step 7 is merged and accepted on a real server with a real bucket, and step 8 is merged and accepted on a fresh installation. Until then, betas carry step 7 as it lands. People outside the project then try the release candidate on their own servers for a few days ([Test a prerelease](https://docs.shipkeep.dev/start/test-a-prerelease/)), and `v0.1.0` follows once no blocking bug they found is open; a blocking bug gets its fix in a new release candidate first. The maintainer decided this on 2026-12-21. Each tag needs the maintainer's go-ahead.
 
 ## A control plane shared by many organizations
 
@@ -359,6 +362,16 @@ What anyone needs to run Shipkeep for other people ([ADR 0037](adr/0037-shipkeep
   - [ ] **M3.8c** Deploy several services per release in the pipeline.
   - Compose parser and validator (SPEC 2.2), translated to typed `ContainerSpec`s.
   - Acceptance: 15 popular Compose files deploy; 20 malicious Compose files rejected with clear errors.
+- [ ] **M3.9 One-click deployment** (C + W). Depends: M3.1, M3.6. Issue #927. [ADR 0039](adr/0039-one-click-deployment-from-a-repository.md) holds the design.
+  - [ ] **M3.9a** The detection: a repository's paths and a few of its files in, a proposed `shipkeep.yml` out. Pure, bounded, tested with hostile repositories.
+  - [ ] **M3.9b** GitHub: a bounded reading of the tree, and the creation of a file.
+  - [ ] **M3.9c** Servers: a domain for applications, a suggested public address, a live check of the DNS record.
+  - [ ] **M3.9d** `auto_domain`: the schema and both validators, the labels, the routes and their TLS mode.
+  - [ ] **M3.9e** A TCP check of `run.port` for an application with a route and no health check, and a failure that names the port that answers.
+  - [ ] **M3.9f** The operation that creates the project, the environment, the application and its file, then deploys that commit.
+  - [ ] **M3.9g** The screen: what was found, what is left to fill in, one confirmation.
+  - [ ] **M3.9h** Documentation and acceptance.
+  - Acceptance: from a fresh installation with GitHub connected, a Dockerfile, a Node.js and a Python repository without `shipkeep.yml` each answer over the web, without a file written by hand and without touching DNS.
 
 ## M4. Networking and multi-node
 
