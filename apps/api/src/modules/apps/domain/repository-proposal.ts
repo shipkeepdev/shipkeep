@@ -129,7 +129,8 @@ export function proposalFor(
 
 /**
  * The file as it is first shown: every variable a secret, since what is written in a repository
- * stays in its history (ADR 0039). Without a port of its own to propose, it has none yet.
+ * stays in its history (ADR 0039). Without a port of its own to propose, it has none yet. With an
+ * automatic address, it answers without a domain of its own.
  */
 export function configOf(
   proposal: Proposal,
@@ -151,6 +152,7 @@ export function configOf(
     ...(port !== undefined && proposal.portVariable ? { env: { PORT: String(port) } } : {}),
     ...(proposal.variables.length ? { secrets: [...proposal.variables] } : {}),
     ...(volumes.length ? { volumes } : {}),
+    auto_domain: true,
   };
 }
 

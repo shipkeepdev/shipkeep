@@ -2,6 +2,7 @@ import { Inject, Injectable, ServiceUnavailableException } from '@nestjs/common'
 import { ConflictError, InvalidInputError, type Secret } from '@shipkeep/domain';
 
 import type {
+  ChangePullRequest,
   RepositoryConfig,
   RepositoryConfigChange,
   RepositoryConfigFile,
@@ -12,7 +13,7 @@ import type {
   WriteFence,
   WrittenConfigChange,
 } from '../../apps/application/ports';
-import { configFileChanged } from '../../apps/domain/config-file';
+import { configFileChanged, configFileExists } from '../../apps/domain/config-file';
 import {
   ChangeLookupIncomplete,
   ChangePartlyWritten,
@@ -228,7 +229,8 @@ export class GithubSources implements RepositorySource {
           { branch: location.branch },
         );
       const current = await this.github.fileAt(token, fullName, location.configPath, head);
-      if ((current?.blobSha ?? null) !== change.blobSha) throw configFileChanged();
+      const moved = () => (change.blobSha === null ? configFileExists() : configFileChanged());
+      if ((current?.blobSha ?? null) !== change.blobSha) throw moved();
       const message = `${change.title}\n\n${change.body}\n\n${marker}`;
       const file = {
         path: location.configPath,
@@ -246,7 +248,7 @@ export class GithubSources implements RepositorySource {
         // Refused: the file changed meanwhile, or a rule protects the branch. On an unchanged
         // file the change becomes a pull request, the more reversible (ADR 0031).
         const now = await this.github.fileAt(token, fullName, location.configPath, location.branch);
-        if ((now?.blobSha ?? null) !== change.blobSha) throw configFileChanged();
+        if ((now?.blobSha ?? null) !== change.blobSha) throw moved();
       }
       inTime();
       const created = await this.github.createBranch(token, fullName, branch, head);
@@ -383,6 +385,38 @@ export class GithubSources implements RepositorySource {
             url: `https://github.com/${fullName}/commit/${commit}`,
           }
         : undefined;
+    } finally {
+      await this.github.revoke(token);
+    }
+  }
+
+  async changePullRequest(
+    organizationId: string,
+    location: RepositoryLocation,
+    changeId: string,
+  ): Promise<ChangePullRequest | undefined> {
+    if (!validBranch(location.branch) || !CHANGE_ID.test(changeId)) return undefined;
+    const { token } = await this.mint(organizationId, location, LOOKUP);
+    try {
+      const repository = await this.github.repository(
+        token,
+        location.installationId,
+        location.repositoryId,
+      );
+      if (!repository) throw unreachable();
+      const pull = await this.github.pullRequestFrom(
+        token,
+        repository.fullName,
+        changeBranch(changeId),
+        location.branch,
+      );
+      return (
+        pull && {
+          number: pull.number,
+          url: pull.url,
+          state: pull.merged ? 'merged' : pull.state,
+        }
+      );
     } finally {
       await this.github.revoke(token);
     }

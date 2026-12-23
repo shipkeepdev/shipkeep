@@ -13,7 +13,12 @@ export function resourceReplayRoute(route: string): boolean {
   const rest = parts.slice(2);
   if (rest[0] === 'members')
     return memberRoute(rest.slice(1), ['role', 'remove', 'transfer-ownership']);
-  if (rest.length === 1) return rest[0] === 'settings' || rest[0] === 'projects';
+  // With `repository-applications`, an application deployed in one click from its repository (ADR
+  // 0039): a retry must neither create it nor write its file twice.
+  if (rest.length === 1)
+    return (
+      rest[0] === 'settings' || rest[0] === 'projects' || rest[0] === 'repository-applications'
+    );
   if (rest[0] !== 'projects' || !isTenantId(rest[1])) return false;
   // Inside a project: `settings`, `environments`, `bindings[/<membership>/remove]`, or the same
   // inside one environment (without `environments`).
@@ -26,13 +31,14 @@ export function resourceReplayRoute(route: string): boolean {
   if (project[0] !== 'environments' || !isTenantId(project[1])) return false;
   const environment = project.slice(2);
   if (environment[0] === 'bindings') return memberRoute(environment.slice(1), ['remove']);
-  // A change written to an application's repository (#214): a retry must not write it twice.
+  // A change written to an application's repository (#214), or its first file written again (ADR
+  // 0039): a retry must not write it twice.
   if (environment[0] === 'applications')
     return (
       environment.length === 4 &&
       isTenantId(environment[1]) &&
       environment[2] === 'repository-config' &&
-      environment[3] === 'changes'
+      (environment[3] === 'changes' || environment[3] === 'creation')
     );
   return environment.length === 1 && environment[0] === 'settings';
 }

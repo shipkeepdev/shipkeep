@@ -33,6 +33,7 @@ import {
   type ApplicationStore,
   type ApplicationTransaction,
   REPOSITORY_SOURCE,
+  type RepositoryConfigChange,
   type RepositorySource,
 } from './ports';
 
@@ -68,7 +69,8 @@ export class ConfigChangeOperation implements OnModuleInit {
 
   /**
    * The kind's handler. The request that records a change passes its own context: its attempt also
-   * checks that the request's session is still live. Recovery has no session, and keeps none.
+   * checks that the request's session is still live. Recovery has no session, and keeps none. The
+   * creation of the first file is written and audited the same way (ADR 0039).
    */
   handler(request?: SecurityContext): OperationHandler<ConfigChangeIntent, ConfigChangeResult> {
     return {
@@ -155,8 +157,7 @@ export class ConfigChangeOperation implements OnModuleInit {
           text: intent.text,
           // No person in the commit or the pull request: the repository may be public. The audit
           // log keeps who asked for it.
-          title: `Change the configuration of ${intent.name}`,
-          body: `Made in Shipkeep, in ${intent.location.configPath}. Once on ${intent.location.branch}, it deploys like any other push, unless the environment is protected.`,
+          ...message(intent),
           mode: intent.mode,
         },
         fence,
@@ -213,6 +214,23 @@ export class ConfigChangeOperation implements OnModuleInit {
       { permission: 'deploy.run', target: scope },
     );
   }
+}
+
+/** The commit's first line, which is the pull request's title, and the rest of its message. */
+function message({
+  name,
+  blobSha,
+  location: { branch, configPath },
+}: ConfigChangeIntent): Pick<RepositoryConfigChange, 'title' | 'body'> {
+  return blobSha === null
+    ? {
+        title: `Deploy ${name} with Shipkeep`,
+        body: `Made in Shipkeep: ${configPath} says how ${name} is built and run. Once it is on ${branch}, each push to ${branch} deploys, unless the environment is protected.`,
+      }
+    : {
+        title: `Change the configuration of ${name}`,
+        body: `Made in Shipkeep, in ${configPath}. Once on ${branch}, it deploys like any other push, unless the environment is protected.`,
+      };
 }
 
 /** Where an application reads its file: the change is written there, or nowhere. */

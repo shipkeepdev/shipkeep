@@ -1640,6 +1640,22 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/applications/{applicationId}/repository-config/creation": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get: operations["getPendingConfigFile"];
+        readonly put?: never;
+        readonly post: operations["writePendingConfigFile"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/applications/{applicationId}/repository-config/preview": {
         readonly parameters: {
             readonly query?: never;
@@ -2360,6 +2376,22 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/v1/organizations/{organizationId}/repository-applications": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        readonly post: operations["launchApplication"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/v1/organizations/{organizationId}/repository-proposals": {
         readonly parameters: {
             readonly query?: never;
@@ -2741,6 +2773,8 @@ export type components = {
             /** @description `owner/name`, as GitHub names the repository. */
             readonly fullName: string;
             readonly installationId: number;
+            /** @description Null once the branch holds shipkeep.yml, as for an application created from it. */
+            readonly pendingFile: components["schemas"]["PendingConfigFileDto"] | null;
             readonly repositoryId: number;
         };
         readonly ApplicationRestoreDto: {
@@ -3055,6 +3089,15 @@ export type components = {
             readonly updatedAt: string;
             /** Format: uuid */
             readonly userId: string;
+        };
+        readonly ChangePullRequestDto: {
+            readonly number: number;
+            /**
+             * @description closed: without being merged. What runs keeps running, and it can be opened again.
+             * @enum {string}
+             */
+            readonly state: "open" | "merged" | "closed";
+            readonly url: string;
         };
         readonly CheckGithubInstallationDto: {
             /** @description The `installation_id` GitHub sent the browser back with: GitHub is asked for it. */
@@ -3764,6 +3807,52 @@ export type components = {
             /** @description Single-use enrollment secret, shown once. Give it to the agent through its join token file, never on a command line. */
             readonly token: string;
         };
+        readonly LaunchApplicationDto: {
+            /** @description The branch whose pushes the application follows; the repository's default when absent. */
+            readonly branch?: string;
+            /** @description The shipkeep.yml to write in that directory, as JSON (SPEC 2). Absent when it has one, which is used as it is. */
+            readonly config?: {
+                readonly [key: string]: unknown;
+            };
+            /** @description The directory of the application, from the root of the repository; empty for it. */
+            readonly directory?: string;
+            /**
+             * Format: uuid
+             * @description An environment of the existing project, or `newEnvironment`: exactly one of them.
+             */
+            readonly environmentId?: string;
+            /** @description An installation of the organization's GitHub App that reaches the repository. */
+            readonly installationId: number;
+            readonly newEnvironment?: components["schemas"]["NewEnvironmentDto"];
+            readonly newProject?: components["schemas"]["NewProjectDto"];
+            /**
+             * Format: uuid
+             * @description An existing project, or `newProject`: exactly one of them.
+             */
+            readonly projectId?: string;
+            /** @description GitHub's identifier of the repository. */
+            readonly repositoryId: number;
+            /** @description The values the environment does not have yet, among the secrets the configuration names. One it has is refused: it is changed on the environment. */
+            readonly secrets?: readonly components["schemas"]["LaunchSecretDto"][];
+        };
+        readonly LaunchedApplicationDto: {
+            /** @description `repository.pendingFile` says whether its shipkeep.yml is still being written, was refused, or is in a pull request. */
+            readonly application: components["schemas"]["ApplicationDto"];
+            /**
+             * Format: uuid
+             * @description Null while its shipkeep.yml is being written, and when it was refused: nothing is deployed before a commit holds it.
+             */
+            readonly deploymentId: string | null;
+            /** Format: uuid */
+            readonly environmentId: string;
+            /** Format: uuid */
+            readonly projectId: string;
+        };
+        readonly LaunchSecretDto: {
+            readonly name: string;
+            /** @description Never returned. */
+            readonly value: string;
+        };
         readonly LegalDocumentDto: {
             /** @enum {string} */
             readonly document: "terms" | "privacy" | "dpa";
@@ -3927,6 +4016,24 @@ export type components = {
             /** Format: uuid */
             readonly id: string;
             readonly name: string;
+        };
+        readonly NewEnvironmentDto: {
+            /**
+             * @description A push to the branch deploys. Otherwise the environment is protected: a push waits for an administrator.
+             * @default true
+             */
+            readonly deployEachPush: boolean;
+            readonly name: string;
+        };
+        readonly NewProjectDto: {
+            /**
+             * @description How Shipkeep writes to its repositories, this first shipkeep.yml included.
+             * @default pull_request
+             * @enum {string}
+             */
+            readonly gitWriteMode: "commit" | "pull_request";
+            readonly name: string;
+            readonly slug: string;
         };
         readonly NodeDto: {
             /** @description The domain its applications get an address under; null until set. */
@@ -4254,6 +4361,32 @@ export type components = {
             readonly time: string;
             /** @description The line was longer than 16 KiB and was cut. */
             readonly truncated: boolean;
+        };
+        readonly PendingConfigFileDto: {
+            /** @description The pull request that proposed it last. */
+            readonly pullRequestUrl: string | null;
+            /** @description Why it was refused: a stable code. */
+            readonly refusal: string | null;
+            /**
+             * @description writing: GitHub has not answered yet. refused: it was not written, and the application cannot be deployed until it is. proposed: it is in a pull request, whose commit is the one deployed; a push to the branch deploys nothing until it is merged.
+             * @enum {string}
+             */
+            readonly state: "writing" | "refused" | "proposed";
+        };
+        readonly PendingConfigFileViewDto: {
+            readonly branch: string;
+            readonly configPath: string;
+            /** @description The pull request that proposed it last, as GitHub has it now. */
+            readonly pullRequest: components["schemas"]["ChangePullRequestDto"] | null;
+            /** @description Why it was refused: a stable code. */
+            readonly refusal: string | null;
+            /**
+             * @description As in `repository.pendingFile` of the application.
+             * @enum {string}
+             */
+            readonly state: "writing" | "refused" | "proposed";
+            /** @description The file, to add by hand when GitHub does not take it from Shipkeep: pushed to the branch, it deploys. */
+            readonly text: string;
         };
         readonly ProjectApiTokenDto: {
             /** Format: date-time */
@@ -8055,6 +8188,57 @@ export interface operations {
             };
         };
     };
+    readonly getPendingConfigFile: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly applicationId: string;
+                readonly environmentId: string;
+                readonly organizationId: string;
+                readonly projectId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["PendingConfigFileViewDto"];
+                };
+            };
+        };
+    };
+    readonly writePendingConfigFile: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: {
+                /** @description Lowercase UUIDv4/v7, bound to the shipkeep.yml it writes. A retry with the same key writes nothing again. */
+                readonly "Idempotency-Key"?: string;
+            };
+            readonly path: {
+                readonly applicationId: string;
+                readonly environmentId: string;
+                readonly organizationId: string;
+                readonly projectId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 201: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["LaunchedApplicationDto"];
+                };
+            };
+        };
+    };
     readonly previewRepositoryConfig: {
         readonly parameters: {
             readonly query?: never;
@@ -9412,6 +9596,34 @@ export interface operations {
                     readonly [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    readonly launchApplication: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: {
+                /** @description Lowercase UUIDv4/v7, bound to the shipkeep.yml it writes. A retry with the same key and body answers the application the first request created, and writes nothing again; the same key with another body is refused. */
+                readonly "Idempotency-Key"?: string;
+            };
+            readonly path: {
+                readonly organizationId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["LaunchApplicationDto"];
+            };
+        };
+        readonly responses: {
+            readonly 201: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["LaunchedApplicationDto"];
+                };
             };
         };
     };

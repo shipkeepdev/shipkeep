@@ -23,6 +23,8 @@ describe('resource mutation retry routes', () => {
     `${environment}/bindings/${id}/remove`,
     `${project}/api-tokens/${id}/revoke`,
     `${environment}/applications/${id}/repository-config/changes`,
+    `${environment}/applications/${id}/repository-config/creation`,
+    `${organization}/repository-applications`,
   ])('allows the explicit creation/settings route %s', (route) => {
     expect(resourceReplayRoute(route)).toBe(true);
   });
@@ -58,6 +60,10 @@ describe('resource mutation retry routes', () => {
     `${environment}/applications/${id}/repository-config`,
     `${environment}/applications/${id}/repository-config/preview`,
     `${environment}/applications/${id}/repository-config/changes/extra`,
+    `${environment}/applications/${id}/repository-config/creation/extra`,
+    `${organization}/repository-applications/extra`,
+    `${organization}/repository-proposals`,
+    `${project}/repository-applications`,
     `${environment}/applications/invalid/repository-config/changes`,
     `${environment}/applications/${id.toUpperCase()}/repository-config/changes`,
     `${organization}/settings?token=private`,

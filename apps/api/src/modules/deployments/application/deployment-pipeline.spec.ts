@@ -390,6 +390,7 @@ function world(
       readForChange: () => Promise.reject(new Error('no repository')),
       writeConfig: () => Promise.reject(new Error('no repository')),
       writtenChange: () => Promise.reject(new Error('no repository')),
+      changePullRequest: () => Promise.reject(new Error('no repository')),
       buildAccess: () => Promise.reject(new Error('no repository')),
       revoke: () => Promise.reject(new Error('no repository')),
       showStatus: () => Promise.reject(new Error('no repository')),

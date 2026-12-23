@@ -368,7 +368,7 @@ What anyone needs to run Shipkeep for other people ([ADR 0037](adr/0037-shipkeep
   - [ ] **M3.9c** Servers: a domain for applications, a suggested public address, a live check of the DNS record. The API is done; the server's page is left.
   - [x] **M3.9d** `auto_domain`: the schema and both validators, the labels, the routes and their TLS mode.
   - [x] **M3.9e** A TCP check of `run.port` for an application with a route and no health check, and a failure that names the port that answers.
-  - [ ] **M3.9f** The operation that creates the project, the environment, the application and its file, then deploys that commit.
+  - [x] **M3.9f** The operation that creates the project, the environment, the application and its file, then deploys that commit. Writing the file again after a refusal or a closed pull request.
   - [ ] **M3.9g** The screen: what was found, what is left to fill in, one confirmation.
   - [ ] **M3.9h** Documentation and acceptance.
   - Acceptance: from a fresh installation with GitHub connected, a Dockerfile, a Node.js and a Python repository without `shipkeep.yml` each answer over the web, without a file written by hand and without touching DNS.

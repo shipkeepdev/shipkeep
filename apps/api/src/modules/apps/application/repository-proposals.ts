@@ -1,11 +1,10 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { ShipkeepConfig } from '@shipkeep/config-schema';
-import { InvalidInputError, RateLimitedError } from '@shipkeep/domain';
+import { InvalidInputError } from '@shipkeep/domain';
 
 import { AccountMutationAuthority } from '../../identity/application/account-mutation-authority';
 import type { ResourceSecurityContext as SecurityContext } from '../../identity/application/resource-security-context';
 import { TenantAccess } from '../../organizations/application/tenant-access';
-import { MinuteCounters } from '../../quotas/domain/quota';
 import type { ApplicationTarget } from '../domain/application';
 import { configOf, filesToRead, type Proposal, proposalFor } from '../domain/repository-proposal';
 import {
@@ -21,9 +20,7 @@ import {
   type RepositoryLook,
   type RepositorySource,
 } from './ports';
-
-/** Readings of repositories a minute, for each organization (ADR 0039). */
-const READINGS = 10;
+import { RepositoryReadings } from './repository-readings';
 
 export interface ProposalRequest extends Pick<
   RepositoryLocation,
@@ -56,12 +53,11 @@ export interface RepositoryProposals
  */
 @Injectable()
 export class RepositoryProposalQueries {
-  private readonly readings = new MinuteCounters();
-
   constructor(
     @Inject(REPOSITORY_SOURCE) private readonly repositories: RepositorySource,
     private readonly accounts: AccountMutationAuthority,
     private readonly access: TenantAccess,
+    private readonly readings: RepositoryReadings,
   ) {}
 
   async propose(
@@ -76,7 +72,7 @@ export class RepositoryProposalQueries {
       () => this.access.require(context.userId, permission, target),
       { permission, target },
     );
-    this.admit(target.organizationId, now);
+    this.readings.admit(target.organizationId, now);
     // GitHub is asked outside any transaction.
     return this.repositories.look(target.organizationId, request, async (look) => {
       const files = [...look.files];
@@ -118,17 +114,6 @@ export class RepositoryProposalQueries {
         'This Dockerfile is not in this directory of the repository.',
       );
     return candidate;
-  }
-
-  /** Counted in this process, as the requests of an organization are (ADR 0037, section 6). */
-  private admit(organizationId: string, now: number): void {
-    this.readings.sweep(now);
-    const decision = this.readings.admit(organizationId, READINGS, now);
-    if (!decision.allowed)
-      throw new RateLimitedError(
-        'Too many repositories were read this minute. Try again in a moment.',
-        decision.retryAfterSeconds,
-      );
   }
 }
 

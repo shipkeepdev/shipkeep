@@ -4,9 +4,10 @@ import { isTenantId } from '@shipkeep/domain';
 import { validBranch, validConfigPath, validFullName } from '../../git/domain/github-api';
 
 /**
- * A change of a Git application's shipkeep.yml, recorded before GitHub is asked (ADR 0036, #600):
- * what is written, where, against which file, and who asked. Never a credential: the token that
- * writes it is minted when the change is made, used once and revoked (ADR 0031).
+ * A change of a Git application's shipkeep.yml, or its creation (ADR 0039), recorded before GitHub
+ * is asked (ADR 0036, #600): what is written, where, against which file, and who asked. Never a
+ * credential: the token that writes it is minted when the change is made, used once and revoked
+ * (ADR 0031).
  */
 export interface ConfigChangeIntent {
   readonly applicationId: string;
@@ -32,8 +33,8 @@ export interface ConfigChangeIntent {
   readonly base: string;
   /** The change's own name, which its commits and its pull request's branch carry (#214). */
   readonly changeId: string;
-  /** The file's blob the change replaces. */
-  readonly blobSha: string;
+  /** The file's blob the change replaces; null for a file that does not exist yet. */
+  readonly blobSha: string | null;
   /** The file's text with the change. */
   readonly text: string;
   readonly mode: 'commit' | 'pull_request';
@@ -59,6 +60,17 @@ const CHANGE_BRANCH = /^shipkeep\/config-[0-9a-f]{16}$/;
 
 /** A stored change's intent, or undefined when it is not one this control plane writes. */
 export function configChangeIntent(value: unknown): ConfigChangeIntent | undefined {
+  const intent = storedIntent(value);
+  return typeof intent?.blobSha === 'string' ? intent : undefined;
+}
+
+/** The same for a creation: it names no file to replace. */
+export function configCreationIntent(value: unknown): ConfigChangeIntent | undefined {
+  const intent = storedIntent(value);
+  return intent?.blobSha === null ? intent : undefined;
+}
+
+function storedIntent(value: unknown): ConfigChangeIntent | undefined {
   const intent = record(value);
   const actor = record(intent?.['actor']);
   const location = record(intent?.['location']);
@@ -92,8 +104,7 @@ export function configChangeIntent(value: unknown): ConfigChangeIntent | undefin
     !SHA.test(base) ||
     typeof changeId !== 'string' ||
     !CHANGE_ID.test(changeId) ||
-    typeof blobSha !== 'string' ||
-    !SHA.test(blobSha) ||
+    (blobSha !== null && (typeof blobSha !== 'string' || !SHA.test(blobSha))) ||
     typeof text !== 'string' ||
     new TextEncoder().encode(text).length > MAX_CONFIG_BYTES ||
     (mode !== 'commit' && mode !== 'pull_request')

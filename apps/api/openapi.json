@@ -5558,6 +5558,194 @@
         ]
       }
     },
+    "/api/v1/organizations/{organizationId}/repository-applications": {
+      "post": {
+        "operationId": "launchApplication",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Lowercase UUIDv4/v7, bound to the shipkeep.yml it writes. A retry with the same key and body answers the application the first request created, and writes nothing again; the same key with another body is refused.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LaunchApplicationDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LaunchedApplicationDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "applications"
+        ]
+      }
+    },
+    "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/applications/{applicationId}/repository-config/creation": {
+      "get": {
+        "operationId": "getPendingConfigFile",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "environmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "applicationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PendingConfigFileViewDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "applications"
+        ]
+      },
+      "post": {
+        "operationId": "writePendingConfigFile",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "environmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "applicationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Lowercase UUIDv4/v7, bound to the shipkeep.yml it writes. A retry with the same key writes nothing again.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LaunchedApplicationDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "applications"
+        ]
+      }
+    },
     "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/clone": {
       "post": {
         "operationId": "cloneEnvironment",
@@ -15471,16 +15659,161 @@
           "websocketPath"
         ]
       },
-      "CloneEnvironmentDto": {
+      "NewProjectDto": {
         "type": "object",
         "properties": {
           "name": {
             "type": "string",
-            "description": "Name of the new environment (same rules as for creation)."
+            "minLength": 1,
+            "maxLength": 320
+          },
+          "slug": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40,
+            "pattern": "^[a-z][a-z0-9-]{0,39}$"
+          },
+          "gitWriteMode": {
+            "type": "string",
+            "enum": [
+              "commit",
+              "pull_request"
+            ],
+            "default": "pull_request",
+            "description": "How Shipkeep writes to its repositories, this first shipkeep.yml included."
+          }
+        },
+        "required": [
+          "name",
+          "slug"
+        ]
+      },
+      "NewEnvironmentDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40,
+            "pattern": "^[a-z][a-z0-9-]{0,39}$"
+          },
+          "deployEachPush": {
+            "type": "boolean",
+            "default": true,
+            "description": "A push to the branch deploys. Otherwise the environment is protected: a push waits for an administrator."
           }
         },
         "required": [
           "name"
+        ]
+      },
+      "LaunchSecretDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[A-Z_][A-Z0-9_]{0,127}$"
+          },
+          "value": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 65536,
+            "writeOnly": true,
+            "description": "Never returned."
+          }
+        },
+        "required": [
+          "name",
+          "value"
+        ]
+      },
+      "LaunchApplicationDto": {
+        "type": "object",
+        "properties": {
+          "installationId": {
+            "type": "number",
+            "description": "An installation of the organization's GitHub App that reaches the repository."
+          },
+          "repositoryId": {
+            "type": "number",
+            "description": "GitHub's identifier of the repository."
+          },
+          "branch": {
+            "type": "string",
+            "maxLength": 255,
+            "description": "The branch whose pushes the application follows; the repository's default when absent."
+          },
+          "directory": {
+            "type": "string",
+            "maxLength": 255,
+            "description": "The directory of the application, from the root of the repository; empty for it."
+          },
+          "config": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "The shipkeep.yml to write in that directory, as JSON (SPEC 2). Absent when it has one, which is used as it is."
+          },
+          "projectId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "An existing project, or `newProject`: exactly one of them."
+          },
+          "newProject": {
+            "$ref": "#/components/schemas/NewProjectDto"
+          },
+          "environmentId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "An environment of the existing project, or `newEnvironment`: exactly one of them."
+          },
+          "newEnvironment": {
+            "$ref": "#/components/schemas/NewEnvironmentDto"
+          },
+          "secrets": {
+            "maxItems": 100,
+            "description": "The values the environment does not have yet, among the secrets the configuration names. One it has is refused: it is changed on the environment.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LaunchSecretDto"
+            }
+          }
+        },
+        "required": [
+          "installationId",
+          "repositoryId"
+        ]
+      },
+      "PendingConfigFileDto": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "writing",
+              "refused",
+              "proposed"
+            ],
+            "description": "writing: GitHub has not answered yet. refused: it was not written, and the application cannot be deployed until it is. proposed: it is in a pull request, whose commit is the one deployed; a push to the branch deploys nothing until it is merged."
+          },
+          "refusal": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it was refused: a stable code."
+          },
+          "pullRequestUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The pull request that proposed it last."
+          }
+        },
+        "required": [
+          "state",
+          "refusal",
+          "pullRequestUrl"
         ]
       },
       "ApplicationRepositoryDto": {
@@ -15506,6 +15839,17 @@
             "type": "string",
             "pattern": "^[0-9a-f]{40}$",
             "description": "The commit the configuration was last read from."
+          },
+          "pendingFile": {
+            "description": "Null once the branch holds shipkeep.yml, as for an application created from it.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PendingConfigFileDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -15514,7 +15858,8 @@
           "fullName",
           "branch",
           "configPath",
-          "commitSha"
+          "commitSha",
+          "pendingFile"
         ]
       },
       "ApplicationDto": {
@@ -15578,6 +15923,128 @@
           "createdBy",
           "createdAt",
           "updatedAt"
+        ]
+      },
+      "LaunchedApplicationDto": {
+        "type": "object",
+        "properties": {
+          "application": {
+            "description": "`repository.pendingFile` says whether its shipkeep.yml is still being written, was refused, or is in a pull request.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ApplicationDto"
+              }
+            ]
+          },
+          "projectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "environmentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "deploymentId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Null while its shipkeep.yml is being written, and when it was refused: nothing is deployed before a commit holds it."
+          }
+        },
+        "required": [
+          "application",
+          "projectId",
+          "environmentId",
+          "deploymentId"
+        ]
+      },
+      "ChangePullRequestDto": {
+        "type": "object",
+        "properties": {
+          "number": {
+            "type": "number"
+          },
+          "url": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "open",
+              "merged",
+              "closed"
+            ],
+            "description": "closed: without being merged. What runs keeps running, and it can be opened again."
+          }
+        },
+        "required": [
+          "number",
+          "url",
+          "state"
+        ]
+      },
+      "PendingConfigFileViewDto": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "writing",
+              "refused",
+              "proposed"
+            ],
+            "description": "As in `repository.pendingFile` of the application."
+          },
+          "refusal": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it was refused: a stable code."
+          },
+          "branch": {
+            "type": "string"
+          },
+          "configPath": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string",
+            "description": "The file, to add by hand when GitHub does not take it from Shipkeep: pushed to the branch, it deploys."
+          },
+          "pullRequest": {
+            "description": "The pull request that proposed it last, as GitHub has it now.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChangePullRequestDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "state",
+          "refusal",
+          "branch",
+          "configPath",
+          "text",
+          "pullRequest"
+        ]
+      },
+      "CloneEnvironmentDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Name of the new environment (same rules as for creation)."
+          }
+        },
+        "required": [
+          "name"
         ]
       },
       "ClonedEnvironmentDto": {

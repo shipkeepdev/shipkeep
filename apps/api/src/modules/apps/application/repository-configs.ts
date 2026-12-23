@@ -51,6 +51,7 @@ import {
   type GitWriteMode,
   REPOSITORY_SOURCE,
   type RepositoryConfigFile,
+  type RepositoryLocation,
   type RepositorySource,
   type WrittenConfigChange,
 } from './ports';
@@ -431,9 +432,9 @@ export function writableText(text: string, document: Record<string, unknown>): s
  * The change's own name (#214): the same document asked for against the same file, at the same
  * place, has the same name, whoever sends it and however often.
  */
-function configChangeId(
-  where: ReturnType<typeof location>,
-  blobSha: string,
+export function configChangeId(
+  where: RepositoryLocation,
+  blobSha: string | null,
   document: Record<string, unknown>,
 ): string {
   return createHash('sha256')
@@ -449,7 +450,7 @@ function configChangeId(
     .digest('hex');
 }
 
-function location(repository: ApplicationRepository) {
+export function location(repository: ApplicationRepository): RepositoryLocation {
   return {
     installationId: repository.installationId,
     repositoryId: repository.repositoryId,

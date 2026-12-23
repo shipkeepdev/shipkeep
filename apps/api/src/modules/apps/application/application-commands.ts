@@ -25,6 +25,7 @@ import { TenantAccess } from '../../organizations/application/tenant-access';
 import {
   type Application,
   applicationConfig,
+  type ApplicationRepository,
   type ApplicationTarget,
   assertBackupTarget,
   assertConfigEditable,
@@ -101,9 +102,28 @@ export class ApplicationCommands {
         `The configuration at ${location.configPath} is invalid.`,
         { issues: parsed.issues.slice(0, 20), commit: read.commitSha },
       );
-    const config = applicationConfig(parsed.config, 'git');
+    return this.createGit(
+      context,
+      target,
+      parsed.config,
+      { ...location, fullName: read.fullName, commitSha: read.commitSha },
+      now,
+    );
+  }
+
+  /**
+   * Creates an application that follows a branch, from a configuration read there or, with
+   * `repository.pending`, about to be written there (ADR 0039). Joins the caller's transaction.
+   */
+  async createGit(
+    context: SecurityContext,
+    target: ApplicationTarget,
+    document: unknown,
+    repository: ApplicationRepository,
+    now = new Date(),
+  ): Promise<Application> {
+    const config = applicationConfig(document, 'git');
     assertDomainsAvailable(config.config, [this.controlPlaneHost]);
-    const repository = { ...location, fullName: read.fullName, commitSha: read.commitSha };
     return this.scoped(context, 'deploy.run', target, async () => {
       const created = await this.store.create(
         target,
@@ -119,7 +139,15 @@ export class ApplicationCommands {
           'An application with this name already exists in the environment.',
         );
       await this.accept(resourceActor(context), created, now);
-      await this.audit('created', resourceActor(context), created, now, undefined, read.commitSha);
+      await this.audit(
+        'created',
+        resourceActor(context),
+        created,
+        now,
+        undefined,
+        // No commit holds a configuration still to be written: the one that does is audited then.
+        repository.pending ? undefined : repository.commitSha,
+      );
       return created;
     });
   }
@@ -139,8 +167,8 @@ export class ApplicationCommands {
 
   /**
    * Makes a configuration read from the repository the application's, with the commit it was read
-   * at and the repository's current name, as the system, in the caller's tenant transaction (ADR
-   * 0031). The same configuration at the same commit changes nothing. The name stays the
+   * at and the repository's current name, in the caller's tenant transaction (ADR 0031): as the
+   * system for a push, or as `actor`, whose permission the caller checked. The same configuration at the same commit changes nothing. The name stays the
    * application's, and a domain another application claims is refused, as for any configuration.
    * Answers the application locked, with whether its environment is protected now; `moved` when
    * another push changed it since `listed` was read, before GitHub was asked.
@@ -150,6 +178,7 @@ export class ApplicationCommands {
     listed: Application,
     read: RepositoryConfig,
     now = new Date(),
+    actor: Actor = SYSTEM_ACTOR,
   ): Promise<RepositoryFollower | 'moved'> {
     if (listed.source !== 'git' || !(await this.store.lock(listed)))
       throw new NotFoundError('application');
@@ -180,9 +209,10 @@ export class ApplicationCommands {
     const configSha = sha256(config.canonical);
     const changed = configSha !== current.configSha;
     // The same configuration at another commit, or under the repository's new name, is recorded
-    // too: a release made from it names that commit.
+    // too: a release made from it names that commit. So is the branch's first file (ADR 0039).
     if (
       !changed &&
+      !current.repository.pending &&
       current.repository.commitSha === read.commitSha &&
       current.repository.fullName === read.fullName
     )
@@ -200,8 +230,8 @@ export class ApplicationCommands {
         'application_config_changed',
         'The configuration changed meanwhile; reload it and retry.',
       );
-    if (changed) await this.accept(SYSTEM_ACTOR, updated, now);
-    await this.audit('updated', SYSTEM_ACTOR, updated, now, current.configSha, read.commitSha);
+    if (changed) await this.accept(actor, updated, now);
+    await this.audit('updated', actor, updated, now, current.configSha, read.commitSha);
     return { application: updated, protectedEnvironment: follower.protectedEnvironment };
   }
 

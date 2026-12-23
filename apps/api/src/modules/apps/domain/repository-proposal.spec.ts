@@ -50,6 +50,7 @@ describe('proposalFor', () => {
         { name: 'data', path: '/data' },
         { name: 'data-2', path: '/var/data' },
       ],
+      auto_domain: true,
     });
     expect(parseShipkeepConfig(stringify(config)).ok).toBe(true);
   });

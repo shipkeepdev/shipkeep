@@ -62,13 +62,13 @@ function world(
     refuseBranch?: boolean;
     /** GitHub refuses the pull request, as it does with 422. */
     refusePull?: boolean;
-    /** The file's blob on main now, when it changed since the change was made. */
-    mainBlob?: string;
+    /** The file's blob on main now, when it changed since the change was made; null without one. */
+    mainBlob?: string | null;
     /** Branches holding commits main does not: moving them to its head is no fast-forward. */
     diverged?: string[];
   } = {},
 ) {
-  const writes: { branch: string; message: string; blobSha: string }[] = [];
+  const writes: { branch: string; message: string; blobSha: string | null }[] = [];
   const branches: string[] = [];
   const pulls: { head: string; base: string; title: string }[] = [];
   const scopes: TokenScope[] = [];
@@ -93,16 +93,18 @@ function world(
       }),
     branchHead: (_token: Secret, _fullName: string, branch: string) =>
       Promise.resolve(heads[branch]),
-    fileAt: (_token: Secret, _fullName: string, _path: string, ref: string) =>
-      Promise.resolve({
-        blobSha:
-          refused && ref === 'main'
-            ? (options.blobAfterRefusal ?? BLOB)
-            : ref === HEAD || ref === 'main'
-              ? (options.mainBlob ?? BLOB)
-              : BLOB,
-        text: 'version: 1\nname: web\n',
-      }),
+    fileAt: (_token: Secret, _fullName: string, _path: string, ref: string) => {
+      const onMain = options.mainBlob === undefined ? BLOB : options.mainBlob;
+      const blobSha =
+        refused && ref === 'main'
+          ? (options.blobAfterRefusal ?? BLOB)
+          : ref === HEAD || ref === 'main'
+            ? onMain
+            : BLOB;
+      return Promise.resolve(
+        blobSha === null ? undefined : { blobSha, text: 'version: 1\nname: web\n' },
+      );
+    },
     createBranch: (_token: Secret, _fullName: string, branch: string, commit: string) => {
       expect(commit).toBe(HEAD);
       if (options.refuseBranch) return Promise.resolve('refused' as const);
@@ -116,7 +118,7 @@ function world(
     writeFile: (
       _token: Secret,
       _fullName: string,
-      file: { branch: string; message: string; blobSha: string },
+      file: { branch: string; message: string; blobSha: string | null },
     ) => {
       if (file.branch === options.refuse) {
         refused = true;
@@ -262,6 +264,46 @@ describe("a change of a Git application's file, written to its repository (#214)
     ).rejects.toMatchObject({ code: 'config_file_changed' });
     expect(stale.writes).toEqual([]);
     expect(stale.branches).toEqual([]);
+  });
+
+  // ADR 0039: the first file of an application is created, never written over one there already.
+  it('creates no file where there is one, and says that rather than that it changed', async () => {
+    const first = { ...change('commit'), blobSha: null };
+    const there = world();
+    await expect(there.sources.writeConfig('org', location, first)).rejects.toMatchObject({
+      code: 'config_file_exists',
+    });
+    expect([there.writes, there.branches, there.pulls]).toEqual([[], [], []]);
+    // None at the head, then one when GitHub refuses the commit.
+    const raced = world({ refuse: 'main', mainBlob: null });
+    await expect(raced.sources.writeConfig('org', location, first)).rejects.toMatchObject({
+      code: 'config_file_exists',
+    });
+    expect([raced.writes, raced.branches, raced.pulls]).toEqual([[], [], []]);
+    const none = world({ mainBlob: null });
+    await none.sources.writeConfig('org', location, first);
+    expect(none.writes).toMatchObject([{ branch: 'main', blobSha: null }]);
+  });
+
+  it('says what became of the pull request of a change, with a read token given back', async () => {
+    const pull = { number: 9, url: 'https://github.com/acme-corp/web/pull/9' };
+    const seen = async (found: { state?: 'open' | 'closed'; merged?: boolean }) => {
+      const w = world({ pullRequests: { [BRANCH]: { ...pull, headSha: COMMIT, ...found } } });
+      const answer = await w.sources.changePullRequest('org', location, ID);
+      expect(w.scopes.map((scope) => scope.permissions)).toEqual([
+        { contents: 'read', metadata: 'read', pull_requests: 'read' },
+      ]);
+      expect(w.revoked).toHaveLength(1);
+      return answer;
+    };
+    expect(await seen({})).toEqual({ ...pull, state: 'open' });
+    expect(await seen({ state: 'closed' })).toEqual({ ...pull, state: 'closed' });
+    expect(await seen({ state: 'closed', merged: true })).toEqual({ ...pull, state: 'merged' });
+    const none = world();
+    expect(await none.sources.changePullRequest('org', location, ID)).toBeUndefined();
+    // A name that is not one of a change names no branch: nothing is asked.
+    expect(await none.sources.changePullRequest('org', location, '../x')).toBeUndefined();
+    expect(none.scopes).toHaveLength(1);
   });
 
   // #214 review: a retry after an answer that never arrived finds what the first attempt wrote.

@@ -142,10 +142,10 @@ describe('registered tenant routes for every role', () => {
             ? await fixture.get(path, actor)
             : await fixture.post(path, actor, {});
         // An event stream never ends, so these requests stop at its Accept check (406). The
-        // fixture's application runs an image: it has no repository file to read (409).
+        // fixture's application runs an image: it has no repository file to read or to write (409).
         const allowedStatus = route.path.endsWith('/events')
           ? 406
-          : route.path.endsWith('/repository-config')
+          : /\/repository-config(?:\/creation)?$/.test(route.path)
             ? 409
             : 200;
         const expected = !allowed ? 404 : route.method === 'GET' ? allowedStatus : 400;

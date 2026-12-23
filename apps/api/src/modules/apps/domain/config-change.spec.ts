@@ -1,7 +1,12 @@
 import { MAX_CONFIG_BYTES } from '@shipkeep/config-schema';
 import { describe, expect, it } from 'vitest';
 
-import { configChangeIntent, configChangeResult, type ConfigChangeIntent } from './config-change';
+import {
+  configChangeIntent,
+  type ConfigChangeIntent,
+  configChangeResult,
+  configCreationIntent,
+} from './config-change';
 
 const ID = '0190f5a8-7b1c-7e2d-8f3a-0000000000aa';
 const intent: ConfigChangeIntent = {
@@ -20,6 +25,15 @@ const intent: ConfigChangeIntent = {
 };
 
 describe('the intent of a repository configuration change (#600)', () => {
+  it('names the file it replaces, and the one of a creation names none (ADR 0039)', () => {
+    const creation = { ...intent, blobSha: null };
+    expect(configCreationIntent(creation)).toEqual(creation);
+    expect(configChangeIntent(creation)).toBeUndefined();
+    expect(configCreationIntent(intent)).toBeUndefined();
+    expect(configCreationIntent({ ...creation, blobSha: undefined })).toBeUndefined();
+    expect(configCreationIntent({ ...creation, name: 'Web' })).toBeUndefined();
+  });
+
   it('keeps what the change needs, and drops anything else, a credential included', () => {
     expect(configChangeIntent(intent)).toEqual(intent);
     expect(

@@ -21,6 +21,7 @@ import type {
   ApplicationHost,
   ApplicationRepository,
   ApplicationTarget,
+  PendingConfigFile,
 } from '../domain/application';
 import type { NodeStatus } from '../../fleet/domain/node';
 
@@ -55,6 +56,7 @@ export class PrismaApplicationStore implements ApplicationStore {
               branch: repository.branch,
               configPath: repository.configPath,
               commitSha: repository.commitSha,
+              ...pendingColumns(repository.pending),
             }
           : {}),
         config: JSON.parse(config.canonical) as object,
@@ -91,7 +93,10 @@ export class PrismaApplicationStore implements ApplicationStore {
   ): Promise<Application | undefined> {
     const repository =
       head && application.repository
-        ? { ...application.repository, fullName: head.fullName, commitSha: head.commitSha }
+        ? withPending(
+            { ...application.repository, fullName: head.fullName, commitSha: head.commitSha },
+            null,
+          )
         : application.repository;
     // Compare-and-swap on the configuration hash: a concurrent edit makes this one fail.
     const updated = await this.database.client.application.updateMany({
@@ -104,12 +109,33 @@ export class PrismaApplicationStore implements ApplicationStore {
       data: {
         config: JSON.parse(config.canonical) as object,
         configSha,
-        ...(head ? { repository: head.fullName, commitSha: head.commitSha } : {}),
+        ...(head
+          ? { repository: head.fullName, commitSha: head.commitSha, ...pendingColumns() }
+          : {}),
         updatedAt: now,
       },
     });
     if (updated.count !== 1) return undefined;
     return { ...application, repository, config: config.config, configSha, updatedAt: now };
+  }
+
+  async placeConfigFile(
+    current: Application & { readonly repository: ApplicationRepository },
+    pending: PendingConfigFile | null,
+    now: Date,
+    commitSha = current.repository.commitSha,
+  ): Promise<Application & { readonly repository: ApplicationRepository }> {
+    // `updatedAt` moves: a push read before this one is applied again rather than over it.
+    const updated = await this.database.client.application.updateMany({
+      where: { id: current.id, organizationId: current.organizationId, source: 'git' },
+      data: { commitSha, ...pendingColumns(pending), updatedAt: now },
+    });
+    if (updated.count !== 1) throw new NotFoundError('application');
+    return {
+      ...current,
+      repository: withPending({ ...current.repository, commitSha }, pending),
+      updatedAt: now,
+    };
   }
 
   async syncDomains(
@@ -504,6 +530,34 @@ function nameOfDatabase(error: unknown): never {
   throw error;
 }
 
+/** The columns of a file its branch does not hold yet (ADR 0039); all null once it does. */
+function pendingColumns(pending?: PendingConfigFile | null) {
+  return {
+    configFileState: pending?.state ?? null,
+    configFileRefusal: pending?.refusal ?? null,
+    configPullRequest: pending?.pullRequest ?? null,
+  };
+}
+
+function withPending(
+  { pending: _before, ...repository }: ApplicationRepository,
+  pending: PendingConfigFile | null,
+): ApplicationRepository {
+  return pending ? { ...repository, pending } : repository;
+}
+
+function pendingOf(row: {
+  configFileState: string | null;
+  configFileRefusal: string | null;
+  configPullRequest: number | null;
+}): PendingConfigFile | null {
+  const { configFileState: state, configFileRefusal, configPullRequest } = row;
+  if (state === null) return null;
+  if (state !== 'writing' && state !== 'refused' && state !== 'proposed')
+    throw new Error('Unknown configuration file state in storage.');
+  return { state, refusal: configFileRefusal, pullRequest: configPullRequest };
+}
+
 function application(row: {
   id: string;
   organizationId: string;
@@ -517,6 +571,9 @@ function application(row: {
   branch: string | null;
   configPath: string | null;
   commitSha: string | null;
+  configFileState: string | null;
+  configFileRefusal: string | null;
+  configPullRequest: number | null;
   config: unknown;
   configSha: string;
   createdBy: string | null;
@@ -534,14 +591,17 @@ function application(row: {
     row.branch !== null &&
     row.configPath !== null &&
     row.commitSha !== null
-      ? {
-          installationId: Number(row.installationId),
-          repositoryId: Number(row.repositoryId),
-          fullName: row.repository,
-          branch: row.branch,
-          configPath: row.configPath,
-          commitSha: row.commitSha,
-        }
+      ? withPending(
+          {
+            installationId: Number(row.installationId),
+            repositoryId: Number(row.repositoryId),
+            fullName: row.repository,
+            branch: row.branch,
+            configPath: row.configPath,
+            commitSha: row.commitSha,
+          },
+          pendingOf(row),
+        )
       : null;
   if ((row.source === 'git') !== (repository !== null))
     throw new Error('Inconsistent application source in storage.');

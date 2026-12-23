@@ -2,7 +2,9 @@ import { InvalidInputError } from '@shipkeep/domain';
 import { parse } from 'yaml';
 import { describe, expect, it } from 'vitest';
 
-import { rewriteConfigFile } from './config-file';
+import type { ShipkeepConfig } from '@shipkeep/config-schema';
+
+import { newConfigFile, rewriteConfigFile } from './config-file';
 
 const FILE = `# The storefront, deployed on every push to main.
 version: 1
@@ -96,5 +98,60 @@ describe('a shipkeep.yml changed from the interface (#214)', () => {
     expect(text).toContain('LOG_LEVEL: &level debug');
     const both = { version: 1, env: { LOG_LEVEL: 'debug', APP_MODE: 'debug' } };
     expect(rewriteConfigFile(file, both)).toBe(file.replace('&level info', '&level debug'));
+  });
+});
+
+describe('the first shipkeep.yml of a repository (ADR 0039)', () => {
+  it('is written in the order of the schema, whatever order it is asked for in', () => {
+    const asked: ShipkeepConfig = {
+      secrets: ['SESSION_KEY', 'DATABASE_URL'],
+      env: { PORT: '3000', GREETING: 'yes: # no' },
+      auto_domain: true,
+      volumes: [{ name: 'uploads', path: '/app/uploads' }],
+      run: { port: 3000 },
+      build: { type: 'dockerfile', dockerfile: 'Dockerfile' },
+      name: 'web',
+      version: 1,
+    };
+    expect(newConfigFile(asked)).toBe(`# How Shipkeep builds and runs this application.
+# Every field: https://docs.shipkeep.dev/reference/shipkeep-yml/
+version: 1
+name: web
+
+build:
+  type: dockerfile
+  dockerfile: Dockerfile
+
+run:
+  port: 3000
+
+auto_domain: true
+
+env:
+  PORT: "3000"
+  GREETING: "yes: # no"
+
+# Names only: their values are set in Shipkeep.
+secrets:
+  - SESSION_KEY
+  - DATABASE_URL
+
+volumes:
+  - name: uploads
+    path: /app/uploads
+`);
+  });
+
+  it('writes a value used twice in full, and a long one on its line', () => {
+    const args = { FLAGS: `--one ${'x'.repeat(200)} --two` };
+    const text = newConfigFile({
+      version: 1,
+      name: 'web',
+      build: { type: 'dockerfile', args },
+      run: { port: 3000 },
+      env: args,
+    });
+    expect(text).not.toMatch(/[&*]a1/);
+    expect(text.match(/^ +FLAGS: --one x{200} --two$/gm)).toHaveLength(2);
   });
 });

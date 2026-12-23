@@ -7,6 +7,7 @@ import type { TenantAccess } from '../../organizations/application/tenant-access
 
 import type { RepositoryLook, RepositorySource } from './ports';
 import { RepositoryProposalQueries } from './repository-proposals';
+import { RepositoryReadings } from './repository-readings';
 
 const ORG = 'org';
 const repository = { installationId: 7, repositoryId: 70 };
@@ -43,7 +44,11 @@ function subject(files: Record<string, string>, refused?: string) {
         : Promise.resolve();
     },
   } as unknown as TenantAccess;
-  return { queries: new RepositoryProposalQueries(source, accounts, access), read, asked };
+  return {
+    queries: new RepositoryProposalQueries(source, accounts, access, new RepositoryReadings()),
+    read,
+    asked,
+  };
 }
 
 describe('the proposal of a repository (ADR 0039)', () => {

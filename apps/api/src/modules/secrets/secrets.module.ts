@@ -18,6 +18,6 @@ import { SecretController } from './interface/secret.controller';
     { provide: SECRET_STORE, useClass: PrismaSecretStore },
     { provide: SECRET_TRANSACTION, useExisting: PrismaUnitOfWork },
   ],
-  exports: [SECRET_STORE],
+  exports: [SECRET_STORE, SecretCommands],
 })
 export class SecretsModule {}

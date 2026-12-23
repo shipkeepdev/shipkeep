@@ -19,6 +19,7 @@ import { ConfigChangeOperation } from './application/config-change-operation';
 import { RepositoryConfigs } from './application/repository-configs';
 import { RepositoryConnections } from './application/repository-connections';
 import { RepositoryProposalQueries } from './application/repository-proposals';
+import { RepositoryReadings } from './application/repository-readings';
 import { ApplicationConfirmationTarget } from './application/application-confirmation-target';
 import { DomainCertificates } from './application/domain-certificates';
 import { EnvironmentClone } from './application/environment-clone';
@@ -50,6 +51,7 @@ import { ApplicationController } from './interface/application.controller';
     RepositoryConfigs,
     RepositoryConnections,
     RepositoryProposalQueries,
+    RepositoryReadings,
     ConfigChangeOperation,
     EnvironmentClone,
     ApplicationConfirmationTarget,
@@ -60,7 +62,14 @@ import { ApplicationController } from './interface/application.controller';
     { provide: DOMAIN_RESOLVER, useClass: DnsDomainResolver },
     controlPlaneHostProvider,
   ],
-  // ApplicationCommands applies a pushed configuration for the deployments context.
-  exports: [APPLICATION_STORE, CONTROL_PLANE_HOST, ApplicationCommands],
+  // ApplicationCommands applies a pushed configuration for the deployments context, which also
+  // creates and deploys an application in one click, its file written as a change is (ADR 0039).
+  exports: [
+    APPLICATION_STORE,
+    CONTROL_PLANE_HOST,
+    ApplicationCommands,
+    ConfigChangeOperation,
+    RepositoryReadings,
+  ],
 })
 export class AppsModule {}

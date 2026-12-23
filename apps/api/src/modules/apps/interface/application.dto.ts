@@ -12,7 +12,7 @@ import {
   ValidateIf,
 } from 'class-validator';
 
-import type { Application } from '../domain/application';
+import type { Application, ApplicationRepository } from '../domain/application';
 
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-7[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const SHA256 = /^[0-9a-f]{64}$/;
@@ -68,6 +68,24 @@ export class CreateGithubApplicationDto {
   configPath?: string;
 }
 
+/** A first shipkeep.yml that the followed branch does not hold yet (ADR 0039). */
+export class PendingConfigFileDto {
+  @ApiProperty({
+    enum: ['writing', 'refused', 'proposed'],
+    description:
+      'writing: GitHub has not answered yet. refused: it was not written, and the application cannot be deployed until it is. proposed: it is in a pull request, whose commit is the one deployed; a push to the branch deploys nothing until it is merged.',
+  })
+  state!: string;
+  @ApiProperty({ type: String, nullable: true, description: 'Why it was refused: a stable code.' })
+  refusal!: string | null;
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description: 'The pull request that proposed it last.',
+  })
+  pullRequestUrl!: string | null;
+}
+
 export class ApplicationRepositoryDto {
   @ApiProperty() installationId!: number;
   @ApiProperty() repositoryId!: number;
@@ -79,6 +97,12 @@ export class ApplicationRepositoryDto {
     description: 'The commit the configuration was last read from.',
   })
   commitSha!: string;
+  @ApiProperty({
+    type: PendingConfigFileDto,
+    nullable: true,
+    description: 'Null once the branch holds shipkeep.yml, as for an application created from it.',
+  })
+  pendingFile!: PendingConfigFileDto | null;
 }
 
 export class OrganizationPathDto {
@@ -350,12 +374,31 @@ export function applicationDto(application: Application): ApplicationDto {
     id: application.id,
     name: application.name,
     source: application.source,
-    repository: application.repository ? { ...application.repository } : null,
+    repository: application.repository ? repositoryDto(application.repository) : null,
     config: application.config,
     configSha: application.configSha,
     createdBy: application.createdBy,
     createdAt: application.createdAt.toISOString(),
     updatedAt: application.updatedAt.toISOString(),
+  };
+}
+
+function repositoryDto({
+  pending,
+  ...repository
+}: ApplicationRepository): ApplicationRepositoryDto {
+  return {
+    ...repository,
+    pendingFile: pending
+      ? {
+          state: pending.state,
+          refusal: pending.refusal,
+          pullRequestUrl:
+            pending.pullRequest === null
+              ? null
+              : `https://github.com/${repository.fullName}/pull/${String(pending.pullRequest)}`,
+        }
+      : null,
   };
 }
 

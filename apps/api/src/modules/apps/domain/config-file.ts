@@ -1,5 +1,6 @@
+import { parseShipkeepConfig, type ShipkeepConfig, shipkeepSchema } from '@shipkeep/config-schema';
 import { ConflictError, DomainError, InvalidInputError } from '@shipkeep/domain';
-import { type Document, isAlias, isMap, isPair, isScalar, isSeq, parseDocument, visit } from 'yaml';
+import { Document, isAlias, isMap, isPair, isScalar, isSeq, parseDocument, visit } from 'yaml';
 
 import { canonicalJson } from './application';
 
@@ -13,6 +14,14 @@ export function configFileChanged(): ConflictError {
   return new ConflictError(
     'config_file_changed',
     'The file changed in the repository since it was read: review the change again.',
+  );
+}
+
+/** A file about to be created is there already (ADR 0039): it is used as it is, never replaced. */
+export function configFileExists(): ConflictError {
+  return new ConflictError(
+    'config_file_exists',
+    'This directory of the repository has a shipkeep.yml already: deploy it as it is.',
   );
 }
 
@@ -47,6 +56,41 @@ export class ConfigWriteUnverifiedError extends DomainError {
       'Whether this change was written could not be checked. Look at the repository before sending it again.',
     );
   }
+}
+
+const HEADER = ` How Shipkeep builds and runs this application.
+ Every field: https://docs.shipkeep.dev/reference/shipkeep-yml/`;
+const SECRETS_NOTE = ' Names only: their values are set in Shipkeep.';
+
+/**
+ * The text of a repository's first shipkeep.yml (ADR 0039), for people to read and change: the
+ * fields in the order of the schema, one block each. The same configuration has the same text.
+ */
+export function newConfigFile(config: ShipkeepConfig): string {
+  const fields = Object.keys(shipkeepSchema.properties).flatMap((key): [string, unknown][] => {
+    const value = config[key as keyof ShipkeepConfig];
+    return value === undefined ? [] : [[key, value]];
+  });
+  // A value used twice is written twice, never as an alias.
+  const file = new Document(Object.fromEntries(fields), { aliasDuplicateObjects: false });
+  file.commentBefore = HEADER;
+  if (isMap(file.contents))
+    for (const { key } of file.contents.items) {
+      if (!isScalar(key) || key.value === 'version' || key.value === 'name') continue;
+      key.spaceBefore = true;
+      if (key.value === 'secrets') key.commentBefore = SECRETS_NOTE;
+    }
+  const text = file
+    .toString({ lineWidth: 0 })
+    // The header is the file's own, not a comment set apart from it.
+    .replace(/^((?:#.*\n)+)\n/, '$1');
+  const read = parseShipkeepConfig(text);
+  if (!read.ok || canonicalJson(read.config) !== canonicalJson(config))
+    throw new InvalidInputError(
+      'invalid_config_file',
+      'This configuration cannot be written as a shipkeep.yml.',
+    );
+  return text;
 }
 
 /**

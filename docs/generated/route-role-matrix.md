@@ -121,6 +121,8 @@ domain policy. Do not edit by hand: run the API unit tests with `-u` and review 
 | GET | `/organizations/:organizationId/projects/:projectId/environments/:environmentId/applications/:applicationId/replicas` | environment.read @ environment | environment.read | yes | yes | no | yes | yes | yes | yes | yes | yes | yes | no |
 | GET | `/organizations/:organizationId/projects/:projectId/environments/:environmentId/applications/:applicationId/repository-config` | environment.read @ environment | environment.read | yes | yes | no | yes | yes | yes | yes | yes | yes | yes | no |
 | POST | `/organizations/:organizationId/projects/:projectId/environments/:environmentId/applications/:applicationId/repository-config/changes` | deploy.run @ environment | - | yes | yes | no | yes | no | no | yes | no | no | no | no |
+| GET | `/organizations/:organizationId/projects/:projectId/environments/:environmentId/applications/:applicationId/repository-config/creation` | environment.read @ environment | - | yes | yes | no | yes | yes | yes | yes | yes | yes | yes | no |
+| POST | `/organizations/:organizationId/projects/:projectId/environments/:environmentId/applications/:applicationId/repository-config/creation` | deploy.run @ environment | - | yes | yes | no | yes | no | no | yes | no | no | no | no |
 | POST | `/organizations/:organizationId/projects/:projectId/environments/:environmentId/applications/:applicationId/repository-config/preview` | deploy.run @ environment | deploy.run | yes | yes | no | yes | no | no | yes | no | no | no | no |
 | POST | `/organizations/:organizationId/projects/:projectId/environments/:environmentId/applications/:applicationId/repository/connect` | deploy.run @ environment | - | yes | yes | no | yes | no | no | yes | no | no | no | no |
 | POST | `/organizations/:organizationId/projects/:projectId/environments/:environmentId/applications/:applicationId/stop` | deploy.run @ environment | deploy.run | yes | yes | no | yes | no | no | yes | no | no | no | no |
@@ -172,6 +174,7 @@ domain policy. Do not edit by hand: run the API unit tests with `-u` and review 
 | GET | `/organizations/:organizationId/registries` | organization.update @ organization | organization.update | yes | yes | no | no | no | no | no | no | no | no | no |
 | POST | `/organizations/:organizationId/registries` | organization.update @ organization | organization.update | yes | yes | no | no | no | no | no | no | no | no | no |
 | POST | `/organizations/:organizationId/registries/:registryId/remove` | organization.update @ organization | organization.update | yes | yes | no | no | no | no | no | no | no | no | no |
+| POST | `/organizations/:organizationId/repository-applications` | organization.read @ organization | - | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | no |
 | POST | `/organizations/:organizationId/repository-proposals` | organization.read @ organization | - | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | no |
 | POST | `/organizations/:organizationId/settings` | organization.update @ organization | organization.update | yes | yes | no | no | no | no | no | no | no | no | no |
 | GET | `/organizations/:organizationId/usage` | organization.read @ organization | organization.read | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | no |

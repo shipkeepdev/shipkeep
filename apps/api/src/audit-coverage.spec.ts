@@ -175,6 +175,28 @@ const AUDITED: Readonly<Record<string, readonly string[]>> = {
     ['application.created'],
   'POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/applications/github':
     ['application.created'],
+  'POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/applications/:applicationId/repository-config/creation':
+    [
+      'application.config_written',
+      'application.config_write_repeated',
+      'application.config_write_failed',
+      'application.config_write_unverified',
+      'application.updated',
+      'release.created',
+      'deployment.queued',
+    ],
+  'POST /organizations/:organizationId/repository-applications': [
+    'project.created',
+    'environment.created',
+    'secret.set',
+    'application.created',
+    'application.config_written',
+    'application.config_write_repeated',
+    'application.config_write_failed',
+    'application.config_write_unverified',
+    'release.created',
+    'deployment.queued',
+  ],
   'POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/applications/:applicationId/repository/connect':
     ['application.repository_connected'],
   'POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/applications/:applicationId/config':

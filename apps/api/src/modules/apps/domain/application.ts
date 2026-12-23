@@ -27,6 +27,39 @@ export interface ApplicationRepository {
   readonly configPath: string;
   /** The commit the configuration was last read from: a release of it records the same. */
   readonly commitSha: string;
+  /** While the branch does not hold the file yet: absent for every other application. */
+  readonly pending?: PendingConfigFile;
+}
+
+/**
+ * Where the first shipkeep.yml of an application deployed in one click stands until the branch it
+ * follows holds it (ADR 0039, section 2):
+ * - `writing`: GitHub has not answered yet;
+ * - `refused`: it was not written, for the reason `refusal` names;
+ * - `proposed`: it is in a pull request, whose head commit holds it.
+ */
+export interface PendingConfigFile {
+  readonly state: 'writing' | 'refused' | 'proposed';
+  /** The refusal's stable code, when refused. */
+  readonly refusal: string | null;
+  /** The pull request that proposed it last: kept while it is proposed again. */
+  readonly pullRequest: number | null;
+}
+
+/** Whether a commit of the repository holds the file: what runs is always one that does. */
+export function holdsConfigFile(repository: Pick<ApplicationRepository, 'pending'>): boolean {
+  return !repository.pending || repository.pending.pullRequest !== null;
+}
+
+/** Refuses to deploy an application whose file was never written: no commit holds it. */
+export function assertConfigFileWritten({ repository }: Pick<Application, 'repository'>): void {
+  if (repository && !holdsConfigFile(repository))
+    throw new ConflictError(
+      'repository_config_missing',
+      repository.pending?.state === 'writing'
+        ? 'Its shipkeep.yml is still being written to the repository. Try again in a moment.'
+        : 'Its shipkeep.yml is not in the repository yet: write it again, or add it there.',
+    );
 }
 
 /** Largest stored configuration, as canonical JSON. Matches the agent-bound action size budget. */

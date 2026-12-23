@@ -23,6 +23,7 @@ import {
   type ApplicationTarget,
   assertBackupTarget,
   assertConfigApplied,
+  assertConfigFileWritten,
   assertDomainsAvailable,
   backsUpVolumes,
 } from '../../apps/domain/application';
@@ -169,50 +170,73 @@ export class DeploymentCommands {
       target,
       applicationId,
       async (application) => {
-        // A configuration saved before the control plane's name was refused is refused here, and so
-        // is one saved before the fields no deployment applies were refused.
-        assertDomainsAvailable(application.config, [this.controlPlaneHost]);
-        assertConfigApplied(application.config);
-        await this.assertBackupTarget(application);
-        const draft = releaseDraft(application.config, this.built(application));
-        await this.assertReferences(application, draft, application.config);
-        const running = await this.store.active(application.id);
-        if (running) throw deploymentInProgress(running.state);
-        // A new release would start behind the page unseen: leaving maintenance comes first.
-        if (inMaintenance(await this.store.serving(application.id)))
-          throw applicationInMaintenance();
-        // The organization's deployments an hour, and its registry for a build (ADR 0037).
-        await this.quotas.assertDeployment(application.organizationId, builds(application), now);
-        // A Git application's release names the commit its configuration was read at.
-        const commitSha = application.repository?.commitSha;
-        const release = await this.store.createRelease(
-          application,
-          draft,
-          context.userId,
-          now,
-          commitSha,
-        );
-        if (!release) throw deploymentInProgress();
-        const deployment = await this.store.queue(release, draft, 'manual', context.userId, now);
-        if (!deployment) throw deploymentInProgress();
-        await this.events.publish([
-          this.event('release.created', context, application, release.id, now, {
-            number: release.number,
-            image: release.image,
-            configSha: release.configSha,
-            ...(commitSha ? { commitSha } : {}),
-          }),
-          this.event('deployment.queued', context, application, deployment.id, now, {
-            releaseId: release.id,
-            trigger: deployment.trigger,
-          }),
-        ]);
-        // The pipeline run commits with the deployment (PLAN M3.4c4c).
-        await this.waker.wake(application.organizationId, deployment.id);
-        return { release, deployment };
+        assertConfigFileWritten(application);
+        const draft = await this.deployable(application, now);
+        return this.queueRelease(context, application, draft, now);
       },
       true,
     );
+  }
+
+  /**
+   * What a deployment of the application's configuration would release, once everything it needs is
+   * there; the refusal otherwise. Reads only, in the caller's tenant transaction. It checks no
+   * permission.
+   */
+  async deployable(application: Application, now: Date): Promise<ReleaseDraft> {
+    // A configuration saved before the control plane's name was refused is refused here, and so
+    // is one saved before the fields no deployment applies were refused.
+    assertDomainsAvailable(application.config, [this.controlPlaneHost]);
+    assertConfigApplied(application.config);
+    await this.assertBackupTarget(application);
+    const draft = releaseDraft(application.config, this.built(application));
+    await this.assertReferences(application, draft, application.config);
+    const running = await this.store.active(application.id);
+    if (running) throw deploymentInProgress(running.state);
+    // A new release would start behind the page unseen: leaving maintenance comes first.
+    if (inMaintenance(await this.store.serving(application.id))) throw applicationInMaintenance();
+    // The organization's deployments an hour, and its registry for a build (ADR 0037).
+    await this.quotas.assertDeployment(application.organizationId, builds(application), now);
+    return draft;
+  }
+
+  /**
+   * Records the release of a `deployable` draft and queues its deployment, in the same transaction
+   * and under the application's lock. A Git application's release names the commit its configuration
+   * was read at.
+   */
+  async queueRelease(
+    context: SecurityContext,
+    application: Application,
+    draft: ReleaseDraft,
+    now: Date,
+  ): Promise<{ release: Release; deployment: DeploymentRecord }> {
+    const commitSha = application.repository?.commitSha;
+    const release = await this.store.createRelease(
+      application,
+      draft,
+      context.userId,
+      now,
+      commitSha,
+    );
+    if (!release) throw deploymentInProgress();
+    const deployment = await this.store.queue(release, draft, 'manual', context.userId, now);
+    if (!deployment) throw deploymentInProgress();
+    await this.events.publish([
+      this.event('release.created', context, application, release.id, now, {
+        number: release.number,
+        image: release.image,
+        configSha: release.configSha,
+        ...(commitSha ? { commitSha } : {}),
+      }),
+      this.event('deployment.queued', context, application, deployment.id, now, {
+        releaseId: release.id,
+        trigger: deployment.trigger,
+      }),
+    ]);
+    // The pipeline run commits with the deployment (PLAN M3.4c4c).
+    await this.waker.wake(application.organizationId, deployment.id);
+    return { release, deployment };
   }
 
   /**

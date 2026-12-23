@@ -5,6 +5,7 @@ import type {
   ApplicationHost,
   ApplicationRepository,
   ApplicationTarget,
+  PendingConfigFile,
 } from '../domain/application';
 import type {
   CertificateChange,
@@ -68,7 +69,7 @@ export interface WriteFence {
 }
 
 /** Where a Git application's configuration is read, without its name, which GitHub gives. */
-export type RepositoryLocation = Omit<ApplicationRepository, 'fullName' | 'commitSha'>;
+export type RepositoryLocation = Omit<ApplicationRepository, 'fullName' | 'commitSha' | 'pending'>;
 
 /** What a repository without a configuration is looked at through (ADR 0039). */
 export interface RepositoryLook {
@@ -95,6 +96,13 @@ export interface ShownStatus {
   readonly context: string;
   readonly description: string;
   readonly url: string;
+}
+
+/** A pull request a change opened, as GitHub has it now. */
+export interface ChangePullRequest {
+  readonly number: number;
+  readonly url: string;
+  readonly state: 'open' | 'merged' | 'closed';
 }
 
 export const REPOSITORY_SOURCE = Symbol('RepositorySource');
@@ -134,7 +142,8 @@ export interface RepositorySource {
    * Writes a change of the file (#214, ADR 0031): a commit on the branch in `commit` mode, or a
    * pull request from a branch of its own. A commit that GitHub refuses on an unchanged file, as a
    * protected branch does, becomes a pull request. A file whose blob is no longer `change.blobSha`
-   * answers `config_file_changed`, and nothing is written. Uses a token that writes that one
+   * answers `config_file_changed`, or `config_file_exists` for a file to create that is there
+   * already, and nothing is written. Uses a token that writes that one
    * repository's contents and pull requests, revoked once used. With a fence, no write starts once
    * it closes: this throws instead.
    */
@@ -161,6 +170,15 @@ export interface RepositorySource {
     base?: string,
     since?: Date,
   ): Promise<WrittenConfigChange | undefined>;
+  /**
+   * What became of the latest pull request of the change `changeId` (ADR 0039); undefined when
+   * there is none. Read with the token `writtenChange` uses.
+   */
+  changePullRequest(
+    organizationId: string,
+    location: RepositoryLocation,
+    changeId: string,
+  ): Promise<ChangePullRequest | undefined>;
   /**
    * What a build fetches the repository with (ADR 0030): its HTTPS URL, under its current name,
    * and a token that reads that repository's contents and nothing else, until it expires. The
@@ -250,7 +268,8 @@ export interface ApplicationStore {
   ): Promise<Application | undefined>;
   /**
    * Replaces the configuration if it still has `expectedSha`; undefined when it changed. A Git
-   * application's `head` is the repository's name and the commit the configuration was read at.
+   * application's `head` is the repository's name and the commit the configuration was read at: the
+   * branch holds the file then, whatever became of the one Shipkeep wrote (ADR 0039).
    */
   replaceConfig(
     application: Application,
@@ -260,6 +279,16 @@ export interface ApplicationStore {
     now: Date,
     head?: RepositoryHead,
   ): Promise<Application | undefined>;
+  /**
+   * Records where the first shipkeep.yml of a Git application stands (ADR 0039), and the commit that
+   * holds it once one does; null once the branch holds it. The caller holds the application's lock.
+   */
+  placeConfigFile(
+    application: Application & { readonly repository: ApplicationRepository },
+    pending: PendingConfigFile | null,
+    now: Date,
+    commitSha?: string,
+  ): Promise<Application & { readonly repository: ApplicationRepository }>;
   find(target: ApplicationTarget, applicationId: string): Promise<Application | undefined>;
   /** Whether the organization has somewhere to send backups (ADR 0038, section 6). */
   hasBackupTarget(organizationId: string): Promise<boolean>;

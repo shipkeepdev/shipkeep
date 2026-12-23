@@ -5,6 +5,8 @@
 export type OperationKind =
   | 'registry_tag_deletion'
   | 'repository_config_change'
+  // The first shipkeep.yml of an application deployed in one click (ADR 0039).
+  | 'repository_config_creation'
   // The steps of an organization's purge outside PostgreSQL (ADR 0037, section 8).
   | 'organization_registry_purge'
   | 'organization_metrics_purge'

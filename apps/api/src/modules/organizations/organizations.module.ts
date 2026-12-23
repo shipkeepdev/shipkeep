@@ -62,6 +62,6 @@ import { BindingMutationController } from './interface/binding-mutation.controll
     { provide: ORGANIZATION_STORE, useClass: PrismaOrganizationStore },
   ],
   // Cloning an environment (apps module) creates the environment in the same transaction.
-  exports: [RESOURCE_STORE],
+  exports: [RESOURCE_STORE, ResourceCommands],
 })
 export class OrganizationsModule {}

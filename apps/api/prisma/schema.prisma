@@ -686,6 +686,11 @@ model Application {
   configSha      String          @map("config_sha") @db.Char(64)
   /// Its label in every automatic address, given once (ADR 0039); null before the first one.
   addressLabel   String?         @map("address_label") @db.VarChar(63)
+  /// Where its first shipkeep.yml stands while the branch it follows does not hold it (ADR 0039):
+  /// writing, refused (with the refusal's code) or proposed (with its pull request). Null otherwise.
+  configFileState   String?      @map("config_file_state") @db.VarChar(16)
+  configFileRefusal String?      @map("config_file_refusal") @db.VarChar(64)
+  configPullRequest Int?         @map("config_pull_request")
   createdBy      String?         @map("created_by") @db.VarChar(128)
   createdAt      DateTime        @map("created_at") @db.Timestamptz(6)
   updatedAt      DateTime        @map("updated_at") @db.Timestamptz(6)
