@@ -10,7 +10,7 @@ in vec2 at; void main(){ gl_Position=vec4(at,0.,1.); }`;
   const FRAGMENT = `#version 300 es
 precision highp float;
 uniform sampler2D uPicture,uLamps,uShip;
-uniform vec2 uSize; uniform vec4 uFit; uniform float uTime,uEdge,uHorizon,uPx,uDay,uLit; uniform vec4 uWords[8];
+uniform vec2 uSize; uniform vec4 uFit; uniform float uTime,uEdge,uHorizon,uPx,uLit; uniform vec4 uWords[8];
 out vec4 color;
 vec4 rnd(vec2 p){ vec4 q=fract(vec4(p.xyxy)*vec4(.1031,.1030,.0973,.1099)); q+=dot(q,q.wzxy+33.33); return fract((q.xxyz+q.yzzw)*q.zywx); }
 float lum(vec3 c){ return dot(c,vec3(.2126,.7152,.0722)); }
@@ -24,39 +24,37 @@ float disc(float d,float r){ return smoothstep(r+.6,r-.6,d)*step(.22,r); }
 // Light as grains: an even background, and on each cell a grain as large as the light there.
 vec3 grains(vec2 p,vec3 here,bool sea){
   vec2 cell=uPx*(sea?vec2(6.2,2.7):vec2(3.5)); float s=uPx*(sea?2.7:3.5);
-  vec3 o=uDay>.5 ? mix(vec3(1.),here,.72) : here*.42;
+  vec3 o=here*.42;
   vec2 k=floor(p/cell-.5);
   for(int j=0;j<2;j++) for(int i=0;i<2;i++){
     vec2 id=k+vec2(i,j); vec4 r=rnd(id+(sea?71.:0.)); vec2 c=(id+.5+(r.xy-.5)*.42)*cell, q=place(c);
-    vec3 g=picture(q,solid(q,r.z)); float l=lum(g), v=uDay>.5 ? (1.-l)*.85 : l*.8;
+    vec3 g=picture(q,solid(q,r.z)); float l=lum(g), v=l*.8;
     float beat=.5+.5*sin(uTime*(.5+r.z*1.7)+r.w*6.283);
-    if(sea) v*=mix(.6,1.3,beat*beat); else if(uDay<.5&&r.w>.9965) v+=.42*beat;
+    if(sea) v*=mix(.6,1.3,beat*beat); else if(r.w>.9965) v+=.42*beat;
     vec2 d=p-c; if(sea) d.x*=.46;
     float a=disc(length(d),s*.62*sqrt(clamp(v,0.,1.1)));
-    vec3 ink=uDay>.5 ? g*.7 : g/max(l,.03)*pow(l,.62)*.94;
-    o=uDay>.5 ? mix(o,ink,a*.62) : max(o,ink*a);
+    o=max(o,g/max(l,.03)*pow(l,.62)*.94*a);
   }
   return o;
 }
 void main(){
   vec2 p=vec2(gl_FragCoord.x,uSize.y-gl_FragCoord.y), u=place(p);
-  float ship=texture(uShip,u).r; vec3 o=vec3(0.);
+  vec2 what=texture(uShip,u).rg; float ship=what.r; vec3 o=vec3(0.); // what is there: the ship, the moon
   if(ship<.98){ // round grains in the sky, flat ones that glitter on the sea, and both where they meet
     vec3 here=picture(u,solid(u,.5)); float sea=smoothstep(uHorizon-.05,uHorizon+.13,u.y);
     if(sea<1.) o=grains(p,here,false);
     if(sea>0.) o=mix(o,grains(p,here,true),sea);
-    o=mix(o,uDay>.5?here:here*.74,calm(p)*.9);
+    o=mix(o,here*.74,calm(p)*.9); o=mix(o,here,what.g);
   }
   if(ship>.02){ // the ship: a cloud of grains first, then itself
-    float s=uPx*2.5; vec2 k=floor(p/s-.5); vec3 cloud=uDay>.5?vec3(.97):texture(uPicture,u).rgb*.55;
+    float s=uPx*2.5; vec2 k=floor(p/s-.5); vec3 cloud=texture(uPicture,u).rgb*.55;
     for(int j=0;j<2;j++) for(int i=0;i<2;i++){
       vec2 id=k+vec2(i,j); vec4 r=rnd(id+13.); vec2 c=(id+.5+(r.xy-.5)*.5)*s, q=place(c); vec3 g=picture(q,1.); float l=lum(g);
       float beat=.86+.14*sin(uTime*(.8+r.z)+r.w*6.283);
-      if(uDay>.5) cloud=mix(cloud,g*.7,disc(distance(p,c),s*.60*sqrt(clamp(1.02-l,0.,1.))*beat));
-      else cloud=max(cloud,mix(vec3(l),g,.55)*disc(distance(p,c),s*.60*sqrt(min(1.,pow(l,.7)*.95))*beat));
+      cloud=max(cloud,mix(vec3(l),g,.55)*disc(distance(p,c),s*.60*sqrt(min(1.,pow(l,.7)*.95))*beat));
     }
     vec4 r=rnd(floor(p/s)+13.); float on=solid(u,r.z); vec3 real=picture(u,1.);
-    real*=1.+.13*(rnd(p+floor(uTime*8.)*17.).x-.5);
+    real*=1.+.05*(rnd(p+floor(uTime*8.)*17.).x-.5);
     o=mix(o,mix(cloud,real,on),smoothstep(.02,.98,ship));
   }
   color=vec4(o,1.);
@@ -115,7 +113,6 @@ void main(){
       'uEdge',
       'uHorizon',
       'uPx',
-      'uDay',
       'uLit',
       'uWords',
     ]);
@@ -139,13 +136,14 @@ void main(){
     let stopped = false;
     let frame = 0;
     let last = 0;
-    // The first pictures are timed: a machine that takes too long over one keeps the plain picture.
+    // The first pictures are timed: a machine that takes too long over one draws a coarser one, then keeps the plain picture.
     let timed = 0;
+    let finest = 2;
     let quickest = Infinity;
 
     const draw = (now) => {
       const box = host.getBoundingClientRect();
-      const density = Math.min(devicePixelRatio || 1, box.width > 700 ? 1.5 : 2);
+      const density = Math.min(devicePixelRatio || 1, finest);
       const [w, h] = [box.width, box.height].map((v) => Math.max(1, Math.round(v * density)));
       if (canvas.width !== w || canvas.height !== h) {
         canvas.width = w;
@@ -180,6 +178,11 @@ void main(){
       gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
       quickest = Math.min(quickest, performance.now() - began);
       timed += 1;
+      if (timed === 6 && quickest > 14 && Math.min(devicePixelRatio || 1, finest) > 1.25) {
+        finest = 1.25;
+        timed = 0;
+        quickest = Infinity;
+      }
       return timed < 6 || quickest < 30;
     };
     const tick = (now) => {
@@ -206,7 +209,7 @@ void main(){
       if (!frame) frame = requestAnimationFrame(tick);
     };
 
-    // The pictures follow the theme and the width of the screen.
+    // The pictures follow the width of the screen.
     const dress = async () => {
       const url = getComputedStyle(host).backgroundImage.match(/url\("?([^")]+)"?\)/)?.[1];
       if (!url || url === shown) return wake();
@@ -214,12 +217,11 @@ void main(){
       // Until the new picture is ready, the style sheet shows it.
       size = null;
       canvas.remove();
-      const day = /-day[^/]*$/.test(url);
-      const lit = !day && host.id === 'sk-scene';
+      const lit = host.id === 'sk-scene';
       try {
         const [picture, ship, lamps] = await Promise.all([
           load(url),
-          load(url.replace(/-(night|day)(?=[^/]*$)/, '-ship')),
+          load(url.replace('.webp', '-ship.webp')),
           lit ? load(url.replace('.webp', '-lamps.webp')) : null,
         ]);
         if (shown !== url) return;
@@ -227,7 +229,6 @@ void main(){
         fill(1, lamps ?? ship);
         fill(2, ship);
         size = picture;
-        gl.uniform1f(at.uDay, day ? 1 : 0);
         gl.uniform1f(at.uLit, lit ? 1 : 0);
         wake();
       } catch {
@@ -245,7 +246,6 @@ void main(){
       },
       { rootMargin: '200px' },
     ).observe(host);
-    new MutationObserver(dress).observe(root, { attributeFilter: ['data-theme'] });
     addEventListener('resize', dress);
     document.addEventListener('visibilitychange', wake);
     motion.addEventListener('change', wake);
@@ -277,9 +277,9 @@ void main(){
   p+=left*(vec2(cos(r.y*6.283),sin(r.y*6.283))*(14.+80.*r.z*r.z)+vec2(46.,74.)*(.5+r.w));
   float v=at.z, dense=uDay>.5 ? pow(1.-v,1.15)*.94+.05 : pow(v,1.25)*1.02;
   radius=uStep*.56*sqrt(clamp(dense,0.,1.))*uPx; shown=smoothstep(0.,.35,t)*step(uDay>.5?-1.:.06,v);
-  // The brass throws a little of its colour on the fingers that hold it.
-  float warm=exp(-pow(distance(part*vec2(.72,1.),vec2(.455,.31))/.17,2.));
-  ink=uDay>.5 ? mix(vec3(.09,.09,.1),vec3(.3,.19,.05),warm*.8) : (.42+.6*v)*mix(vec3(1.),vec3(1.,.83,.52),warm*.75);
+  // The keys throw a little of their light on the fingers that hold them.
+  float near=exp(-pow(distance(part*vec2(.72,1.),vec2(.455,.31))/.17,2.));
+  ink=vec3(uDay>.5 ? .09+.12*near : (.42+.6*v)*(1.+.12*near));
   gl_Position=vec4(p.x/uSize.x*2.-1.,1.-p.y/uSize.y*2.,0.,1.); gl_PointSize=2.*radius+2.;
 }`;
   const DOT = `#version 300 es
