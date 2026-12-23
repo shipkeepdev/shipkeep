@@ -276,6 +276,25 @@ func TestClientReadsTheDaemonProxies(t *testing.T) {
 	}
 }
 
+func TestClientReadsTheCgroupDriver(t *testing.T) {
+	client := fakeDaemon(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/"+apiVersion+"/info" {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write([]byte(`{"ID":"x","CgroupDriver":"systemd","CgroupVersion":"2"}`))
+	})
+	if driver, err := client.CgroupDriver(context.Background()); err != nil || driver != "systemd" {
+		t.Fatalf("got %q, %v", driver, err)
+	}
+	failing := fakeDaemon(t, func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, `{"message":"boom"}`, http.StatusInternalServerError)
+	})
+	if _, err := failing.CgroupDriver(context.Background()); err == nil {
+		t.Fatal("a failing daemon gave a cgroup driver")
+	}
+}
+
 // A stale routed bridge is found by Shipkeep's label and removed by its full id only: a name, a
 // prefix or a path never reaches DELETE.
 func TestClientListsManagedNetworksAndRemovesThemByID(t *testing.T) {
