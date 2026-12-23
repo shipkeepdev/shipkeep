@@ -544,7 +544,12 @@ const READERS: Readonly<Record<ExportRecord, Reader>> = {
     ).map((event) => ({
       id: event.id,
       action: event.action,
-      actor: { kind: event.actorKind, id: event.actorId, ip: event.ip },
+      actor: {
+        kind: event.actorKind,
+        id: event.actorId,
+        ip: event.ip,
+        through: event.through,
+      },
       target: { type: event.targetType, id: event.targetId },
       metadata: event.metadata,
       createdAt: iso(event.createdAt),

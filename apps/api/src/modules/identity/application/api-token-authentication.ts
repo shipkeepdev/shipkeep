@@ -31,20 +31,21 @@ export class ApiTokenAuthentication {
   ) {}
 
   /**
-   * No route gains bearer access without an explicit permission and validated resource context.
+   * No route gains bearer access without an explicit permission and validated resource context. A
+   * null permission proves the token and nothing else, for what it asks about itself.
    * `beforeAuthority` runs once the credential is proven and before the target is looked at: what
    * it refuses says nothing about the target (the account's terms, ADR 0037, section 9).
    */
   async authenticate(
     value: Secret,
-    permission: Permission,
+    permission: Permission | null,
     target: ResourceContext,
     now = new Date(),
     beforeAuthority?: (user: UserRecord) => Promise<void>,
   ): Promise<AuthenticatedToken> {
     return this.withCredential(value, now, async (current) => {
       await beforeAuthority?.(current.user);
-      await this.requireAuthority(current, permission, target);
+      if (permission !== null) await this.requireAuthority(current, permission, target);
       if (!(await this.tokens.touch(current.token.id, now))) throw new AuthenticationError();
       return current;
     });

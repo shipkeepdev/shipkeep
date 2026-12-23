@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import type { ActorKind } from '@shipkeep/domain';
+import { ACTOR_PROGRAMS, type ActorKind, type ActorProgram } from '@shipkeep/domain';
 import { Type } from 'class-transformer';
 import { IsInt, IsISO8601, Length, Matches, Max, Min, ValidateIf } from 'class-validator';
 
@@ -71,6 +71,13 @@ export class AuditEventDto {
   @ApiProperty({ enum: ['user', 'api_token', 'system', 'node', 'operator'] }) actorKind!: string;
   @ApiProperty({ type: String, nullable: true }) actorId!: string | null;
   @ApiProperty({ type: String, nullable: true }) ip!: string | null;
+  @ApiProperty({
+    enum: ACTOR_PROGRAMS,
+    nullable: true,
+    description:
+      'For an API token: `cli` for the command line, `mcp` for an assistant through its MCP server. The program says it of itself, so it is not a proof.',
+  })
+  through!: ActorProgram | null;
   @ApiProperty() targetType!: string;
   @ApiProperty() targetId!: string;
   @ApiProperty({ type: 'object', additionalProperties: true }) metadata!: Record<string, unknown>;
@@ -105,6 +112,7 @@ export function auditEventDto(record: AuditRecord): AuditEventDto {
     actorKind: record.actorKind,
     actorId: record.actorId,
     ip: record.ip,
+    through: record.through,
     targetType: record.targetType,
     targetId: record.targetId,
     metadata: { ...record.metadata },

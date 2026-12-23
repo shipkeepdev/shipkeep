@@ -11,6 +11,7 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import {
+  ApiBearerAuth,
   ApiCookieAuth,
   ApiCreatedResponse,
   ApiHeader,
@@ -22,20 +23,23 @@ import { Secret } from '@shipkeep/domain';
 
 import { ApiTokenCommands } from '../application/api-token-commands';
 import type { SecurityContext } from '../application/mfa-commands';
+import { AuthenticationError } from '../domain/identity-policy';
 
 import {
   ApiTokenCreatedDto,
+  ApiTokenDto,
   ApiTokenIdDto,
   ApiTokenPageDto,
   ApiTokenPageQueryDto,
   CreateApiTokenDto,
   apiTokenDto,
 } from './api-token.dto';
+import { AllowAnyApiToken } from './api-token-access';
 import { IdentityAttemptLimit } from './identity-rate.guard';
 import { IdentityReplayInterceptor } from './identity-replay.interceptor';
 import { AllowAccount } from './route-access';
 import { factorInput, ReauthenticateMfaDto } from './mfa.dto';
-import { clientIp, type IdentityRequest, principal } from './session-http';
+import { authenticatedPrincipal, clientIp, type IdentityRequest, principal } from './session-http';
 
 function TokenMutation(path: string): MethodDecorator {
   return applyDecorators(
@@ -118,6 +122,30 @@ export class ApiTokenController {
     );
   }
 }
+
+/**
+ * The token of the request, about itself (ADR 0040, section 1): a program that was given one learns
+ * what it reaches without asking its owner for identifiers. Whatever its scopes, it reads nothing
+ * else here.
+ */
+@ApiTags('api-tokens')
+@ApiBearerAuth('apiToken')
+@Controller('auth/api-token')
+export class CurrentApiTokenController {
+  constructor(private readonly commands: ApiTokenCommands) {}
+
+  @Get()
+  @AllowAccount()
+  @AllowAnyApiToken()
+  @IdentityAttemptLimit('api')
+  @ApiOkResponse({ type: ApiTokenDto })
+  async getCurrentApiToken(@Req() request: IdentityRequest): Promise<ApiTokenDto> {
+    const caller = authenticatedPrincipal(request);
+    if (caller.kind !== 'api_token') throw new AuthenticationError();
+    return apiTokenDto(await this.commands.current(caller.userId, caller.tokenId));
+  }
+}
+
 function context(request: IdentityRequest): SecurityContext {
   const user = principal(request);
   return {

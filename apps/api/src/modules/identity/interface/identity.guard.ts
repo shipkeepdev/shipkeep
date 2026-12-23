@@ -2,13 +2,7 @@ import { createHash } from 'node:crypto';
 
 import { type CanActivate, type ExecutionContext, Inject, Injectable } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import {
-  type Actor,
-  ConflictError,
-  type Permission,
-  type ResourceContext,
-  Secret,
-} from '@shipkeep/domain';
+import { type Actor, ConflictError, type ResourceContext, Secret } from '@shipkeep/domain';
 import type { Response } from 'express';
 
 import { AppConfig } from '../../../platform/config/app-config';
@@ -34,8 +28,9 @@ import {
   type IdentityRequest,
   readCredential,
   clientIp,
+  statedProgram,
 } from './session-http';
-import { API_TOKEN_ACCESS } from './api-token-access';
+import { ANY_TOKEN, API_TOKEN_ACCESS, type TokenAccess } from './api-token-access';
 import { enforceThrottle } from './throttle-response';
 import { ALLOW_WHILE_SUSPENDED, ROUTE_ACCESS, type RouteAccess, routeTarget } from './route-access';
 
@@ -229,28 +224,32 @@ export class IdentityGuard implements CanActivate {
       context.switchToHttp().getResponse<Response>(),
       await this.throttle.acquire('api', clientIp(request), value),
     );
-    const permission = this.reflector.getAllAndOverride<Permission | undefined>(API_TOKEN_ACCESS, [
+    const accepted = this.reflector.getAllAndOverride<TokenAccess | undefined>(API_TOKEN_ACCESS, [
       context.getHandler(),
       context.getClass(),
     ]);
     const expected = access.kind === 'tenant' ? access.permission : 'profile.read';
-    if (!value || permission !== expected) throw new AuthenticationError();
+    // A token may ask about itself with any scope. Nothing of a tenant is ever read this way.
+    const itself = accepted === ANY_TOKEN && access.kind === 'account';
+    if (!value || (!itself && accepted !== expected)) throw new AuthenticationError();
     const credential = new Secret(value);
     // The credential, then the account's terms, then its access to the target: as for a session,
     // an account with terms to accept learns nothing of the target.
     const { user, token } = await this.tokens.authenticate(
       credential,
-      permission,
+      itself ? null : expected,
       target,
       new Date(),
       (account) => this.requireAccountTerms(context, account.id),
     );
     await this.requireOrganizationDpa(context, access, target, unsafe);
+    const through = statedProgram(request);
     if (access.kind === 'tenant')
       await this.admitOrganization(context, target, {
         kind: 'api_token',
         id: token.id,
         ip: clientIp(request),
+        ...(through ? { through } : {}),
       });
     request.identity = {
       kind: 'api_token',

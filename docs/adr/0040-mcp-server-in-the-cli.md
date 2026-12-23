@@ -31,7 +31,7 @@ People write their code with an assistant such as Claude Code or Cursor. The [Mo
 
 **Three routes accept a token that did not:**
 
-- `GET /api-tokens/current`, which is new, answers the token of the request: its id, name, expiry and scopes. Any live token may ask, since it learns only about itself. The scopes name each environment that the token reaches, so nothing else has to be listed, and the lists of projects and environments stay closed to tokens.
+- `GET /auth/api-token`, which is new, answers the token of the request: its id, name, expiry and scopes. Any live token may ask, since it learns only about itself. The scopes name each environment that the token reaches, so nothing else has to be listed, and the lists of projects and environments stay closed to tokens.
 - `GET /organizations/{id}/nodes`, with `node.manage`.
 - `POST /organizations/{id}/repository-proposals`, with `organization.read`, and `deploy.run` on the environment (section 6).
 

@@ -288,6 +288,8 @@ model AuditEvent {
   actorKind      String   @map("actor_kind") @db.VarChar(16)
   actorId        String?  @map("actor_id") @db.VarChar(128)
   ip             String?  @db.VarChar(45)
+  /// For a token's request: the program that said it sent it, `cli` or `mcp` (ADR 0040).
+  through        String?  @db.VarChar(8)
   action         String   @db.VarChar(128)
   targetType     String   @map("target_type") @db.VarChar(64)
   targetId       String   @map("target_id") @db.VarChar(128)

@@ -2,7 +2,7 @@ import type { IncomingMessage } from 'node:http';
 import { isIP } from 'node:net';
 
 import { ForbiddenException } from '@nestjs/common';
-import { Secret } from '@shipkeep/domain';
+import { ACTOR_PROGRAMS, type ActorProgram, Secret } from '@shipkeep/domain';
 import type { Request, Response } from 'express';
 
 import type { DurableReplay } from '../application/durable-replay';
@@ -138,16 +138,29 @@ export function authenticatedPrincipal(request: IdentityRequest): IdentityPrinci
   return request.identity;
 }
 
+/**
+ * The program that a token's request says it comes from (ADR 0040, section 7): one of two words.
+ * Anything else is ignored, so the audit log never repeats a text that a client chose.
+ */
+export function statedProgram(request: Pick<Request, 'headers'>): ActorProgram | undefined {
+  const stated = request.headers['shipkeep-client'];
+  return ACTOR_PROGRAMS.find((program) => program === stated);
+}
+
 /** Preserve the authenticated credential for the command's transactional revalidation. */
 export function resourceContext(request: IdentityRequest): ResourceSecurityContext {
   const actor = authenticatedPrincipal(request);
+  const through = statedProgram(request);
   return {
     userId: actor.userId,
     securityVersion: actor.securityVersion,
     ip: clientIp(request),
     userAgent: request.headers['user-agent'] ?? '',
     ...(actor.kind === 'api_token'
-      ? { apiCredential: { id: actor.tokenId, value: actor.token } }
+      ? {
+          apiCredential: { id: actor.tokenId, value: actor.token },
+          ...(through ? { through } : {}),
+        }
       : { session: { token: actor.token } }),
   };
 }

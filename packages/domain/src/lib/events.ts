@@ -1,12 +1,21 @@
 /** Who caused a state change (SPEC section 4, `AuditEvent.actor`). */
 export type ActorKind = 'user' | 'api_token' | 'system' | 'node' | 'operator';
 
+/**
+ * The program that sent a token's request: Shipkeep's command line, or an assistant through its MCP
+ * server (ADR 0040, section 7).
+ */
+export const ACTOR_PROGRAMS = ['cli', 'mcp'] as const;
+export type ActorProgram = (typeof ACTOR_PROGRAMS)[number];
+
 export interface Actor {
   readonly kind: ActorKind;
   /** Identifier of the user, token or node. Absent for `system` and `operator`. */
   readonly id?: string;
   /** Client IP address when the change came through the API. */
   readonly ip?: string;
+  /** What the program said of itself. It proves nothing: the token does. For `api_token` only. */
+  readonly through?: ActorProgram;
 }
 
 /** What Shipkeep did on its own. */

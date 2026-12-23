@@ -126,6 +126,15 @@ export class ApiTokenCommands {
     });
   }
 
+  /** What a token may know of itself. The caller proved it holds this one. */
+  async current(userId: string, id: string, now = new Date()): Promise<ApiTokenMetadata> {
+    return this.users.withUserLock(userId, async (user) => {
+      const record = await this.tokens.findOwned(user.id, id);
+      if (!record) throw new AuthenticationError();
+      return metadata(record, user.securityVersion, now);
+    });
+  }
+
   async list(
     context: SecurityContext,
     beforeId?: string,

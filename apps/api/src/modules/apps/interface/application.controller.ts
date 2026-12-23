@@ -166,13 +166,15 @@ export class ApplicationController {
   }
 
   /**
-   * Looks at a repository to deploy it without writing a `shipkeep.yml` first (ADR 0039). Browser
-   * sessions only, as the creation that follows.
+   * Looks at a repository to deploy it without writing a `shipkeep.yml` first (ADR 0039). An API
+   * token may look, for an assistant that writes the file in its user's own copy (ADR 0040); only a
+   * browser session has Shipkeep write it.
    */
   @Post(':organizationId/repository-proposals')
   @HttpCode(200)
   // `project.create`, or `deploy.run` on the environment of the body, is checked inside.
   @RequireTenant('organization.read', 'organization')
+  @AllowApiToken('organization.read')
   @ApiOkResponse({
     type: RepositoryProposalsDto,
     description:

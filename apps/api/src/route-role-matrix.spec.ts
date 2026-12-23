@@ -3,6 +3,7 @@ import { Test } from '@nestjs/testing';
 import { allowsTenantAction, BEARER_GRANTS } from '@shipkeep/domain';
 
 import { AppModule } from './app.module';
+import { ANY_TOKEN } from './modules/identity/interface/api-token-access';
 import { type RouteRow, routeInventory } from './testing/route-inventory';
 import {
   type TenantActor,
@@ -93,7 +94,7 @@ function markdown(routes: readonly RouteRow[]): string {
     'domain policy. Do not edit by hand: run the API unit tests with `-u` and review the diff.',
     '',
     '`yes`/`no`: decision for a session of that actor. Bearer: permission a scoped API token needs',
-    '(`-`: sessions only).',
+    '(`-`: sessions only; `any token`: whatever its scopes, about the token itself).',
     '',
     `| Method | Path | Access | Bearer | ${tenantActors.join(' | ')} |`,
     `| --- | --- | --- | --- |${' --- |'.repeat(tenantActors.length)}`,
@@ -188,7 +189,11 @@ describe('route and role matrix', () => {
       expect(route.anonymous, route.path).toBe(false);
       if (route.access?.kind === 'tenant')
         expect(route.bearer, route.path).toBe(route.access.permission);
-      else expect(route.bearer, route.path).toBe('profile.read');
+      // One route answers any token, about itself (ADR 0040). A second one needs a review here.
+      else
+        expect(route.bearer, route.path).toBe(
+          route.path === '/auth/api-token' ? ANY_TOKEN : 'profile.read',
+        );
       expect(route.path, route.path).not.toMatch(/\/(members|bindings|api-tokens)(\/|$)/);
     }
   });

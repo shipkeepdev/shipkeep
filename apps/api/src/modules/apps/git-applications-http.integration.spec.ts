@@ -10,6 +10,7 @@ import {
   type GithubManifests,
 } from '../git/application/ports';
 import type { TokenScope } from '../git/domain/github-api';
+import { ApiTokenCommands } from '../identity/application/api-token-commands';
 import { noGithubWrites } from '../../testing/github-writes';
 
 /** A key-shaped value that is no key, put together here so that no scanner reads the source as one. */
@@ -298,6 +299,32 @@ describe('applications from a GitHub repository over HTTP', () => {
       await propose(body).expect(400);
     expect(scopes).toHaveLength(asked);
     await propose({ projectId, environmentId }).expect(200);
+
+    // A token needs both: what reads the organization, and what deploys to the environment (ADR 0040).
+    const { organizationId } = fixture;
+    const deploys = { permission: 'deploy.run', organizationId, projectId, environmentId };
+    const reads = { permission: 'organization.read', organizationId };
+    const proposeWith = async (tokenScopes: object[], body: object) => {
+      const { token } = await fixture.app
+        .get(ApiTokenCommands)
+        .create(
+          fixture.owner,
+          { name: 'Assistant', expiresAt: new Date(Date.now() + 3_600_000), scopes: tokenScopes },
+          fixture.password,
+          {},
+        );
+      return fixture
+        .http()
+        .post(`${fixture.root}/repository-proposals`)
+        .set('Authorization', `Bearer ${token.expose()}`)
+        .send({ installationId: 21, repositoryId: 501, ...body });
+    };
+    const target = { projectId, environmentId };
+    expect((await proposeWith([reads, deploys], target)).status).toBe(200);
+    expect((await proposeWith([reads], target)).status).toBe(403);
+    expect((await proposeWith([deploys], target)).status).toBe(403);
+    // Without an environment it asks for a project to come, which these scopes do not create.
+    expect((await proposeWith([reads, deploys], {})).status).toBe(403);
     await propose({ directory: '../..' })
       .expect(400)
       .expect((response) => {

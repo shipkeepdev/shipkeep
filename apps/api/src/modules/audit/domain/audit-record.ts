@@ -1,4 +1,4 @@
-import type { ActorKind, DomainEvent } from '@shipkeep/domain';
+import type { ActorKind, ActorProgram, DomainEvent } from '@shipkeep/domain';
 
 /**
  * One line of the audit log (SPEC section 4, `AuditEvent`). Records are derived from domain
@@ -10,6 +10,8 @@ export interface AuditRecord {
   readonly actorKind: ActorKind;
   readonly actorId: string | null;
   readonly ip: string | null;
+  /** The program that said it sent the request of an API token (ADR 0040). */
+  readonly through: ActorProgram | null;
   /** The event type, for example `organization.created`. */
   readonly action: string;
   readonly targetType: string;
@@ -26,6 +28,7 @@ export function auditRecordFromEvent(event: DomainEvent, id: string): AuditRecor
     actorKind: event.actor.kind,
     actorId: event.actor.id ?? null,
     ip: event.actor.ip ?? null,
+    through: event.actor.through ?? null,
     action: event.type,
     targetType: event.target.type,
     targetId: event.target.id,

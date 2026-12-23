@@ -1246,6 +1246,32 @@
         ]
       }
     },
+    "/api/v1/auth/api-token": {
+      "get": {
+        "operationId": "getCurrentApiToken",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiTokenDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "apiToken": []
+          }
+        ],
+        "tags": [
+          "api-tokens"
+        ]
+      }
+    },
     "/api/v1/organizations/{organizationId}/projects/{projectId}/api-tokens": {
       "get": {
         "operationId": "listProjectApiTokens",
@@ -2371,6 +2397,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "apiToken": []
           }
         ],
         "tags": [
@@ -11129,6 +11158,18 @@
               "null"
             ]
           },
+          "through": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "cli",
+              "mcp",
+              null
+            ],
+            "description": "For an API token: `cli` for the command line, `mcp` for an assistant through its MCP server. The program says it of itself, so it is not a proof."
+          },
           "targetType": {
             "type": "string"
           },
@@ -11150,6 +11191,7 @@
           "actorKind",
           "actorId",
           "ip",
+          "through",
           "targetType",
           "targetId",
           "metadata",

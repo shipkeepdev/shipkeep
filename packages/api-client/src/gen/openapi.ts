@@ -100,6 +100,22 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/v1/auth/api-token": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get: operations["getCurrentApiToken"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/v1/auth/confirmations": {
         readonly parameters: {
             readonly query?: never;
@@ -2844,6 +2860,11 @@ export type components = {
             };
             readonly targetId: string;
             readonly targetType: string;
+            /**
+             * @description For an API token: `cli` for the command line, `mcp` for an assistant through its MCP server. The program says it of itself, so it is not a proof.
+             * @enum {string|null}
+             */
+            readonly through: "cli" | "mcp" | null;
         };
         readonly AuditEventPageDto: {
             readonly items: readonly components["schemas"]["AuditEventDto"][];
@@ -5375,6 +5396,25 @@ export interface operations {
                 };
                 content: {
                     readonly "application/json": components["schemas"]["SessionDto"];
+                };
+            };
+        };
+    };
+    readonly getCurrentApiToken: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ApiTokenDto"];
                 };
             };
         };

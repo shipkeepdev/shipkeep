@@ -35,7 +35,7 @@ import { MfaCommands } from './application/mfa-commands';
 import { MfaQuery } from './application/mfa-query';
 import { MfaController } from './interface/mfa.controller';
 import { AccountSessionController } from './interface/account-session.controller';
-import { ApiTokenController } from './interface/api-token.controller';
+import { ApiTokenController, CurrentApiTokenController } from './interface/api-token.controller';
 import { MfaProof } from './application/mfa-proof';
 import { MFA_STORE } from './application/mfa-store';
 import { EnvelopeMfaCrypto } from './infrastructure/envelope-mfa-crypto';
@@ -61,6 +61,7 @@ import { IdentityRateGuard } from './interface/identity-rate.guard';
     IdentityController,
     MfaController,
     ApiTokenController,
+    CurrentApiTokenController,
     ProjectApiTokenController,
     AccountSessionController,
     ProfileController,

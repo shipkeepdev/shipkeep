@@ -1,9 +1,8 @@
 import { RequestMethod } from '@nestjs/common';
 import { METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
 import { MetadataScanner, type ModulesContainer, type Reflector } from '@nestjs/core';
-import type { Permission } from '@shipkeep/domain';
 
-import { API_TOKEN_ACCESS } from '../modules/identity/interface/api-token-access';
+import { API_TOKEN_ACCESS, type TokenAccess } from '../modules/identity/interface/api-token-access';
 import {
   ALLOW_WHILE_SUSPENDED,
   ROUTE_ACCESS,
@@ -18,7 +17,7 @@ export interface RouteRow {
   readonly path: string;
   readonly anonymous: boolean;
   readonly access: RouteAccess | undefined;
-  readonly bearer: Permission | undefined;
+  readonly bearer: TokenAccess | undefined;
   /** Open to an account that has not accepted the current terms (ADR 0037, section 9). */
   readonly legalExempt: boolean;
   /** A change open to an organization that has not accepted the current DPA. */
@@ -50,7 +49,7 @@ export function routeInventory(modules: ModulesContainer, reflector: Reflector):
           ),
           anonymous: reflector.getAllAndOverride<boolean | undefined>(ANONYMOUS, targets) === true,
           access: reflector.getAllAndOverride<RouteAccess | undefined>(ROUTE_ACCESS, targets),
-          bearer: reflector.getAllAndOverride<Permission | undefined>(API_TOKEN_ACCESS, targets),
+          bearer: reflector.getAllAndOverride<TokenAccess | undefined>(API_TOKEN_ACCESS, targets),
           legalExempt:
             reflector.getAllAndOverride<boolean | undefined>(LEGAL_ACCOUNT_EXEMPT, targets) ===
             true,

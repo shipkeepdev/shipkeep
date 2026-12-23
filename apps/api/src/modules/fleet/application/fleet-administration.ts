@@ -269,11 +269,16 @@ export class FleetAdministration {
     organizationId: string,
     beforeId?: string,
   ): Promise<NodeRecord[]> {
-    return this.accounts.run(context, async () => {
-      await this.access.require(context.userId, 'node.manage', { organizationId });
-      return this.transaction.runTenant(organizationId, () =>
-        this.nodes.list(organizationId, beforeId),
-      );
-    });
+    const target = { organizationId };
+    return this.accounts.run(
+      context,
+      async () => {
+        await this.access.require(context.userId, 'node.manage', target);
+        return this.transaction.runTenant(organizationId, () =>
+          this.nodes.list(organizationId, beforeId),
+        );
+      },
+      { permission: 'node.manage', target },
+    );
   }
 }

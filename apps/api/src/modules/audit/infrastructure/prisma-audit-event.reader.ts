@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { ActorKind } from '@shipkeep/domain';
+import type { ActorKind, ActorProgram } from '@shipkeep/domain';
 
 import type { AuditEvent } from '../../../platform/prisma/generated/client';
 import { PrismaUnitOfWork } from '../../../platform/prisma/prisma-unit-of-work';
@@ -70,6 +70,7 @@ function auditRecord(row: AuditEvent): AuditRecord {
     actorKind: row.actorKind as ActorKind,
     actorId: row.actorId,
     ip: row.ip,
+    through: row.through as ActorProgram | null,
     action: row.action,
     targetType: row.targetType,
     targetId: row.targetId,

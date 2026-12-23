@@ -372,7 +372,7 @@ What anyone needs to run Shipkeep for other people ([ADR 0037](adr/0037-shipkeep
   - [ ] **M3.9g** The screen: what was found, what is left to fill in, one confirmation.
   - [ ] **M3.9h** Documentation and acceptance.
 - [ ] **M3.10 MCP server in the CLI** (C). Depends: M3.9. Issue #928. [ADR 0040](adr/0040-mcp-server-in-the-cli.md) holds the design.
-  - [ ] **M3.10a** The API: a token reads its own scopes, the list of servers and a proposed configuration accept a token, and the audit log says what came through the CLI or through an assistant.
+  - [x] **M3.10a** The API: a token reads its own scopes, the list of servers and a proposed configuration accept a token, and the audit log says what came through the CLI or through an assistant.
   - [ ] **M3.10b** `shipkeep mcp`: the tools that read.
   - [ ] **M3.10c** The tools that change something, and the request of a deletion.
   - [ ] **M3.10d** Documentation, threat model and acceptance on a real server.

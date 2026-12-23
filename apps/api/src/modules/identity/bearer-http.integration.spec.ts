@@ -91,6 +91,31 @@ describe('Bearer HTTP acceptance', () => {
     await http().get('/api/v1/auth/session').set('Cookie', cookie).expect(200);
   });
 
+  it('tells any live token what it is, and nothing else (ADR 0040)', async () => {
+    const itself = () =>
+      http().get('/api/v1/auth/api-token').set('Authorization', `Bearer ${token.expose()}`);
+    // Its scopes name an environment, and none of them reads the account.
+    const at = { organizationId: uuidv7(), projectId: uuidv7(), environmentId: uuidv7() };
+    const scopes = ['environment.read', 'deploy.run'].map((permission) => ({ permission, ...at }));
+    await prisma.apiToken.update({ where: { id }, data: { scopes } });
+    const answer = await itself().expect(200).expect('Cache-Control', 'no-store');
+    expect(answer.body).toMatchObject({ id, name: 'Read profile', project: null, scopes });
+    expect(JSON.stringify(answer.body)).not.toContain(token.expose());
+    expect(JSON.stringify(answer.body)).not.toContain(hashToken('api', token));
+    expect(JSON.stringify(answer.body)).not.toContain(userId);
+    await profile().expect(403);
+
+    // A browser session is not a token, and the token's own routes stay closed to a token.
+    await http().get('/api/v1/auth/api-token').set('Cookie', cookie).expect(401);
+    await http().get('/api/v1/auth/api-token').expect(401);
+    await http()
+      .get('/api/v1/api-tokens')
+      .set('Authorization', `Bearer ${token.expose()}`)
+      .expect(401);
+    await prisma.apiToken.update({ where: { id }, data: { revokedAt: new Date() } });
+    await itself().expect(401);
+  });
+
   it('denies undeclared routes and never falls back to a valid browser session', async () => {
     await http()
       .get('/api/v1/auth/mfa')

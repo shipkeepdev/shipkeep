@@ -1,6 +1,8 @@
 import { Secret } from '@shipkeep/domain';
 import type { Request, Response } from 'express';
 
+import { resourceActor } from '../application/resource-security-context';
+
 import {
   assertOrigin,
   cookiePolicy,
@@ -45,6 +47,39 @@ describe('HTTP session boundary', () => {
     expect(context.apiCredential?.value).toBe(base.token);
     expect(context.session).toBeUndefined();
     expect(JSON.stringify(context)).not.toContain(token);
+  });
+  it('keeps one of two words for the program behind a token, and nothing else (ADR 0040)', () => {
+    const asked = (kind: 'session' | 'api_token', client?: string | string[]) => {
+      const caller = {
+        userId: 'user-id',
+        email: 'person@example.com',
+        displayName: null,
+        securityVersion: 3,
+        expiresAt: new Date(),
+        token: new Secret(token),
+      };
+      const identity =
+        kind === 'session'
+          ? { ...caller, kind, sessionId: 'session-id' }
+          : { ...caller, kind, tokenId: 'token-id' };
+      const input = {
+        ip: '127.0.0.1',
+        headers: { 'shipkeep-client': client },
+        identity,
+      } as unknown as IdentityRequest;
+      return resourceActor(resourceContext(input));
+    };
+    expect(asked('api_token', 'mcp')).toEqual({
+      kind: 'api_token',
+      id: 'token-id',
+      ip: '127.0.0.1',
+      through: 'mcp',
+    });
+    expect(asked('api_token', 'cli').through).toBe('cli');
+    for (const other of [undefined, '', 'MCP', 'mcp, cli', 'x'.repeat(4096), ['mcp', 'cli']])
+      expect(asked('api_token', other)).not.toHaveProperty('through');
+    // A person's own session is the browser: the header says nothing about it.
+    expect(asked('session', 'mcp')).not.toHaveProperty('through');
   });
   it('requires a unique, canonical cookie value', () => {
     expect(

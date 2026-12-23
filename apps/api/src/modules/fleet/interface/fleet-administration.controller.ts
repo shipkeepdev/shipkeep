@@ -347,6 +347,8 @@ export class FleetAdministrationController {
 
   @Get(':organizationId/nodes')
   @RequireTenant('node.manage', 'organization')
+  @AllowApiToken('node.manage')
+  @ApiBearerAuth('apiToken')
   @IdentityAttemptLimit('api')
   @ApiOkResponse({ type: NodePageDto })
   async listNodes(

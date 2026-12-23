@@ -21,6 +21,7 @@ describe('auditRecordFromEvent', () => {
       actorKind: 'system',
       actorId: null,
       ip: null,
+      through: null,
       action: 'node.enrolled',
       targetType: 'node',
       targetId: 'node_1',
@@ -44,5 +45,20 @@ describe('auditRecordFromEvent', () => {
     expect(record.actorId).toBe('usr_1');
     expect(record.ip).toBe('198.51.100.7');
     expect(record.metadata).toEqual({ name: 'DATABASE_URL', version: 3 });
+    expect(record.through).toBeNull();
+  });
+
+  it('says which program a token was used by (ADR 0040)', () => {
+    const record = auditRecordFromEvent(
+      createEvent({
+        type: 'deployment.queued',
+        actor: { kind: 'api_token', id: 'tok_1', ip: '198.51.100.7', through: 'mcp' },
+        target: { type: 'deployment', id: 'dep_1' },
+        organizationId: 'org_1',
+        payload: {},
+      }),
+      'id',
+    );
+    expect(record).toMatchObject({ actorKind: 'api_token', actorId: 'tok_1', through: 'mcp' });
   });
 });

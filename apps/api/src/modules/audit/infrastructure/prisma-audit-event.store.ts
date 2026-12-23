@@ -21,6 +21,7 @@ export class PrismaAuditEventStore implements AuditEventStore {
         actorKind: record.actorKind,
         actorId: record.actorId,
         ip: record.ip,
+        through: record.through,
         action: record.action,
         targetType: record.targetType,
         targetId: record.targetId,
