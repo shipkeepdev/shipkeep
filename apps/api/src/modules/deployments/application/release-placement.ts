@@ -193,19 +193,24 @@ function shortage(
 ): string | undefined {
   const node = nodes.find((candidate) => candidate.name === name);
   if (!node || (why !== 'cpu' && why !== 'memory')) return undefined;
-  const [amount, what, print] =
-    why === 'cpu'
-      ? (['cpuMillis', 'CPU', cpus] as const)
-      : (['memoryBytes', 'memory', mebibytes] as const);
+  const [amount, what] =
+    why === 'cpu' ? (['cpuMillis', 'CPU'] as const) : (['memoryBytes', 'memory'] as const);
   if (node.capacity[amount] === 0)
-    return `its agent has not reported its ${why === 'cpu' ? 'CPU count' : 'memory'}`;
+    return `it has no ${what} for applications: its agent reported none, or the control plane keeps all of it`;
   const before = placed.filter((other) => other === name).length * resources[amount];
   const left = Math.max(0, node.capacity[amount] - node.reserved[amount] - before);
-  return `not enough free ${what}: a replica reserves ${print(resources[amount])} and ${print(left)} is left; lower resources.${why} or place the application on another server`;
+  // Rounded apart: what is asked always reads as more than what is left.
+  const [asked, free] =
+    why === 'cpu'
+      ? [`${String(resources.cpuMillis / 1000)} CPU`, `${String(left / 1000)} CPU`]
+      : [
+          `${String(Math.ceil(resources.memoryBytes / MiB))} MiB`,
+          `${String(Math.floor(left / MiB))} MiB`,
+        ];
+  return `not enough free ${what}: a replica reserves ${asked} and ${free} is left; lower resources.${why} or place the application on another server`;
 }
 
-const cpus = (millis: number): string => `${String(millis / 1000)} CPU`;
-const mebibytes = (bytes: number): string => `${String(Math.floor(bytes / 2 ** 20))} MiB`;
+const MiB = 2 ** 20;
 
 function explain(why: PlacementRejection): string {
   return REJECTIONS[why] ?? why;

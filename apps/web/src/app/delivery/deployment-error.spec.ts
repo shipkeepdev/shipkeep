@@ -39,6 +39,17 @@ describe('why a deployment failed, in both languages', () => {
     }
   });
 
+  it('says in French that the only server has nothing for applications', () => {
+    for (const what of ['CPU', 'memory']) {
+      const { t, values } = deploymentError(
+        `No node can run replica 1 of 1 (edge-1: it has no ${what} for applications: its agent reported none, or the control plane keeps all of it).`,
+      );
+      expect(values).toEqual({ replica: '1', replicas: '1', server: 'edge-1' });
+      expect(t).toContain(what);
+      for (const name of Object.keys(values ?? {})) expect(FR[t]).toContain(`{${name}}`);
+    }
+  });
+
   it('leaves the reasons of several servers as they are', () => {
     const message =
       'No node can run replica 1 of 1 (edge-1: not enough free CPU: a replica reserves 1 CPU and 0 CPU is left; lower resources.cpu or place the application on another server, edge-2: not_ready).';

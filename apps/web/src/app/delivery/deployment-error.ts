@@ -8,6 +8,10 @@ const PINNED =
 const SHORT =
   /^No node can run replica (\d+) of (\d+) \(([^\s:]+): not enough free (CPU|memory): a replica reserves (\S+ \S+) and (\S+ \S+) is left; [^:]+\)\.$/;
 
+/** The same, for a server that has none at all to give. */
+const NONE =
+  /^No node can run replica (\d+) of (\d+) \(([^\s:]+): it has no (CPU|memory) for applications: [^:]+\)\.$/;
+
 /**
  * Why a deployment failed, as a text to translate: the name of the server goes into the values,
  * so that the sentence around it has its French copy. Any other message is its own text.
@@ -22,6 +26,17 @@ export function deploymentError(message: string): Text {
           ? 'No server can run replica {replica} of {replicas}. {server} does not have enough free CPU: a replica reserves {reserved} and {left} is left. Lower resources.cpu, or place the application on another server.'
           : 'No server can run replica {replica} of {replicas}. {server} does not have enough free memory: a replica reserves {reserved} and {left} is left. Lower resources.memory, or place the application on another server.',
       values: { replica, replicas, server, reserved, left },
+    };
+  }
+  const none = NONE.exec(message);
+  if (none) {
+    const [, replica, replicas, server, what] = none;
+    return {
+      t:
+        what === 'CPU'
+          ? 'No server can run replica {replica} of {replicas}. {server} has no CPU for applications: its agent reported none, or the control plane keeps all of it.'
+          : 'No server can run replica {replica} of {replicas}. {server} has no memory for applications: its agent reported none, or the control plane keeps all of it.',
+      values: { replica, replicas, server },
     };
   }
   const server = PINNED.exec(message)?.[1];
