@@ -42,6 +42,7 @@ var (
 	Project           = route(http.MethodGet, project)
 	Environment       = route(http.MethodGet, environment)
 	SecretNames       = route(http.MethodGet, environment+"/secrets")
+	Databases         = route(http.MethodGet, environment+"/databases")
 	Applications      = route(http.MethodGet, environment+"/applications")
 	Application       = route(http.MethodGet, application)
 	Replicas          = route(http.MethodGet, application+"/replicas")
@@ -54,6 +55,15 @@ var (
 	ReleaseOutput     = route(http.MethodGet, deployment+"/release-output")
 	// Proposals reads a repository and answers what could be written there: it writes nothing.
 	Proposals = route(http.MethodPost, organization+"/repository-proposals")
+)
+
+// What they change: an application's configuration, and what it serves.
+var (
+	CreateApplication    = route(http.MethodPost, environment+"/applications")
+	CreateFromRepository = route(http.MethodPost, environment+"/applications/github")
+	ChangeConfiguration  = route(http.MethodPost, application+"/config")
+	Deploy               = route(http.MethodPost, application+"/deployments")
+	RollBack             = route(http.MethodPost, deployment+"/rollback")
 )
 
 // Place says what a route is about, by identifiers.

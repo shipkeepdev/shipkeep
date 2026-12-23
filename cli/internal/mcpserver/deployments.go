@@ -80,7 +80,7 @@ type deploymentsInput struct {
 }
 
 func (s *Server) listDeployments(ctx context.Context, input deploymentsInput) (answer, error) {
-	at, _, err := s.application(ctx, applicationInput{Environment: input.Environment, Application: input.Application})
+	at, _, err := s.application(ctx, input.Environment, input.Application, readEnvironment)
 	if err != nil {
 		return answer{}, err
 	}
@@ -109,7 +109,7 @@ type deploymentInput struct {
 func (s *Server) deployment(
 	ctx context.Context, input deploymentInput, fits func(deployment) bool,
 ) (routes.Place, deployment, error) {
-	at, _, err := s.application(ctx, applicationInput{Environment: input.Environment, Application: input.Application})
+	at, _, err := s.application(ctx, input.Environment, input.Application, readEnvironment)
 	if err != nil {
 		return at, deployment{}, err
 	}
@@ -313,7 +313,7 @@ func (s *Server) readLogs(ctx context.Context, input logsInput) (answer, error) 
 }
 
 func (s *Server) applicationLogs(ctx context.Context, input logsInput) (answer, error) {
-	at, found, err := s.application(ctx, applicationInput{Environment: input.Environment, Application: input.Application})
+	at, found, err := s.application(ctx, input.Environment, input.Application, readEnvironment)
 	if err != nil {
 		return answer{}, err
 	}

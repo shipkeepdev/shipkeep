@@ -24,7 +24,7 @@ func TestMCPWritesNothingButTheProtocolToItsOutput(t *testing.T) {
 	if h.out.Len() != 0 {
 		t.Errorf("the output holds %q", h.out.String())
 	}
-	if text := h.err.String(); !strings.Contains(text, "MCP server") || !strings.Contains(text, "9 tools") {
+	if text := h.err.String(); !strings.Contains(text, "MCP server") || !strings.Contains(text, "10 tools") {
 		t.Errorf("the log says %q", text)
 	}
 	if len(h.requests) != 1 || h.requests[0] != "GET /api/v1/auth/api-token" {

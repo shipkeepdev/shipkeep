@@ -66,15 +66,16 @@ func (s *Server) applicationsOf(ctx context.Context, at routes.Place) ([]applica
 	return found.Items, err
 }
 
-// application finds what a call names, by its name or its id.
-func (s *Server) application(ctx context.Context, input applicationInput) (routes.Place, application, error) {
-	at, err := s.reach.in(input.Environment, readEnvironment)
+// application finds what a call names, by its name or its id, in an environment where the token may
+// do this.
+func (s *Server) application(ctx context.Context, environment, named, permission string) (routes.Place, application, error) {
+	at, err := s.reach.in(environment, permission)
 	if err != nil {
 		return at, application{}, err
 	}
 	var found application
-	if client.ResourceID.MatchString(input.Application) {
-		at.Application = input.Application
+	if client.ResourceID.MatchString(named) {
+		at.Application = named
 		err := s.api.Call(ctx, routes.Application, at, nil, nil, &found)
 		var problem *client.ProblemError
 		if !errors.As(err, &problem) || problem.Status != http.StatusNotFound {
@@ -87,15 +88,15 @@ func (s *Server) application(ctx context.Context, input applicationInput) (route
 		return at, found, err
 	}
 	for _, one := range all {
-		if one.Name == input.Application {
+		if one.Name == named {
 			at.Application = one.ID
 			return at, one, nil
 		}
 	}
 	if len(all) >= mostNamed {
-		return at, found, mistakef("No application is named %q among the first %d of this environment. Its id, which is in the address of its page, finds it.", client.Clean(input.Application), mostNamed)
+		return at, found, mistakef("No application is named %q among the first %d of this environment. Its id, which is in the address of its page, finds it.", client.Clean(named), mostNamed)
 	}
-	return at, found, mistakef("No application is named %q in this environment. list_applications gives their names.", client.Clean(input.Application))
+	return at, found, mistakef("No application is named %q in this environment. list_applications gives their names.", client.Clean(named))
 }
 
 type addressFacts struct {
@@ -199,7 +200,7 @@ func (s *Server) listApplications(ctx context.Context, input environmentInput) (
 }
 
 func (s *Server) getApplication(ctx context.Context, input applicationInput) (answer, error) {
-	at, found, err := s.application(ctx, input)
+	at, found, err := s.application(ctx, input.Environment, input.Application, readEnvironment)
 	if err != nil {
 		return answer{}, err
 	}

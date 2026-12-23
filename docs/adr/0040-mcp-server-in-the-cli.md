@@ -37,25 +37,25 @@ People write their code with an assistant such as Claude Code or Cursor. The [Mo
 
 ### 2. The list of tools is closed
 
-| Tool                   | What it does                                                                                                                    | Permission                           |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
-| `list_environments`    | The environments that the token reaches, with their project                                                                     | `environment.read`                   |
-| `list_servers`         | Names, states, labels, and the domain of their applications                                                                     | `node.manage`                        |
-| `list_repositories`    | The repositories that the organization connected                                                                                | `organization.read`                  |
-| `list_applications`    | The applications of an environment, their latest deployment, their addresses                                                    | `environment.read`                   |
-| `get_application`      | Its configuration, replicas, addresses, and the secrets it still needs                                                          | `environment.read`                   |
-| `list_deployments`     | The latest deployments of an application                                                                                        | `environment.read`                   |
-| `follow_deployment`    | Waits up to 50 seconds for a deployment to end, then answers its steps and why it failed                                        | `environment.read`                   |
-| `read_logs`            | Lines of an application, of a build or of a release command                                                                     | `environment.read`                   |
-| `list_secret_names`    | The names of an environment's secrets                                                                                           | `environment.read`                   |
-| `config_schema`        | The JSON Schema of `shipkeep.yml`                                                                                               | none, answered locally               |
-| `check_config`         | Checks a `shipkeep.yml` against the schema                                                                                      | none, answered locally               |
-| `propose_config`       | What Shipkeep finds in a connected repository, and the `shipkeep.yml` it proposes (ADR 0039)                                    | `organization.read` and `deploy.run` |
-| `create_application`   | Creates an application from a configuration, or from a connected repository that holds a `shipkeep.yml`                         | `deploy.run`                         |
-| `change_configuration` | Replaces the configuration that Shipkeep keeps for an application. One that comes from a repository changes there, not here     | `deploy.run`                         |
-| `deploy`               | Queues a deployment                                                                                                             | `deploy.run`                         |
-| `roll_back`            | Returns to an earlier good release                                                                                              | `deploy.run`                         |
-| `request_deletion`     | Answers the page where a person deletes the application, database or environment, and what goes with it. **It deletes nothing** | `environment.read`                   |
+| Tool                   | What it does                                                                                                                   | Permission                           |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------ |
+| `list_environments`    | The environments that the token reaches, with their project                                                                    | `environment.read`                   |
+| `list_servers`         | Names, states, labels, and the domain of their applications                                                                    | `node.manage`                        |
+| `list_repositories`    | The repositories that the organization connected                                                                               | `organization.read`                  |
+| `list_applications`    | The applications of an environment, their latest deployment, their addresses                                                   | `environment.read`                   |
+| `get_application`      | Its configuration, replicas, addresses, and the secrets it still needs                                                         | `environment.read`                   |
+| `list_deployments`     | The latest deployments of an application                                                                                       | `environment.read`                   |
+| `follow_deployment`    | Waits up to 50 seconds for a deployment to end, then answers its steps and why it failed                                       | `environment.read`                   |
+| `read_logs`            | Lines of an application, of a build or of a release command                                                                    | `environment.read`                   |
+| `list_secret_names`    | The names of an environment's secrets                                                                                          | `environment.read`                   |
+| `config_schema`        | The JSON Schema of `shipkeep.yml`                                                                                              | none, answered locally               |
+| `check_config`         | Checks a `shipkeep.yml` against the schema                                                                                     | none, answered locally               |
+| `propose_config`       | What Shipkeep finds in a connected repository, and the `shipkeep.yml` it proposes (ADR 0039)                                   | `organization.read` and `deploy.run` |
+| `create_application`   | Creates an application from a configuration, or from a connected repository that holds a `shipkeep.yml`. It does not deploy it | `deploy.run`                         |
+| `change_configuration` | Replaces the configuration that Shipkeep keeps for an application. One that comes from a repository changes there, not here    | `deploy.run`                         |
+| `deploy`               | Queues a deployment                                                                                                            | `deploy.run`                         |
+| `roll_back`            | Returns to an earlier good release                                                                                             | `deploy.run`                         |
+| `request_deletion`     | Answers the page where a person deletes the application or the database, and what goes with it. **It deletes nothing**         | `environment.read`                   |
 
 Adding a tool, or a route that a tool calls, changes this record.
 

@@ -278,7 +278,7 @@ describe('the shipkeep CLI against the API', () => {
     expect(assistant.tools).toEqual([
       ...['check_config', 'config_schema', 'follow_deployment', 'get_application'],
       ...['list_applications', 'list_deployments', 'list_environments', 'list_secret_names'],
-      'read_logs',
+      ...['read_logs', 'request_deletion'],
     ]);
     const environments = await assistant.call('list_environments');
     expect(JSON.parse(environments.texts[0] ?? '')).toMatchObject({
@@ -298,6 +298,58 @@ describe('the shipkeep CLI against the API', () => {
     const ended = await assistant.close();
     expect(ended.code).toBe(0);
     expect(ended.stdout + ended.stderr).not.toContain(token);
+  });
+
+  it('lets an assistant create, deploy and roll back, and never delete (ADR 0040)', async () => {
+    const assistant = await startAssistant(binary, [], environment, directory);
+    expect(assistant.tools).toEqual(
+      expect.arrayContaining(['create_application', 'change_configuration', 'deploy', 'roll_back']),
+    );
+    const said = async (name: string, args: Record<string, unknown>) => {
+      const { texts, failed } = await assistant.call(name, args);
+      expect({ name, failed, texts: failed ? texts : [] }).toEqual({
+        name,
+        failed: false,
+        texts: [],
+      });
+      return JSON.parse(texts[0] ?? '') as Record<string, unknown>;
+    };
+    const file = (port: number) => config(port).replace('storefront', 'assisted');
+    const created = await said('create_application', { config: file(80) });
+    expect(created).toMatchObject({ name: 'assisted' });
+    const application = { application: 'assisted' };
+    await said('deploy', application);
+    const twice = await assistant.call('deploy', application);
+    expect(twice).toMatchObject({ failed: true });
+    expect(twice.texts[0]).toContain('HTTP 409, deployment_in_progress');
+    await finishLatest();
+
+    const replaced = { ...application, config: file(8080) };
+    const first = { configuration_sha: created['configurationSha'] };
+    await said('change_configuration', { ...replaced, ...first });
+    // Someone else changed it since it was read: nothing is lost.
+    const stale = await assistant.call('change_configuration', {
+      ...replaced,
+      ...first,
+      config: file(9),
+    });
+    expect(stale.failed).toBe(true);
+    await said('deploy', application);
+    await finishLatest();
+    expect(await said('roll_back', application)).toMatchObject({
+      deployment: { state: 'queued', trigger: 'rollback' },
+    });
+    await finishLatest();
+
+    const deletion = await said('request_deletion', { kind: 'application', name: 'assisted' });
+    expect(deletion['page']).toBe(`${String(created['page'])}?tab=config&section=danger`);
+    expect(await said('get_application', application)).toMatchObject({ name: 'assisted' });
+    expect((await assistant.close()).code).toBe(0);
+
+    // What it did is said to come from an assistant, and what the CLI did from the CLI.
+    const events = await auditLog().findMany({ where: { action: 'release.created' } });
+    expect(events.filter((event) => event.through === 'mcp')).toHaveLength(3);
+    expect(events.filter((event) => event.through === 'cli').length).toBeGreaterThan(0);
   });
 
   it('creates a database, follows it and shows how to reach it, never its password', async () => {

@@ -68,7 +68,12 @@ var refusedFields = regexp.MustCompile(`(?i)"(confirmation|password|value|token|
 
 // writes are the requests that are not a GET, with why each is allowed.
 var writes = map[Route]string{
-	Proposals: "reads a repository; its body names it",
+	Proposals:            "reads a repository; its body names it",
+	CreateApplication:    "adds an application, and replaces nothing",
+	CreateFromRepository: "adds an application, and replaces nothing",
+	ChangeConfiguration:  "keeps the releases made before, which can come back",
+	Deploy:               "what it replaces can come back",
+	RollBack:             "what it replaces can come back",
 }
 
 func TestTheRoutesAreThoseOfTheContractAndNoneIsRefused(t *testing.T) {

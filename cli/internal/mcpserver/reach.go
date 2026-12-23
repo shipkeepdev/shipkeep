@@ -112,8 +112,11 @@ func (r *reach) pinned(id string) (reach, error) {
 	return reach{}, errors.New("the token does not reach the environment of --env")
 }
 
-func (r *reach) anyEnvironment(permission string) bool {
-	return slices.ContainsFunc(r.environments, func(one environment) bool { return one.may[permission] })
+// anyEnvironment tells whether the token has all of these in one same environment.
+func (r *reach) anyEnvironment(permissions ...string) bool {
+	return slices.ContainsFunc(r.environments, func(one environment) bool {
+		return !slices.ContainsFunc(permissions, func(needed string) bool { return !one.may[needed] })
+	})
 }
 
 func (r *reach) anyOrganization(permission string) bool {

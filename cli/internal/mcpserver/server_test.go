@@ -215,23 +215,33 @@ func TestItOffersOnlyWhatTheTokenCanUse(t *testing.T) {
 	local := []string{"check_config", "config_schema"}
 	reading := append([]string{
 		"follow_deployment", "get_application", "list_applications", "list_deployments", "list_environments",
-		"list_secret_names", "read_logs",
+		"list_secret_names", "read_logs", "request_deletion",
 	}, local...)
+	changing := []string{"change_configuration", "create_application", "deploy", "roll_back"}
 	for name, one := range map[string]struct {
-		scopes []scope
-		want   []string
+		scopes   []scope
+		readOnly bool
+		want     []string
 	}{
-		"nothing":      {nil, local},
-		"servers":      {ofOrganization(manageServers), append([]string{"list_servers"}, local...)},
-		"organization": {ofOrganization(readOrganization), append([]string{"list_repositories"}, local...)},
-		"reading":      {on(staging, readEnvironment), reading},
+		"nothing":      {nil, false, local},
+		"servers":      {ofOrganization(manageServers), false, append([]string{"list_servers"}, local...)},
+		"organization": {ofOrganization(readOrganization), false, append([]string{"list_repositories"}, local...)},
+		"reading":      {on(staging, readEnvironment), false, reading},
+		// One environment to read and another to deploy to: neither can be deployed to by name.
+		"apart":     {append(on(staging, readEnvironment), on(live, runDeployments)...), false, reading},
+		"deploying": {on(staging, readEnvironment, runDeployments), false, slices.Concat(reading, changing)},
+		"read-only": {on(staging, readEnvironment, runDeployments), true, reading},
 		"everything": {
-			slices.Concat(on(staging, readEnvironment, runDeployments), ofOrganization(readOrganization, manageServers)),
-			append([]string{"list_servers", "list_repositories", "propose_config"}, reading...),
+			slices.Concat(on(staging, readEnvironment, runDeployments), ofOrganization(readOrganization, manageServers)), false,
+			slices.Concat([]string{"list_servers", "list_repositories", "propose_config"}, reading, changing),
 		},
 	} {
 		slices.Sort(one.want)
-		if got := offered(t, assistant(t, newPanel(one.scopes...), Options{ReadOnly: true})); !slices.Equal(got, one.want) {
+		session := assistant(t, newPanel(one.scopes...), Options{ReadOnly: one.readOnly})
+		if says := strings.Contains(session.InitializeResult().Instructions, "To deploy code"); says != slices.Contains(one.want, "deploy") {
+			t.Errorf("%s: the instructions speak of deploying: %v", name, says)
+		}
+		if got := offered(t, session); !slices.Equal(got, one.want) {
 			t.Errorf("%s: %q, want %q", name, got, one.want)
 		}
 	}

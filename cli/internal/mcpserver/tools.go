@@ -76,4 +76,38 @@ var tools = []tool{
 		},
 		add: handled((*Server).proposeConfig),
 	},
+	{
+		name: "create_application", title: "Create an application",
+		description: "Creates an application in an environment, from the text of a configuration that runs an image, or from a connected repository whose branch holds a shipkeep.yml. It does not deploy it.",
+		changes:     true,
+		offered:     deploysSomewhere,
+		add:         handled((*Server).createApplication),
+	},
+	{
+		name: "change_configuration", title: "Change a configuration",
+		description: "Replaces the configuration that Shipkeep keeps for an application that runs an image. The next deployment uses it. An application that comes from a repository changes there, not here.",
+		changes:     true, replaces: true,
+		offered: deploysSomewhere,
+		add:     handled((*Server).changeConfiguration),
+	},
+	{
+		name: "deploy", title: "Deploy",
+		description: "Queues a deployment of an application: its current configuration and, for one that comes from a repository, the last commit that Shipkeep received from its branch. When it is healthy, it replaces what serves now.",
+		changes:     true, replaces: true,
+		offered: deploysSomewhere,
+		add:     handled((*Server).deploy),
+	},
+	{
+		name: "roll_back", title: "Roll back",
+		description: "Queues a deployment of an earlier good release, which replaces what serves now. The data of databases and volumes does not change.",
+		changes:     true, replaces: true,
+		offered: deploysSomewhere,
+		add:     handled((*Server).rollBack),
+	},
+	{
+		name: "request_deletion", title: "Ask a person to delete",
+		description: "Deletes nothing. It answers the page where a person deletes an application or a database, and what goes with it.",
+		offered:     readsEnvironments,
+		add:         handled((*Server).requestDeletion),
+	},
 }
