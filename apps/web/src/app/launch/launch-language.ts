@@ -1,7 +1,11 @@
 import { type BrandName } from '../shell/brands';
 
+interface Language {
+  readonly name: string;
+  readonly brand?: BrandName;
+}
 /** The languages a repository can be recognised as, by their own names. */
-const LANGUAGES: Readonly<Record<string, { readonly name: string; readonly brand?: BrandName }>> = {
+const LANGUAGES: Readonly<Partial<Record<string, Language>>> = {
   node: { name: 'Node.js', brand: 'nodedotjs' },
   go: { name: 'Go', brand: 'go' },
   python: { name: 'Python' },
@@ -14,4 +18,5 @@ const LANGUAGES: Readonly<Record<string, { readonly name: string; readonly brand
   dotnet: { name: '.NET' },
 };
 
-export const languageOf = (id: string | null) => (id ? (LANGUAGES[id] ?? { name: id }) : null);
+export const languageOf = (id: string | null): Language | null =>
+  id ? (LANGUAGES[id] ?? { name: id }) : null;

@@ -1,7 +1,7 @@
 import { IdentityRequestError, type RequestProblem } from '../identity/identity-api';
 
 /** What each refusal means here, in the words of the screen (ADR 0039). */
-const REFUSALS: Readonly<Record<string, string>> = {
+const REFUSALS: Readonly<Partial<Record<string, string>>> = {
   github_app_missing: 'Create the GitHub App first, from the integrations.',
   github_installation_unavailable:
     'The GitHub App is no longer installed there, or GitHub suspended it.',
@@ -66,7 +66,7 @@ export function readingRefusal(error: unknown): string {
 }
 
 /** Why GitHub did not take the file, on the page of the application that waits for it. */
-const WRITING: Readonly<Record<string, string>> = {
+const WRITING: Readonly<Partial<Record<string, string>>> = {
   repository_refused_change:
     'GitHub refused the change: a rule of the repository forbids it, or the GitHub App may not write there.',
   config_file_changed: 'The branch changed while its shipkeep.yml was being written.',
@@ -74,6 +74,18 @@ const WRITING: Readonly<Record<string, string>> = {
   config_write_unverified:
     'GitHub gave no clear answer. Try again: a file that was written after all is used as it is.',
 };
+
+/** Why the file could not be written again, or the one of the branch deployed: nothing changed. */
+const AGAIN: Readonly<Partial<Record<string, string>>> = {
+  deployment_in_progress: 'A deployment of this app is under way. Try again once it has ended.',
+  secrets_missing:
+    'Its shipkeep.yml needs secrets this environment does not have yet: add them, then try again.',
+};
+
+/** Null for a code that has no words of its own here. */
+export function writingAgainRefusal(code: string | null): string | null {
+  return code === null ? null : (AGAIN[code] ?? WRITING[code] ?? REFUSALS[code] ?? null);
+}
 
 export function writingRefusal(code: string): string {
   return WRITING[code] ?? REFUSALS[code] ?? 'Its shipkeep.yml could not be written on GitHub.';

@@ -128,7 +128,6 @@ export const FR: Readonly<Record<string, string>> = {
   'Change the password': 'Changer le mot de passe',
   'changing its password': 'changement du mot de passe',
   'Changing…': 'Changement…',
-  'Choose where images come from': "Choisir d'où viennent les images",
   'Another admin becomes an owner, and you become an admin.':
     'Un autre admin devient propriétaire, et vous devenez admin.',
   'Chosen automatically': 'Choisi automatiquement',
@@ -156,8 +155,6 @@ export const FR: Readonly<Record<string, string>> = {
   'Finish the change': 'Terminer le changement',
   'Four steps. {done} of 4 done.': 'Quatre étapes. {done} sur 4 faites.',
   'From {min} to {max}': 'De {min} à {max}',
-  'From a shipkeep.yml with an image, in an environment of a project.':
-    "Depuis un shipkeep.yml avec une image, dans un environnement d'un projet.",
   GiB: 'Gio',
   'Images built for your applications, kept in the registry of the control plane. At the limit, deployments that build wait until image retention frees space; rollbacks still work.':
     'Images construites pour vos applications, gardées dans le registre du plan de contrôle. À la limite, les déploiements qui construisent attendent que la rétention des images libère de la place ; les retours arrière fonctionnent toujours.',
@@ -587,8 +584,6 @@ export const FR: Readonly<Record<string, string>> = {
     'Propriété transférée. Vous êtes maintenant admin.',
   'Password or access token': "Mot de passe ou jeton d'accès",
   Port: 'Port',
-  'Public images need nothing. Store a private registry once; Git sources come later.':
-    'Les images publiques ne demandent rien. Enregistrez un registre privé une fois ; les sources Git arrivent plus tard.',
   'Reached at {time}: newer lines are not kept today.':
     "Atteinte à {time} : les lignes plus récentes ne sont pas gardées aujourd'hui.",
   'Read again': 'Relire',
@@ -1475,8 +1470,6 @@ export const FR: Readonly<Record<string, string>> = {
   'No configuration changes to save.': 'Aucun changement de configuration à enregistrer.',
   'No data for this period yet.': 'Pas encore de données sur cette période.',
   'No deployment yet.': 'Aucun déploiement.',
-  'No domain yet. Add one under domains: in shipkeep.yml.':
-    'Aucun domaine. Ajoutez-en un sous domains: dans shipkeep.yml.',
   'No environment yet': 'Aucun environnement',
   'No environment yet.': 'Aucun environnement.',
   'No event yet.': 'Aucun événement.',
@@ -1990,8 +1983,6 @@ export const FR: Readonly<Record<string, string>> = {
     'Où tournent les répliques. Shipkeep les répartit sur plusieurs serveurs quand il le peut.',
   'Where replicas run. Shipkeep spreads them across several servers and reschedules them in under 90 s if one goes down.':
     "Où tournent les répliques. Shipkeep les répartit sur plusieurs serveurs et les replace en moins de 90 s si l'un tombe.",
-  'Where the image comes from. Repository builds and push webhooks arrive with Git sources.':
-    "D'où vient l'image. Les builds depuis un dépôt et les webhooks de push arrivent avec les sources Git.",
   'Without a heartbeat, the server becomes suspect.': 'Sans heartbeat, le serveur devient suspect.',
   'Without a heartbeat, the server becomes suspect. Routing stops sending it new requests.':
     'Sans heartbeat, le serveur devient suspect. Le routage cesse de lui envoyer de nouvelles requêtes.',
@@ -2583,8 +2574,6 @@ export const FR: Readonly<Record<string, string>> = {
   'You no longer have access to this container.': 'Vous n’avez plus accès à ce conteneur.',
   'The control plane restarted: the session was closed.':
     'Le control plane a redémarré : la session a été fermée.',
-  'Public or private repositories, through the organization’s GitHub App and its signed pushes.':
-    'Dépôts publics ou privés, via l’App GitHub de l’organisation et ses pushs signés.',
   'A private GitHub App of this organization: it sends signed pushes and reads only the repositories you install it on.':
     'Une App GitHub privée de cette organisation : elle envoie des pushs signés et ne lit que les dépôts sur lesquels vous l’installez.',
   'The GitHub integration could not be read.': 'L’intégration GitHub n’a pas pu être lue.',
@@ -2991,6 +2980,302 @@ export const FR: Readonly<Record<string, string>> = {
   'With All projects:': 'Avec « Tous les projets » :',
   'With a project and All environments:': 'Avec un projet et « Tous les environnements » :',
   'With an environment:': 'Avec un environnement :',
+  'Its page shows its address once it is deployed.':
+    'Sa page affiche son adresse une fois l’application déployée.',
+  'No server is ready to run it: add one first, or its deployment fails.':
+    'Aucun serveur n’est prêt à l’exécuter : ajoutez-en un d’abord, sinon son déploiement échoue.',
+  'Its address depends on the server that runs it: HTTPS where the server has a domain for applications, a test address in plain HTTP elsewhere.':
+    'Son adresse dépend du serveur qui l’exécute : en HTTPS là où le serveur a un domaine pour les applications, une adresse de test en HTTP simple ailleurs.',
+  'It answers in HTTPS, under {domain}.': 'Elle répond en HTTPS, sous {domain}.',
+  'It answers in HTTPS, under the domain of the server that runs it.':
+    'Elle répond en HTTPS, sous le domaine du serveur qui l’exécute.',
+  'It answers on a test address in plain HTTP: nothing is encrypted. Give the server a domain for applications to have HTTPS.':
+    'Elle répond sur une adresse de test en HTTP simple : rien n’est chiffré. Donnez au serveur un domaine pour les applications pour avoir le HTTPS.',
+  'It gets no address: its server has no public address yet.':
+    'Elle n’aura pas d’adresse : son serveur n’a pas encore d’adresse publique.',
+  'Choose its Dockerfile.': 'Choisissez son Dockerfile.',
+  'Name it with 3 to 40 lowercase letters, digits and hyphens, a letter first.':
+    'Donnez-lui un nom de 3 à 40 minuscules, chiffres et tirets, en commençant par une lettre.',
+  'Give the port it listens on, from 1 to 65535.':
+    'Indiquez le port sur lequel elle écoute, de 1 à 65535.',
+  'Its start command has a quote that is never closed.':
+    'Sa commande de démarrage a un guillemet qui n’est jamais fermé.',
+  'Say how it starts.': 'Indiquez comment elle démarre.',
+  'Fill in or leave out {n} variable.': 'Remplissez ou écartez {n} variable.',
+  'Fill in or leave out {n} variables.': 'Remplissez ou écartez {n} variables.',
+  'Give at most {n} secrets here: the environment takes the others later.':
+    'Donnez au plus {n} secrets ici : l’environnement recevra les autres ensuite.',
+  'Name the project.': 'Donnez un nom au projet.',
+  'Name the environment with lowercase letters, digits and hyphens, a letter first.':
+    'Nommez l’environnement avec des minuscules, des chiffres et des tirets, en commençant par une lettre.',
+  'Its Dockerfile names several: choose the one visitors reach':
+    'Son Dockerfile en nomme plusieurs : choisissez celui que les visiteurs atteignent',
+  'Its Dockerfile names none: the one it listens on, in its container':
+    'Son Dockerfile n’en nomme aucun : celui sur lequel elle écoute, dans son conteneur',
+  'From EXPOSE in its Dockerfile': 'D’après EXPOSE dans son Dockerfile',
+  'The usual one of its language, given to it in PORT':
+    'Celui d’usage pour son langage, qui lui est donné dans PORT',
+  'The one its server listens on': 'Celui sur lequel son serveur écoute',
+  'The application': 'L’application',
+  'This directory has several Dockerfiles.': 'Ce répertoire a plusieurs Dockerfiles.',
+  'Choose its Dockerfile': 'Choisir son Dockerfile',
+  'From its Dockerfile': 'D’après son Dockerfile',
+  '{language}, built without a Dockerfile by Railpack':
+    '{language}, construit sans Dockerfile par Railpack',
+  'Ports found': 'Ports trouvés',
+  'Nothing in the repository says how it starts. No shell reads it: quote an argument that has a space':
+    'Rien dans le dépôt ne dit comment elle démarre. Aucun shell ne la lit : mettez entre guillemets un argument qui contient une espace',
+  'Without one, only the other applications of its environment reach it':
+    'Sans elle, seules les autres applications de son environnement l’atteignent',
+  'Open {name}': 'Ouvrir {name}',
+  'Data it keeps': 'Données qu’elle garde',
+  'Its Dockerfile keeps files there. In a volume, they outlive each deployment, which then stops the application for a moment':
+    'Son Dockerfile garde des fichiers à cet endroit. Dans un volume, ils survivent à chaque déploiement, qui arrête alors l’application un instant',
+  'Keep {path} in a volume': 'Garder {path} dans un volume',
+  '{n} name or path that shipkeep.yml cannot hold was left out.':
+    '{n} nom ou chemin que shipkeep.yml ne peut pas contenir a été écarté.',
+  '{n} names or paths that shipkeep.yml cannot hold were left out.':
+    '{n} noms ou chemins que shipkeep.yml ne peut pas contenir ont été écartés.',
+  'Create the project and its environment': 'Créer le projet et son environnement',
+  'Create the environment': 'Créer l’environnement',
+  'Commit {path} to {branch}': 'Écrire {path} sur {branch} par un commit',
+  'Open a pull request that adds {path}': 'Ouvrir une pull request qui ajoute {path}',
+  'Build that commit and deploy it': 'Construire ce commit et le déployer',
+  'Then deploy each push to {branch}': 'Ensuite, déployer chaque push sur {branch}',
+  'Then hold each push to {branch} for an administrator':
+    'Ensuite, garder chaque push sur {branch} en attente d’un administrateur',
+  'Once the pull request is merged, deploy each push to {branch}':
+    'Une fois la pull request fusionnée, déployer chaque push sur {branch}',
+  'Once the pull request is merged, hold each push to {branch} for an administrator':
+    'Une fois la pull request fusionnée, garder chaque push sur {branch} en attente d’un administrateur',
+  'Has a shipkeep.yml': 'A un shipkeep.yml',
+  'A pull request': 'Une pull request',
+  'It deploys at once. Pushes deploy once you have merged the pull request.':
+    'Le déploiement part tout de suite. Les push déploient une fois la pull request fusionnée.',
+  'A commit on the branch': 'Un commit sur la branche',
+  'Nothing to merge: the file is on the branch, and the next push deploys.':
+    'Rien à fusionner : le fichier est sur la branche, et le prochain push déploie.',
+  'Where it goes': 'Où elle va',
+  'Choose a project': 'Choisir un projet',
+  'A new project': 'Un nouveau projet',
+  'Its name': 'Son nom',
+  'Its identifier: {slug}': 'Son identifiant : {slug}',
+  'It needs a letter at least.': 'Il lui faut au moins une lettre.',
+  'A new environment': 'Un nouvel environnement',
+  'Deploy each push': 'Déployer chaque push',
+  'A push to the branch deploys at once. Everybody who can push there decides what runs.':
+    'Un push sur la branche déploie aussitôt. Toute personne qui peut y pousser décide de ce qui tourne.',
+  'The environment is protected: a push waits until an administrator deploys it.':
+    'L’environnement est protégé : un push attend qu’un administrateur le déploie.',
+  'This project writes to its repositories with a commit on the branch.':
+    'Ce projet écrit dans ses dépôts par un commit sur la branche.',
+  'This project writes to its repositories with a pull request.':
+    'Ce projet écrit dans ses dépôts par une pull request.',
+  'How Shipkeep writes shipkeep.yml in the repository':
+    'Comment Shipkeep écrit shipkeep.yml dans le dépôt',
+  'No application was found in this directory: neither a Dockerfile nor a language Shipkeep knows.':
+    'Aucune application trouvée dans ce répertoire : ni Dockerfile, ni langage connu de Shipkeep.',
+  'This Dockerfile is no longer in the repository: read it again to choose another one.':
+    'Ce Dockerfile n’est plus dans le dépôt : relisez-le pour en choisir un autre.',
+  'A shipkeep.yml appeared in this directory meanwhile. Read the repository again: it is used as it is.':
+    'Un shipkeep.yml est apparu entre-temps dans ce répertoire. Relisez le dépôt : il sera utilisé tel quel.',
+  'This directory no longer has a shipkeep.yml. Read the repository again.':
+    'Ce répertoire n’a plus de shipkeep.yml. Relisez le dépôt.',
+  'Its shipkeep.yml asks for a build Shipkeep does not run yet: use dockerfile, railpack or image.':
+    'Son shipkeep.yml demande un build que Shipkeep n’exécute pas encore : utilisez dockerfile, railpack ou image.',
+  'A project with this name already exists. Choose another name, or choose the existing one.':
+    'Un projet porte déjà ce nom. Choisissez un autre nom, ou choisissez le projet existant.',
+  'The project has an environment with this name already. Choose another name, or choose the existing one.':
+    'Le projet a déjà un environnement de ce nom. Choisissez un autre nom, ou choisissez l’environnement existant.',
+  'Its shipkeep.yml needs secrets this environment does not have yet: fill them in.':
+    'Son shipkeep.yml a besoin de secrets que cet environnement n’a pas encore : remplissez-les.',
+  'Its shipkeep.yml needs secrets this environment does not have yet: add them, then try again.':
+    'Son shipkeep.yml a besoin de secrets que cet environnement n’a pas encore : ajoutez-les, puis réessayez.',
+  'Another person set some of these secrets meanwhile. The values of the environment are used: check them, then deploy.':
+    'Quelqu’un d’autre a défini certains de ces secrets entre-temps. Les valeurs de l’environnement sont utilisées : vérifiez-les, puis déployez.',
+  'The environment has no database with that name.':
+    'L’environnement n’a pas de base de données de ce nom.',
+  'A database it uses is not running. Start it, then deploy.':
+    'Une base de données qu’elle utilise ne tourne pas. Démarrez-la, puis déployez.',
+  'Repositories are read at most 10 times a minute. Wait a moment, then read it again.':
+    'Les dépôts sont lus au plus 10 fois par minute. Patientez un instant, puis relisez-le.',
+  'GitHub refused the change: a rule of the repository forbids it, or the GitHub App may not write there.':
+    'GitHub a refusé la modification : une règle du dépôt l’interdit, ou l’App GitHub n’a pas le droit d’y écrire.',
+  'The branch changed while its shipkeep.yml was being written.':
+    'La branche a changé pendant l’écriture de son shipkeep.yml.',
+  'The branch has a shipkeep.yml already. Try again to deploy that one.':
+    'La branche a déjà un shipkeep.yml. Réessayez pour déployer celui-là.',
+  'GitHub gave no clear answer. Try again: a file that was written after all is used as it is.':
+    'GitHub n’a pas donné de réponse claire. Réessayez : si le fichier a été écrit malgré tout, il est utilisé tel quel.',
+  'Its shipkeep.yml could not be written on GitHub.':
+    'Son shipkeep.yml n’a pas pu être écrit sur GitHub.',
+  'A variable has a name in capital letters, digits and _, not starting with a digit.':
+    'Une variable a un nom en majuscules, chiffres et _, qui ne commence pas par un chiffre.',
+  'This variable is in the list already.': 'Cette variable est déjà dans la liste.',
+  'PORT follows the port above.': 'PORT suit le port ci-dessus.',
+  'Paste a .env': 'Coller un .env',
+  'Its shipkeep.yml names these secrets. Their values are kept encrypted here, never in the repository.':
+    'Son shipkeep.yml nomme ces secrets. Leurs valeurs sont gardées chiffrées ici, jamais dans le dépôt.',
+  'A secret is kept encrypted here, never in the repository. A plain value is written in shipkeep.yml, where everybody who reads the file sees it.':
+    'Un secret est gardé chiffré ici, jamais dans le dépôt. Une valeur en clair est écrite dans shipkeep.yml, où toute personne qui lit le fichier la voit.',
+  'The content of your .env. It is read in this page, and sent only when you deploy.':
+    'Le contenu de votre .env. Il est lu dans cette page, et envoyé seulement quand vous déployez.',
+  'Fill in the variables': 'Remplir les variables',
+  '{n} variable filled in.': '{n} variable remplie.',
+  '{n} variables filled in.': '{n} variables remplies.',
+  '{n} name was left out: capital letters, digits and _ only.':
+    '{n} nom écarté : majuscules, chiffres et _ seulement.',
+  '{n} names were left out: capital letters, digits and _ only.':
+    '{n} noms écartés : majuscules, chiffres et _ seulement.',
+  Secret: 'Secret',
+  'Where {name} comes from': 'D’où vient {name}',
+  'Plain value': 'Valeur en clair',
+  'Left out': 'Écartée',
+  'The environment has it already': 'L’environnement l’a déjà',
+  'Choose a database': 'Choisir une base',
+  'The application does not get it': 'L’application ne la reçoit pas',
+  'Leave out the empty one': 'Écarter celle qui est vide',
+  'Leave out the {n} empty ones': 'Écarter les {n} vides',
+  'Name of a variable': 'Nom d’une variable',
+  'Read it now': 'Le lire maintenant',
+  'Open a new pull request': 'Ouvrir une nouvelle pull request',
+  'The shipkeep.yml of this application': 'Le shipkeep.yml de cette application',
+  'Writing {path} on GitHub. This takes a few seconds.':
+    'Écriture de {path} sur GitHub. Cela prend quelques secondes.',
+  'Merge pull request #{number}, which adds {path} to {branch}: each push to {branch} then deploys, unless the environment is protected.':
+    'Fusionnez la pull request #{number}, qui ajoute {path} à {branch} : chaque push sur {branch} déploiera alors, sauf si l’environnement est protégé.',
+  'Pull request #{number} is merged, and GitHub has not announced it to Shipkeep yet.':
+    'La pull request #{number} est fusionnée, et GitHub ne l’a pas encore annoncé à Shipkeep.',
+  'Pull request #{number} was closed without being merged.':
+    'La pull request #{number} a été fermée sans être fusionnée.',
+  'The pull request that adds {path} is no longer on GitHub.':
+    'La pull request qui ajoute {path} n’est plus sur GitHub.',
+  'Until {branch} has this file, a push to it deploys nothing. You can also add the file yourself.':
+    'Tant que {branch} n’a pas ce fichier, un push n’y déploie rien. Vous pouvez aussi ajouter le fichier vous-même.',
+  'See the file': 'Voir le fichier',
+  '{branch} does not have this file yet. It can be changed here once it does.':
+    '{branch} n’a pas encore ce fichier. Il pourra être modifié ici dès qu’elle l’aura.',
+  'Choose a repository': 'Choisir un dépôt',
+  'Search the repositories': 'Rechercher dans les dépôts',
+  'No repository has this name.': 'Aucun dépôt ne porte ce nom.',
+  '{n} more: search for it.': '{n} de plus : cherchez-le.',
+  '{n} more: search for them.': '{n} de plus : cherchez-les.',
+  'One is missing?': 'Il en manque un ?',
+  'Give the GitHub App access to it': 'Donnez-y accès à l’App GitHub',
+  'Deploy a repository': 'Déployer un dépôt',
+  'Shipkeep reads it, says what it found, and asks only for what it could not find.':
+    'Shipkeep le lit, dit ce qu’il a trouvé, et ne demande que ce qu’il n’a pas pu trouver.',
+  'Reading the repositories on GitHub…': 'Lecture des dépôts sur GitHub…',
+  'Connect GitHub first': 'Connectez d’abord GitHub',
+  'An owner creates the GitHub App of the organization, once. It then reads only the repositories you give it access to.':
+    'Un propriétaire crée l’App GitHub de l’organisation, une seule fois. Elle ne lit ensuite que les dépôts auxquels vous lui donnez accès.',
+  'Connect GitHub': 'Connecter GitHub',
+  Read: 'Lire',
+  'Another repository': 'Un autre dépôt',
+  'Reading {name} through GitHub. Nothing is cloned, and nothing of it runs…':
+    'Lecture de {name} par GitHub. Rien n’est cloné, et rien de ce dépôt ne s’exécute…',
+  'This repository is too large to be listed: only its root was read. Type the directory of the application.':
+    'Ce dépôt est trop grand pour être listé : seule sa racine a été lue. Saisissez le répertoire de l’application.',
+  'This repository has several applications': 'Ce dépôt a plusieurs applications',
+  'Choose the one to deploy. Come back for the others: each has its own shipkeep.yml.':
+    'Choisissez celle à déployer. Revenez pour les autres : chacune a son propre shipkeep.yml.',
+  '{n} more is not listed: type its directory below.':
+    '{n} de plus n’est pas listée : saisissez son répertoire ci-dessous.',
+  '{n} more are not listed: type their directory below.':
+    '{n} de plus ne sont pas listées : saisissez leur répertoire ci-dessous.',
+  'Nothing to deploy was found: neither a Dockerfile, nor a shipkeep.yml, nor a language Shipkeep knows. If the application is in another directory, type it below.':
+    'Rien à déployer n’a été trouvé : ni Dockerfile, ni shipkeep.yml, ni langage connu de Shipkeep. Si l’application est dans un autre répertoire, saisissez-le ci-dessous.',
+  '{language} was recognised, and Shipkeep does not build it by itself yet. Add a Dockerfile to the repository, then read it again.':
+    '{language} a été reconnu, et Shipkeep ne sait pas encore le construire seul. Ajoutez un Dockerfile au dépôt, puis relisez-le.',
+  'Nothing says how to build this directory. Add a Dockerfile to it, then read the repository again.':
+    'Rien ne dit comment construire ce répertoire. Ajoutez-y un Dockerfile, puis relisez le dépôt.',
+  'It has a Compose file, which Shipkeep does not deploy yet. Each application is deployed on its own, and databases are created from New resource.':
+    'Il a un fichier Compose, que Shipkeep ne déploie pas encore. Chaque application se déploie seule, et les bases de données se créent depuis Nouvelle ressource.',
+  'The application is in another directory': 'L’application est dans un autre répertoire',
+  Directory: 'Répertoire',
+  'Read this directory': 'Lire ce répertoire',
+  'It has a shipkeep.yml, which is used as it is. Nothing is written to the repository.':
+    'Il a un shipkeep.yml, qui est utilisé tel quel. Rien n’est écrit dans le dépôt.',
+  'The shipkeep.yml that is written': 'Le shipkeep.yml qui sera écrit',
+  'What happens next': 'Ce qui va se passer',
+  'Before that': 'Avant cela',
+  'Read the repository again': 'Relire le dépôt',
+  'Creating the application. Its deployment opens in a moment.':
+    'Création de l’application. Son déploiement s’ouvre dans un instant.',
+  'Writing shipkeep.yml on GitHub. The deployment opens in a moment.':
+    'Écriture de shipkeep.yml sur GitHub. Le déploiement s’ouvre dans un instant.',
+  'The GitHub App does not reach this repository: choose another one.':
+    'L’App GitHub n’atteint pas ce dépôt : choisissez-en un autre.',
+  'No record answers under this domain yet. A new one can take a few minutes to be seen.':
+    'Aucun enregistrement ne répond encore sous ce domaine. Un nouveau peut mettre quelques minutes à être visible.',
+  'The record leads to a private address, which visitors cannot reach.':
+    'L’enregistrement mène à une adresse privée, que les visiteurs ne peuvent pas atteindre.',
+  'The DNS lookup failed, so nothing says where this domain leads.':
+    'La recherche DNS a échoué : rien ne dit où mène ce domaine.',
+  'The record leads to this server.': 'L’enregistrement mène à ce serveur.',
+  'The record leads to {addresses}: one of them is not this server.':
+    'L’enregistrement mène à {addresses} : l’une d’elles n’est pas ce serveur.',
+  'The record leads to {addresses}, not to this server. A proxy in front of it can explain that.':
+    'L’enregistrement mène à {addresses}, pas à ce serveur. Un proxy placé devant lui peut l’expliquer.',
+  'The record leads to {addresses}. This server has no public address to compare it with.':
+    'L’enregistrement mène à {addresses}. Ce serveur n’a pas d’adresse publique à laquelle le comparer.',
+  'Enter a full name such as apps.example.com.':
+    'Saisissez un nom complet, comme apps.example.com.',
+  'The control plane answers at this domain or under it: applications need another one.':
+    'Le plan de contrôle répond à ce domaine ou sous lui : il en faut un autre pour les applications.',
+  'Another server of the organization has this domain already.':
+    'Un autre serveur de l’organisation a déjà ce domaine.',
+  'The domain of this server changed meanwhile: reload the page to see it.':
+    'Le domaine de ce serveur a changé entre-temps : rechargez la page pour le voir.',
+  'Domain for the applications of {name}': 'Domaine des applications de {name}',
+  'Create one DNS record, once. Each application of this server that asks for an address then gets one in HTTPS, such as web.apps.example.com.':
+    'Créez un enregistrement DNS, une seule fois. Chaque application de ce serveur qui demande une adresse en reçoit alors une en HTTPS, comme web.apps.example.com.',
+  'This server has no public address yet, and the record needs one.':
+    'Ce serveur n’a pas encore d’adresse publique, et l’enregistrement en a besoin.',
+  'The record to create where this domain is managed':
+    'L’enregistrement à créer là où ce domaine est géré',
+  'Copy {value}': 'Copier {value}',
+  'Each address gets its own certificate, and certificates are public: anyone can read the names of the applications in them.':
+    'Chaque adresse a son propre certificat, et les certificats sont publics : tout le monde peut y lire les noms des applications.',
+  'Applications already deployed change address at their next deployment.':
+    'Les applications déjà déployées changent d’adresse à leur prochain déploiement.',
+  'Checking the record…': 'Vérification de l’enregistrement…',
+  'Save it anyway': 'Enregistrer quand même',
+  'Check and save': 'Vérifier et enregistrer',
+  'Check the record': 'Vérifier l’enregistrement',
+  'Confirm the removal': 'Confirmer le retrait',
+  'Remove the domain': 'Retirer le domaine',
+  'Without it, an application that asks for an address gets a test one in plain HTTP at its next deployment.':
+    'Sans lui, une application qui demande une adresse en reçoit une de test, en HTTP simple, à son prochain déploiement.',
+  'Use this address': 'Utiliser cette adresse',
+  'where its agent connects from': 'd’où son agent se connecte',
+  'where the name of the control plane leads': 'où mène le nom du plan de contrôle',
+  'Domain for applications': 'Domaine des applications',
+  'Edit the domain for the applications of {name}':
+    'Modifier le domaine des applications de {name}',
+  'None: they get a test address in plain HTTP':
+    'Aucun : elles reçoivent une adresse de test en HTTP simple',
+  'Shipkeep reads it, proposes its shipkeep.yml and deploys it. Public or private, through the organization’s GitHub App.':
+    'Shipkeep le lit, propose son shipkeep.yml et le déploie. Public ou privé, par l’App GitHub de l’organisation.',
+  'Choose where applications come from': 'Choisir d’où viennent les applications',
+  'GitHub is connected.': 'GitHub est connecté.',
+  'Connect GitHub to deploy your repositories. Public images need nothing, and a private registry is stored once.':
+    'Connectez GitHub pour déployer vos dépôts. Les images publiques ne demandent rien, et un registre privé s’enregistre une seule fois.',
+  'Choose a repository: Shipkeep reads it, says what it found and asks only for the rest.':
+    'Choisissez un dépôt : Shipkeep le lit, dit ce qu’il a trouvé et ne demande que le reste.',
+  'From a repository, an image or a shipkeep.yml.':
+    'Depuis un dépôt, une image ou un shipkeep.yml.',
+  'Automatic address': 'Adresse automatique',
+  'Under the domain of the server that runs it, or a test address in plain HTTP when it has none':
+    'Sous le domaine du serveur qui l’exécute, ou une adresse de test en HTTP simple quand il n’en a pas',
+  'Where the image comes from: a registry, or a build of its repository.':
+    'D’où vient l’image : un registre, ou une construction de son dépôt.',
+  'No address yet: it gets one with its next deployment, if its server has a public address.':
+    'Pas encore d’adresse : elle en reçoit une à son prochain déploiement, si son serveur a une adresse publique.',
+  'No address: only the other applications of its environment reach it. Turn on the automatic address, or add a domain.':
+    'Pas d’adresse : seules les autres applications de son environnement l’atteignent. Activez l’adresse automatique, ou ajoutez un domaine.',
+  'No check is declared: a new replica receives traffic once its exposed port answers, and the deployment fails if nothing does.':
+    'Aucun contrôle n’est déclaré : une nouvelle réplique reçoit le trafic dès que son port exposé répond, et le déploiement échoue si rien ne répond.',
 };
 
 /** The texts that name the usual port which answers in place of `run.port`, one set for each. */

@@ -143,6 +143,8 @@ export class LaunchStore {
     return environment ? !environment.protected : deployEachPush;
   });
 
+  /** What was read since the page opened: going back to it asks GitHub for nothing. */
+  private readonly kept = new Map<string, RepositoryProposals>();
   private sourcesRead = 0;
   private repositoryRead = 0;
   private placeRead = 0;
@@ -150,6 +152,7 @@ export class LaunchStore {
   async open(organizationId: string): Promise<void> {
     this.organizationId.set(organizationId);
     const revision = ++this.sourcesRead;
+    this.kept.clear();
     this.sources.set('loading');
     try {
       const app = await this.github.app(organizationId);
@@ -191,17 +194,22 @@ export class LaunchStore {
     this.refusal.set(null);
     this.reading.set('reading');
     const { projectId, environmentId } = untracked(this.place);
+    const { branch, directory, dockerfile } = request;
+    const key = JSON.stringify([request.repository, branch, directory, dockerfile]);
     try {
-      const found = await this.api.propose(this.organizationId(), {
-        installationId: repository.installationId,
-        repositoryId: repository.id,
-        ...(request.branch ? { branch: request.branch } : {}),
-        ...(request.directory === undefined ? {} : { directory: request.directory }),
-        ...(request.dockerfile ? { dockerfile: request.dockerfile } : {}),
-        // Who may deploy there and not create a project reads with that right.
-        ...(projectId && environmentId ? { projectId, environmentId } : {}),
-      });
+      const found =
+        this.kept.get(key) ??
+        (await this.api.propose(this.organizationId(), {
+          installationId: repository.installationId,
+          repositoryId: repository.id,
+          ...(branch ? { branch } : {}),
+          ...(directory === undefined ? {} : { directory }),
+          ...(dockerfile ? { dockerfile } : {}),
+          // Who may deploy there and not create a project reads with that right.
+          ...(projectId && environmentId ? { projectId, environmentId } : {}),
+        }));
       if (revision !== this.repositoryRead) return;
+      this.kept.set(key, found);
       const next = found.proposal ? newDraft(found.proposal) : configuredDraft();
       this.draft.update((draft) => (same && found.proposal ? keepAnswers(draft, next) : next));
       this.found.set(found);
@@ -218,7 +226,9 @@ export class LaunchStore {
     }
   }
 
+  /** As GitHub has it now, whatever was read before. */
   readAgain(): void {
+    this.kept.clear();
     const asked = this.asked();
     if (asked) void this.read({ ...asked, dockerfile: undefined });
   }

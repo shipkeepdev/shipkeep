@@ -153,7 +153,7 @@ import { LaunchStore } from './launch-store';
 
         <div class="field-row items-start">
           <div>
-            <div class="field-label" id="launch-address">{{ 'Public address' | t }}</div>
+            <div class="field-label">{{ 'Public address' | t }}</div>
             <div class="field-hint" id="launch-address-hint">
               {{ 'Without one, only the other applications of its environment reach it' | t }}
             </div>
@@ -164,7 +164,7 @@ import { LaunchStore } from './launch-store';
               type="button"
               role="switch"
               [attr.aria-checked]="draft.published"
-              aria-labelledby="launch-address"
+              [attr.aria-label]="'Public address' | t"
               aria-describedby="launch-address-hint"
               (click)="store.answer({ published: !draft.published })"
             ></button>

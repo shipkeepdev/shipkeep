@@ -99,12 +99,12 @@ const NEW = 'new';
             type="button"
             role="switch"
             [attr.aria-checked]="place.deployEachPush"
-            aria-labelledby="launch-push"
+            [attr.aria-label]="'Deploy each push' | t"
             aria-describedby="launch-push-hint"
             (click)="store.placed({ deployEachPush: !place.deployEachPush })"
           ></button>
           <div class="min-w-0">
-            <div class="text-[13px]" id="launch-push">{{ 'Deploy each push' | t }}</div>
+            <div class="text-[13px]">{{ 'Deploy each push' | t }}</div>
             <div class="field-hint" id="launch-push-hint">
               {{
                 (place.deployEachPush

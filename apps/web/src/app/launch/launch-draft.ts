@@ -294,7 +294,9 @@ export function readEnvFile(text: string): {
   let refused = 0;
   const pattern =
     /^[ \t]*(?:export[ \t]+)?([^\s=#]+)[ \t]*=[ \t]*(?:"((?:\\[\s\S]|[^"\\])*)"|'([^']*)'|([^\r\n]*))/gm;
-  for (const [, name = '', double, single, bare] of text.matchAll(pattern)) {
+  for (const match of text.matchAll(pattern)) {
+    // Of the three ways to write a value, the others did not match.
+    const [, name = '', double, single, bare = ''] = match as readonly (string | undefined)[];
     if (!VARIABLE_NAME.test(name)) {
       refused++;
       continue;
@@ -302,13 +304,13 @@ export function readEnvFile(text: string): {
     values.set(
       name,
       double === undefined
-        ? (single ?? (bare ?? '').replace(/(?:^|\s)#.*$/, '').trim())
+        ? (single ?? bare.replace(/(?:^|\s)#.*$/, '').trim())
         : double.replace(/\\([\s\S])/g, (escaped, char: string) => ESCAPES[char] ?? escaped),
     );
   }
   return { values, refused };
 }
-const ESCAPES: Readonly<Record<string, string>> = {
+const ESCAPES: Readonly<Partial<Record<string, string>>> = {
   n: '\n',
   r: '\r',
   t: '\t',

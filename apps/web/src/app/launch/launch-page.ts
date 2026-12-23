@@ -177,15 +177,24 @@ export class LaunchPage {
       : this.i18n.t(question.text);
   }
 
-  /** Another branch or directory of the same repository, kept in the page's address. */
+  /**
+   * Another branch or directory of the same repository, kept in the page's address. The one shown
+   * is read again.
+   */
   protected look(change: { branch?: string; directory?: string }): void {
     const branch = change.branch?.trim();
+    const directory = change.directory?.trim().replace(/^(?:\.?\/)+|\/+$/g, '');
+    if (
+      (branch === undefined || branch === this.branch()) &&
+      (directory === undefined || directory === this.store.asked()?.directory)
+    ) {
+      this.store.readAgain();
+      return;
+    }
     void this.router.navigate([], {
       queryParams: {
         ...(branch === undefined ? {} : { branch: branch || null, directory: null }),
-        ...(change.directory === undefined
-          ? {}
-          : { directory: change.directory.trim().replace(/^(?:\.?\/)+|\/+$/g, '') }),
+        ...(directory === undefined ? {} : { directory }),
       },
       queryParamsHandling: 'merge',
     });

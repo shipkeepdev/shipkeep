@@ -14,7 +14,7 @@ export function addressOutlook(nodes: readonly FleetNode[] | null): AddressOutlo
   if (!nodes)
     return { kind: 'unknown', text: { t: 'Its page shows its address once it is deployed.' } };
   const servers = nodes.filter((node) => node.status === 'ready' && runsApplications(node));
-  const [first] = servers;
+  const first = servers.at(0);
   if (!first)
     return {
       kind: 'no-server',

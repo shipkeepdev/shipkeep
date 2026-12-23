@@ -19,7 +19,7 @@ import { Icon } from '../shell/icon';
 import { T } from '../ui/i18n';
 
 import { LaunchApi, type PendingConfigFile } from './launch-api';
-import { writingRefusal } from './launch-refusals';
+import { writingAgainRefusal, writingRefusal } from './launch-refusals';
 
 type Outcome = 'writing' | 'refused' | 'open' | 'merged' | 'closed' | 'gone';
 
@@ -82,7 +82,7 @@ const WRITING_MS = 3000;
                 | t: names()
             }}</span>
           }
-          @if (runner.problem(); as problem) {
+          @if (problem(); as problem) {
             <span class="text-rose" role="alert">{{ problem | t }}</span>
           }
           @if (warns() && view()?.text; as text) {
@@ -187,6 +187,10 @@ export class PendingConfig {
   protected readonly reason = computed(() =>
     writingRefusal(this.repository()?.pendingFile?.refusal ?? ''),
   );
+  protected readonly problem = computed(() => {
+    const problem = this.runner.problem();
+    return problem && (writingAgainRefusal(this.runner.problemCode()) ?? problem);
+  });
   protected readonly url = computed(() => {
     const url = this.view()?.pullRequest?.url ?? this.repository()?.pendingFile?.pullRequestUrl;
     return this.outcome() === 'gone' ? null : url;

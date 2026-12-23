@@ -112,7 +112,7 @@ describe('first start page', () => {
     expect(element.textContent).toContain('vous êtes Propriétaire');
     expect(element.textContent).toContain('1 serveur inscrit, 1 prêt.');
     const current = element.querySelector('[aria-current=step]');
-    expect(current?.textContent).toContain("Choisir d'où viennent les images");
+    expect(current?.textContent).toContain('Choisir d’où viennent les applications');
     // The store decides from the role whether registries may be read.
     expect(store.readRegistries).toHaveBeenCalledWith(ORG, 'owner');
   });
