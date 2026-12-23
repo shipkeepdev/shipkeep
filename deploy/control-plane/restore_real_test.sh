@@ -225,8 +225,10 @@ for file in "$work/after/$other" "$work/before/$ours"; do docker cp --quiet "$fi
 docker cp --quiet "$work/before/identity.txt" "$prefix-after:/root/identity.txt"
 restore() { on after /opt/shipkeep/backup.sh restore "/root/$1" /root/identity.txt <<<replace >"$work/output" 2>&1; }
 # What a refusal leaves as it was: the databases, the accounts, the audit log, the keys, and what runs.
+# The machine's own agent has just enrolled, and goes on telling the control plane of its network: what
+# it brings to the audit log meanwhile is not the refusal's.
 everything() {
-  psql after "SELECT (SELECT string_agg(datname, ' ' ORDER BY datname) FROM pg_database), (SELECT string_agg(id::text, ' ') FROM users), (SELECT md5(string_agg(id::text, ' ' ORDER BY id)) FROM audit_events)"
+  psql after "SELECT (SELECT string_agg(datname, ' ' ORDER BY datname) FROM pg_database), (SELECT string_agg(id::text, ' ') FROM users), (SELECT string_agg(id::text || ' ' || action, ', ' ORDER BY id) FROM audit_events WHERE action NOT LIKE 'fleet.%' AND action NOT LIKE 'private_network.%')"
   on after sh -c 'sha256sum /var/lib/docker/volumes/shipkeep_keys/_data/*; docker ps --quiet --no-trunc | sort | xargs docker inspect --format "{{.Name}} {{.Id}} {{.State.StartedAt}}"'
 }
 everything >"$work/state"
