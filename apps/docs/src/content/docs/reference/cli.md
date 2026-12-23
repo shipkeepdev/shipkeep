@@ -74,6 +74,33 @@ shipkeep status [flags]
       project ID
 ```
 
+## `shipkeep logs`
+
+Show the latest lines an application wrote, and the new ones with --follow.
+
+```text
+shipkeep logs APPLICATION [flags]
+
+  --env string
+      environment ID
+  --follow
+      go on with the new lines, until Ctrl+C
+  --lines int
+      how many of the latest lines to show, 500 at most (default 200)
+  --org string
+      organization ID
+  --project string
+      project ID
+  --replica string
+      only this replica, numbered from 0
+  --since duration
+      how far back to look, 720h at most (default 1h0m0s)
+  --stream string
+      only stdout, or only stderr
+  --text string
+      only the lines that contain this text, matched with its case
+```
+
 ## `shipkeep secrets list`
 
 Show the names of an environment's secrets.
@@ -239,6 +266,29 @@ shipkeep db show DATABASE [flags]
       organization ID
   --project string
       project ID
+```
+
+## `shipkeep db logs`
+
+Show the latest lines a database wrote, and the new ones with --follow.
+
+```text
+shipkeep db logs DATABASE [flags]
+
+  --env string
+      environment ID
+  --follow
+      go on with the new lines, until Ctrl+C
+  --lines int
+      how many of the latest lines to show, 500 at most (default 200)
+  --org string
+      organization ID
+  --project string
+      project ID
+  --since duration
+      how far back to look, 720h at most (default 1h0m0s)
+  --text string
+      only the lines that contain this text, matched with its case
 ```
 
 ## `shipkeep db start`

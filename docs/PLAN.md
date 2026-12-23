@@ -473,7 +473,8 @@ In v0.1.0 since 2026-12-19 (the maintainer's decision). [ADR 0038](adr/0038-volu
   - [x] **M8.2a** Foundation: `login`, `logout`, `init`, `status`, `secrets`, reached with an API token.
   - [x] **M8.2b** `deploy`, `rollback`, `server remove`, and a run of the real binary against the real API (`cli.integration.spec.ts`).
   - [x] **M8.2c1** `db`, `backup` and `volume`.
-  - [ ] **M8.2c2** `logs`, `env`, `preview`, `server add` (#237).
+  - [ ] **M8.2c2** `env`, `preview`, `server add` (#237).
+  - [x] **M8.2c3** `logs` of an application and `db logs`, followed with `--follow` (#237).
   - [x] **M8.2d1** `.goreleaser.yaml` for the agent (Linux) and the CLI (Linux, macOS, Windows), with checksums, SBOMs and a keyless cosign signature; `release.yml` dry run via workflow_dispatch.
   - [ ] **M8.2d2** Homebrew tap and Scoop bucket (needs the two repositories and their tokens).
   - Go CLI commands from ARCHITECTURE.

@@ -80,7 +80,7 @@ func (a *App) db(ctx context.Context, args []string) error {
 		return a.dbList(ctx, rest)
 	case "engines":
 		return a.dbEngines(ctx, rest)
-	case "create", "show", "start", "stop", "restart", "update", "resize", "rotate-password", "delete":
+	case "create", "show", "logs", "start", "stop", "restart", "update", "resize", "rotate-password", "delete":
 		if len(rest) == 0 {
 			_, _ = fmt.Fprintf(a.Err, "shipkeep db %s needs a DATABASE, its name\n", command)
 			return errUsage
@@ -97,6 +97,8 @@ func (a *App) db(ctx context.Context, args []string) error {
 			return a.dbCreate(ctx, name, flags)
 		case "show":
 			return a.dbShow(ctx, name, flags)
+		case "logs":
+			return a.dbLogs(ctx, name, flags)
 		case "resize":
 			return a.dbResize(ctx, name, flags)
 		case "delete":

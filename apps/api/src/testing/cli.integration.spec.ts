@@ -187,6 +187,16 @@ describe('the shipkeep CLI against the API', () => {
     await finishLatest();
   });
 
+  it('says why there are no logs to show: none are kept here, or no such application', async () => {
+    // This installation has no log store. What the lines look like is tested in the CLI.
+    const kept = await cli(['logs', 'storefront', ...target]);
+    expect(kept).toMatchObject({ code: 1, stdout: '' });
+    expect(kept.stderr).toContain('this installation keeps no logs');
+    const unknown = await cli(['logs', 'missing', ...target]);
+    expect(unknown).toMatchObject({ code: 1, stdout: '' });
+    expect(unknown.stderr).toContain('no application is named "missing"');
+  });
+
   it('sets, lists and removes a secret without ever showing its value', async () => {
     const set = expectOk(await cli(['secrets', 'set', 'API_KEY', ...target], `${SECRET_VALUE}\n`));
     expect(set.stdout + set.stderr).not.toContain(SECRET_VALUE);

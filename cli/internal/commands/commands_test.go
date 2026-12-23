@@ -455,3 +455,21 @@ func TestReadAllDropsOnlyTheLastLineEnding(t *testing.T) {
 		t.Fatal("an oversized value was accepted")
 	}
 }
+
+func TestHelpIsShownWhenItIsAsked(t *testing.T) {
+	t.Parallel()
+	for _, arg := range []string{"help", "-h", "--help"} {
+		h := newHarness(t, func(http.ResponseWriter, *http.Request) {})
+		if code := h.run(arg); code != 0 || h.out.String() != usage || h.err.Len() != 0 {
+			t.Errorf("%s: exit %d, stderr %q", arg, code, h.err)
+		}
+	}
+	// In the place of a name, -h asks for the command's flags.
+	for _, command := range []string{"set", "unset"} {
+		h := newHarness(t, func(http.ResponseWriter, *http.Request) {})
+		code := h.run("secrets", command, "--help")
+		if code != 2 || !strings.HasPrefix(h.err.String(), "Usage of shipkeep secrets "+command) {
+			t.Errorf("secrets %s: exit %d, stderr %q", command, code, h.err)
+		}
+	}
+}

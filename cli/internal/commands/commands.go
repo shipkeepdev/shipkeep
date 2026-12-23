@@ -37,6 +37,7 @@ var Commands = []Command{
 	{Name: "logout", Summary: "Forget the saved address and token on this machine"},
 	{Name: "init", Summary: "Write a shipkeep.yml"},
 	{Name: "status", Summary: "Show applications, their latest deployment and replicas"},
+	{Name: "logs", Args: "APPLICATION", Summary: "Show the latest lines an application wrote, and the new ones with --follow"},
 	{Name: "secrets list", Summary: "Show the names of an environment's secrets"},
 	{Name: "secrets set", Args: "NAME", Summary: "Set a secret, reading its value from standard input"},
 	{Name: "secrets unset", Args: "NAME", Summary: "Remove a secret"},
@@ -46,6 +47,7 @@ var Commands = []Command{
 	{Name: "db engines", Summary: "Show the engines a database can be created with, their versions and their least memory"},
 	{Name: "db create", Args: "DATABASE", Summary: "Create a database: PostgreSQL, or another engine with --engine"},
 	{Name: "db show", Args: "DATABASE", Summary: "Show a database, its address and how an application refers to it"},
+	{Name: "db logs", Args: "DATABASE", Summary: "Show the latest lines a database wrote, and the new ones with --follow"},
 	{Name: "db start", Args: "DATABASE", Summary: "Start a database, or try again after a failure"},
 	{Name: "db stop", Args: "DATABASE", Summary: "Stop a database; its data and its address are kept"},
 	{Name: "db restart", Args: "DATABASE", Summary: "Restart a database"},
@@ -162,6 +164,11 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 	}
 	command, rest := args[0], args[1:]
 	switch command {
+	case "help", "-h", "-help", "--help":
+		if _, err := fmt.Fprint(a.Out, usage); err != nil {
+			return fmt.Errorf("write the help: %w", err)
+		}
+		return nil
 	case "login":
 		return a.login(ctx, rest)
 	case "logout":
@@ -170,6 +177,8 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 		return a.init(rest)
 	case "status":
 		return a.status(ctx, rest)
+	case "logs":
+		return a.logs(ctx, rest)
 	case "secrets":
 		return a.secrets(ctx, rest)
 	case "deploy":
@@ -397,13 +406,17 @@ func (a *App) secrets(ctx context.Context, args []string) error {
 			_, _ = fmt.Fprintf(a.Err, "shipkeep secrets %s needs a NAME\n", args[0])
 			return errUsage
 		}
-		if !secretName.MatchString(args[1]) {
+		name, flags := args[1], args[2:]
+		if helpAsked(name) {
+			// Each command reads its flags before it uses the name: -h stops it there.
+			name, flags = "", []string{"-h"}
+		} else if !secretName.MatchString(name) {
 			return errors.New("a secret name holds uppercase letters, digits and underscores")
 		}
 		if args[0] == "set" {
-			return a.secretSet(ctx, args[1], args[2:])
+			return a.secretSet(ctx, name, flags)
 		}
-		return a.secretUnset(ctx, args[1], args[2:])
+		return a.secretUnset(ctx, name, flags)
 	default:
 		return a.showUsage()
 	}
