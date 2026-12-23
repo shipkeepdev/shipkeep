@@ -924,9 +924,13 @@ describe('a backup restored in place of a database', () => {
       expect([...(await placed(first)), ...(await placed(second))]).toEqual([other, other]);
 
       // The way back, where only one of them fits beside the database now.
-      await admin.query(`UPDATE nodes SET facts = facts || '{"cpu_count": 9}' WHERE id = $1`, [
-        edge,
-      ]);
+      const memory = (gibibytes: number) =>
+        admin.query(
+          `UPDATE nodes SET facts = facts || jsonb_build_object('memory_bytes', $2::bigint)
+           WHERE id = $1`,
+          [edge, gibibytes * GiB],
+        );
+      await memory(30);
       try {
         const refused = await ask(orders, backupId, { serverId: edge });
         expect(refused.body).toMatchObject({
@@ -934,9 +938,7 @@ describe('a backup restored in place of a database', () => {
           details: { applications: [{ name: 'web', reason: 'room' }] },
         });
       } finally {
-        await admin.query(`UPDATE nodes SET facts = facts || '{"cpu_count": 16}' WHERE id = $1`, [
-          edge,
-        ]);
+        await memory(64);
       }
     });
 

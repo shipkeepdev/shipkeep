@@ -1971,10 +1971,12 @@ export const FR: Readonly<Record<string, string>> = {
     "Les volumes de cette application sont sur {server} : elle ne tourne que là, et ce serveur ne peut pas la prendre maintenant : pas assez d'espace disque libre.",
   'The volumes of this application are on {server}, so it runs only there, and that server cannot take it now: scale.placement.nodes does not name it.':
     'Les volumes de cette application sont sur {server} : elle ne tourne que là, et ce serveur ne peut pas la prendre maintenant : scale.placement.nodes ne le nomme pas.',
-  'No server can run replica {replica} of {replicas}. {server} does not have enough free CPU: a replica reserves {reserved} and {left} is left. Lower resources.cpu, or place the application on another server.':
-    "Aucun serveur ne peut faire tourner la réplique {replica} sur {replicas}. {server} n'a pas assez de CPU libre : une réplique réserve {reserved}, et il reste {left}. Baissez resources.cpu, ou placez l'application sur un autre serveur.",
+  'No server can run replica {replica} of {replicas}. {server} does not have enough free CPU: a replica reserves {reserved}, a quarter of its limit, and {left} is left. Lower resources.cpu, or place the application on another server.':
+    "Aucun serveur ne peut faire tourner la réplique {replica} sur {replicas}. {server} n'a pas assez de CPU libre : une réplique réserve {reserved}, le quart de sa limite, et il reste {left}. Baissez resources.cpu, ou placez l'application sur un autre serveur.",
   'No server can run replica {replica} of {replicas}. {server} does not have enough free memory: a replica reserves {reserved} and {left} is left. Lower resources.memory, or place the application on another server.':
     "Aucun serveur ne peut faire tourner la réplique {replica} sur {replicas}. {server} n'a pas assez de mémoire libre : une réplique réserve {reserved}, et il reste {left}. Baissez resources.memory, ou placez l'application sur un autre serveur.",
+  "No server can run replica {replica} of {replicas}. A replica's limit is {reserved}, above the {left} that {server} has for applications. Lower resources.cpu, or place the application on another server.":
+    "Aucun serveur ne peut faire tourner la réplique {replica} sur {replicas}. La limite d'une réplique est de {reserved}, au-dessus de ce que {server} a pour les applications ({left}). Baissez resources.cpu, ou placez l'application sur un autre serveur.",
   'No server can run replica {replica} of {replicas}. {server} has no CPU for applications: its agent reported none, or the control plane keeps all of it.':
     "Aucun serveur ne peut faire tourner la réplique {replica} sur {replicas}. {server} n'a pas de CPU pour les applications : son agent n'en a pas signalé, ou le plan de contrôle garde tout.",
   'No server can run replica {replica} of {replicas}. {server} has no memory for applications: its agent reported none, or the control plane keeps all of it.':
@@ -2385,8 +2387,8 @@ export const FR: Readonly<Record<string, string>> = {
   Agent: 'Agent',
   'The agent log is not shown here yet. Each application lists the actions its agent ran.':
     "Le journal de l'agent n'est pas encore affiché ici. Chaque application liste les actions que son agent a exécutées.",
-  'The applications with replicas on this server, as its agent last reported them. CPU and memory are what those replicas reserve together.':
-    'Les applications qui ont des répliques sur ce serveur, telles que son agent les a signalées en dernier. Le processeur et la mémoire sont ce que ces répliques réservent ensemble.',
+  'The applications with replicas on this server, as its agent last reported them. CPU and memory are the limits of those replicas together.':
+    'Les applications qui ont des répliques sur ce serveur, telles que son agent les a signalées en dernier. Le processeur et la mémoire sont les limites de ces répliques, additionnées.',
   'No replica runs on this server.': 'Aucune réplique ne tourne sur ce serveur.',
   'Only the first 200 replicas are counted.': 'Seules les 200 premières répliques sont comptées.',
   'Not reported': 'Non signalé',

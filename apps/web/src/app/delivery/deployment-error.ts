@@ -6,7 +6,11 @@ const PINNED =
 
 /** What the only server lacks, for an application that could run on any (SPEC 6). */
 const SHORT =
-  /^No node can run replica (\d+) of (\d+) \(([^\s:]+): not enough free (CPU|memory): a replica reserves (\S+ \S+) and (\S+ \S+) is left; [^:]+\)\.$/;
+  /^No node can run replica (\d+) of (\d+) \(([^\s:]+): not enough free (CPU|memory): a replica reserves (\S+ \S+)(?:, a quarter of its limit,)? and (\S+ \S+) is left; [^:]+\)\.$/;
+
+/** A limit that no server of that size can give, however free it is (ADR 0041). */
+const ABOVE =
+  /^No node can run replica (\d+) of (\d+) \(([^\s:]+): a replica's limit of (\S+ CPU) is above the (\S+ CPU) it has for applications; [^:]+\)\.$/;
 
 /** The same, for a server that has none at all to give. */
 const NONE =
@@ -23,8 +27,16 @@ export function deploymentError(message: string): Text {
     return {
       t:
         what === 'CPU'
-          ? 'No server can run replica {replica} of {replicas}. {server} does not have enough free CPU: a replica reserves {reserved} and {left} is left. Lower resources.cpu, or place the application on another server.'
+          ? 'No server can run replica {replica} of {replicas}. {server} does not have enough free CPU: a replica reserves {reserved}, a quarter of its limit, and {left} is left. Lower resources.cpu, or place the application on another server.'
           : 'No server can run replica {replica} of {replicas}. {server} does not have enough free memory: a replica reserves {reserved} and {left} is left. Lower resources.memory, or place the application on another server.',
+      values: { replica, replicas, server, reserved, left },
+    };
+  }
+  const above = ABOVE.exec(message);
+  if (above) {
+    const [, replica, replicas, server, reserved, left] = above;
+    return {
+      t: "No server can run replica {replica} of {replicas}. A replica's limit is {reserved}, above the {left} that {server} has for applications. Lower resources.cpu, or place the application on another server.",
       values: { replica, replicas, server, reserved, left },
     };
   }

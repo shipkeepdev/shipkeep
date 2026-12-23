@@ -130,7 +130,7 @@ describe('server view (#264)', () => {
       t: 'of {total} · {percent} %',
       values: { total: { bytes: 100 * 2 ** 30 }, percent: 90 },
     });
-    // One line for the two replicas of web, with what they reserve together.
+    // One line for the two replicas of web, with their limits together.
     expect(view.rows.map((row) => row.application)).toEqual(['web', 'worker']);
     expect(view.rows[1]?.state).toEqual({ t: 'running' });
     expect(view.rows[0]).toEqual({

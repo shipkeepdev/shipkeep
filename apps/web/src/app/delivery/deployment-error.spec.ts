@@ -26,17 +26,31 @@ describe('why a deployment failed, in both languages', () => {
   });
 
   it('says in French how much the only server lacks', () => {
-    for (const [what, field, reserved, left] of [
-      ['CPU', 'cpu', '1 CPU', '0.05 CPU'],
-      ['memory', 'memory', '512 MiB', '188 MiB'],
+    for (const [what, field, reserved, left, share] of [
+      ['CPU', 'cpu', '0.25 CPU', '0.05 CPU', ', a quarter of its limit,'],
+      ['memory', 'memory', '512 MiB', '188 MiB', ''],
     ]) {
       const { t, values } = deploymentError(
-        `No node can run replica 2 of 3 (edge-1: not enough free ${what}: a replica reserves ${reserved} and ${left} is left; lower resources.${field} or place the application on another server).`,
+        `No node can run replica 2 of 3 (edge-1: not enough free ${what}: a replica reserves ${reserved}${share} and ${left} is left; lower resources.${field} or place the application on another server).`,
       );
       expect(values).toEqual({ replica: '2', replicas: '3', server: 'edge-1', reserved, left });
       expect(FR[t]).toContain(`resources.${field}`);
       for (const name of Object.keys(values ?? {})) expect(FR[t]).toContain(`{${name}}`);
     }
+  });
+
+  it('says in French that a limit is above what the only server has', () => {
+    const { t, values } = deploymentError(
+      "No node can run replica 1 of 1 (edge-1: a replica's limit of 1.5 CPU is above the 1 CPU it has for applications; lower resources.cpu or place the application on another server).",
+    );
+    expect(values).toEqual({
+      replica: '1',
+      replicas: '1',
+      server: 'edge-1',
+      reserved: '1.5 CPU',
+      left: '1 CPU',
+    });
+    for (const name of Object.keys(values ?? {})) expect(FR[t]).toContain(`{${name}}`);
   });
 
   it('says in French that the only server has nothing for applications', () => {
@@ -52,7 +66,7 @@ describe('why a deployment failed, in both languages', () => {
 
   it('leaves the reasons of several servers as they are', () => {
     const message =
-      'No node can run replica 1 of 1 (edge-1: not enough free CPU: a replica reserves 1 CPU and 0 CPU is left; lower resources.cpu or place the application on another server, edge-2: not_ready).';
+      'No node can run replica 1 of 1 (edge-1: not enough free CPU: a replica reserves 0.25 CPU, a quarter of its limit, and 0 CPU is left; lower resources.cpu or place the application on another server, edge-2: not_ready).';
     expect(deploymentError(message)).toEqual({ t: message });
   });
 

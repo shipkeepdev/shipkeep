@@ -130,7 +130,8 @@ describe('restoring a backup in place of its database (ADR 0038, section 7)', ()
       'What was written since is no longer served',
       'kept on a detached volume',
       'stops for the time of a restart',
-      'srv-par-1 needs room for both',
+      // A quarter of its limit of one CPU, and all of its memory.
+      'srv-par-1 needs room for both: 0.25 core, ',
     ])
       expect(panel.text()).toContain(part);
     expect(panel.find('Restore in place')?.disabled).toBe(true);

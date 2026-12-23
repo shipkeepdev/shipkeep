@@ -161,10 +161,12 @@ type Release struct {
 // Name of a volume, database or node.
 type ResourceName string
 
-// Limits of each container. cpu and memory are also what placement reserves on the
-// node; disk bounds what the container writes to its own filesystem (its writable
-// layer), measured by the agent, which stops a container above it (ADR 0022). A
-// limit left out is 1 CPU, 512Mi of memory, or 1Gi of disk.
+// Limits of each container. Placement keeps the memory and a quarter of the cpu
+// free for it on the node, so containers that are busy together share the CPU; a
+// cpu above what the node has is refused (ADR 0041). disk bounds what the
+// container writes to its own filesystem (its writable layer), measured by the
+// agent, which stops a container above it (ADR 0022). A limit left out is 1 CPU,
+// 512Mi of memory, or 1Gi of disk.
 type Resources struct {
 	// Cpu corresponds to the JSON schema field "cpu".
 	Cpu *Cpu `json:"cpu,omitempty,omitzero" yaml:"cpu,omitempty" mapstructure:"cpu,omitempty"`

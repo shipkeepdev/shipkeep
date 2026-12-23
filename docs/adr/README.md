@@ -71,3 +71,4 @@ Write the requirement instead. "The backup is at another provider than the host"
 | [0038](0038-volumes-databases-and-backups.md)                 | Persistent volumes, managed databases, backups and restores     |
 | [0039](0039-one-click-deployment-from-a-repository.md)        | One-click deployment from a repository                          |
 | [0040](0040-mcp-server-in-the-cli.md)                         | An MCP server in the CLI                                        |
+| [0041](0041-cpu-limits-beyond-the-node.md)                    | Placement reserves a quarter of the CPU limit                   |

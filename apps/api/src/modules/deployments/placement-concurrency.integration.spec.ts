@@ -17,13 +17,13 @@ describe('concurrent placements with PostgreSQL', () => {
 
   beforeAll(async () => {
     fixture = await tenantHttpFixture();
-    // One CPU: room for exactly one application that declares no `resources`.
+    // 700 MiB: room for exactly one application that declares no `resources`.
     nodeId = await enrollTestNode(fixture, {
       facts: {
-        hostname: 'edge-one-cpu.example.com',
+        hostname: 'edge-small.example.com',
         architecture: 'amd64',
         cpu_count: 1,
-        memory_bytes: 2 ** 33,
+        memory_bytes: 700 * 2 ** 20,
       },
       heartbeatAt: NOW,
     });
@@ -100,12 +100,12 @@ describe('concurrent placements with PostgreSQL', () => {
     const admin = new Client({ connectionString: fixture.databaseUrl });
     await admin.connect();
     try {
-      const reserved = await admin.query<{ replicas: string; cpu: string }>(
-        "SELECT count(*) AS replicas, coalesce(sum(cpu_millis), 0) AS cpu FROM allocations WHERE node_id = $1 AND state = 'placed'",
+      const reserved = await admin.query<{ replicas: string; memory: string }>(
+        "SELECT count(*) AS replicas, coalesce(sum(memory_bytes), 0) AS memory FROM allocations WHERE node_id = $1 AND state = 'placed'",
         [nodeId],
       );
-      // Unserialized, every run would have stored a replica on the one-CPU node.
-      expect(reserved.rows).toEqual([{ replicas: '1', cpu: '1000' }]);
+      // Unserialized, every run would have stored a replica on the small node.
+      expect(reserved.rows).toEqual([{ replicas: '1', memory: String(512 * 2 ** 20) }]);
       const deployments = await admin.query<{ state: string; error: string | null }>(
         'SELECT state, error FROM deployments WHERE id = ANY($1::uuid[]) ORDER BY state',
         [deploymentIds],
@@ -114,7 +114,7 @@ describe('concurrent placements with PostgreSQL', () => {
       expect(failed).toHaveLength(APPLICATIONS - 1);
       for (const row of failed)
         expect(row.error).toBe(
-          'No node can run replica 1 of 1 (edge-one-cpu: not enough free CPU: a replica reserves 1 CPU and 0 CPU is left; lower resources.cpu or place the application on another server).',
+          'No node can run replica 1 of 1 (edge-small: not enough free memory: a replica reserves 512 MiB and 188 MiB is left; lower resources.memory or place the application on another server).',
         );
       expect(deployments.rows.filter((row) => row.state === 'starting')).toHaveLength(1);
     } finally {

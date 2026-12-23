@@ -33,7 +33,7 @@ How the settings of a Compose service map:
 | `environment:` that are passwords, keys  | `secrets:`, with the names only. Set the values on the environment.                                                                                       |
 | `healthcheck:` with `curl` on a path     | `run.healthcheck.path`, probed over HTTP on `run.port`.                                                                                                   |
 | `deploy.replicas`                        | `scale.replicas`                                                                                                                                          |
-| `deploy.resources.limits`                | `resources.cpu` and `resources.memory`, which placement also reserves on the server.                                                                      |
+| `deploy.resources.limits`                | `resources.cpu` and `resources.memory`. The server keeps that memory for each replica, and a quarter of that CPU.                                         |
 | Traefik or Caddy labels for a domain     | `domains:`                                                                                                                                                |
 | `volumes: ["data:/var/lib/app"]`         | `volumes: [{ name: data, path: /var/lib/app }]`. A host directory cannot be mounted.                                                                      |
 | `depends_on:` a database                 | Keep the database where it is, and pass its address as a secret, such as `DATABASE_URL`. Or create a new one on Shipkeep, and name it under `databases:`. |

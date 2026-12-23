@@ -273,7 +273,7 @@ describe('the resize of a database with PostgreSQL', () => {
     const neighbour = await running('neighbour-db', { memoryBytes: 5 * GIB, diskBytes: 60 * GIB });
     for (const [change, reason] of [
       [{ memoryBytes: 3 * GIB + 1 }, 'memory'],
-      [{ cpuMillis: 3001 }, 'cpu'],
+      [{ cpuMillis: 4001 }, 'cpu'],
       // 100 GiB free, 59 and 9 of them promised, and 2 of margin.
       [{ diskBytes: 40 * GIB + 1 }, 'disk'],
     ] as const) {

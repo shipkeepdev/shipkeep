@@ -1,6 +1,6 @@
 # ADR 0038: Persistent volumes, managed databases, backups and restores
 
-- Status: Accepted
+- Status: Accepted, amended by ADR 0041 (a database reserves a quarter of its CPU limit)
 - Date: 2026-12-19
 - Issues: #732 (M5.0, volumes), #228 (M5.1, managed databases), #229 (M5.2, backups), #230 (M5.3, restore anywhere)
 - Amends: ADR 0013 (a restore never overwrites, section 7), ADR 0022 (volumes are measured and reserved, section 9), ADR 0026 (backup targets are in the first stable version)

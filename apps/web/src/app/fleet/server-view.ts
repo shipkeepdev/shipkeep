@@ -52,7 +52,7 @@ export interface ApplicationRow {
   readonly link: readonly string[];
   /** The containers of its replicas here, one per line. */
   readonly containers: string;
-  /** CPU its replicas reserve together, in cores; the page writes it in the interface language. Null when none. */
+  /** CPU limits of its replicas together, in cores; the page writes it in the interface language. Null when none. */
   readonly cpu: number | null;
   readonly memory: Text;
   /** The state of its only replica, or how many of them run. */

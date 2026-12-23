@@ -21,9 +21,15 @@ export class NodeReplicaDto {
   @ApiProperty({ format: 'uuid' }) releaseId!: string;
   @ApiProperty({ type: 'integer' }) replica!: number;
   @ApiProperty() container!: string;
-  @ApiProperty({ type: 'integer', description: 'CPU reserved on the server, in millicores.' })
+  @ApiProperty({
+    type: 'integer',
+    description: 'CPU limit, in millicores. The server keeps a quarter of it for the replica.',
+  })
   cpuMillis!: number;
-  @ApiProperty({ type: 'integer', description: 'Memory reserved on the server, in bytes.' })
+  @ApiProperty({
+    type: 'integer',
+    description: 'Memory limit, in bytes, which the server keeps for the replica.',
+  })
   memoryBytes!: number;
   @ApiProperty({ format: 'date-time' }) placedAt!: string;
   @ApiProperty({ type: NamedRefDto }) application!: NamedRefDto;

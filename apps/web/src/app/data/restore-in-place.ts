@@ -10,6 +10,7 @@ import {
   untracked,
 } from '@angular/core';
 import { Router } from '@angular/router';
+import { CPU_OVERCOMMIT } from '@shipkeep/domain';
 
 import { AccessApi } from '../access/access-api';
 import { type EnvironmentRef } from '../delivery/delivery-api';
@@ -254,7 +255,8 @@ export class RestoreInPlace {
     const stays = !chosen && this.source() === 'answers';
     const values = {
       server: chosen?.name ?? database.server.name,
-      cores: coresText(this.i18n, database.cpuMillis),
+      // What the server keeps for it, which is a quarter of its limit (ADR 0041).
+      cores: coresText(this.i18n, database.cpuMillis / CPU_OVERCOMMIT),
       memory: { bytes: database.memoryBytes },
       disk: { bytes: database.diskBytes },
     };

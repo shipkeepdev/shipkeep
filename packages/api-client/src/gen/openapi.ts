@@ -4145,12 +4145,12 @@ export type components = {
         readonly NodeReplicaDto: {
             readonly application: components["schemas"]["NamedRefDto"];
             readonly container: string;
-            /** @description CPU reserved on the server, in millicores. */
+            /** @description CPU limit, in millicores. The server keeps a quarter of it for the replica. */
             readonly cpuMillis: number;
             readonly environment: components["schemas"]["NamedRefDto"];
             /** Format: uuid */
             readonly id: string;
-            /** @description Memory reserved on the server, in bytes. */
+            /** @description Memory limit, in bytes, which the server keeps for the replica. */
             readonly memoryBytes: number;
             /** Format: date-time */
             readonly observedAt: string | null;

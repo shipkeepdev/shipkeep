@@ -73,7 +73,7 @@ describe('SPEC 6 scheduler examples', () => {
         node('a', { status: 'suspect', labels: { region: 'eu' } }),
         node('b', { architecture: 'arm64', labels: { region: 'eu' } }),
         node('c', { labels: { region: 'us' } }),
-        node('d', { labels: { region: 'eu' }, reserved: { cpuMillis: 3800, memoryBytes: 0 } }),
+        node('d', { labels: { region: 'eu' }, reserved: { cpuMillis: 15_800, memoryBytes: 0 } }),
         node('e', { labels: { region: 'eu' }, reserved: { cpuMillis: 0, memoryBytes: 8 * GiB } }),
         node('f', { labels: { region: 'eu' }, usedPorts: [443] }),
         node('h', { labels: { region: 'eu' } }),
@@ -197,7 +197,7 @@ function cluster(next: () => number): { request: PlacementRequest; nodes: Schedu
       labels: next() < 0.7 ? { region: pick(['eu', 'us']) } : {},
       capacity: { cpuMillis: pick([1000, 2000, 4000]), memoryBytes: pick([2, 4, 8]) * GiB },
       reserved: {
-        cpuMillis: Math.floor(next() * 4) * 500,
+        cpuMillis: Math.floor(next() * 9) * 1000,
         memoryBytes: Math.floor(next() * 8) * 512 * 1024 ** 2,
       },
       usedPorts: next() < 0.3 ? [443] : [],
@@ -233,7 +233,9 @@ function fits(request: PlacementRequest, candidate: SchedulableNode) {
     request.architectures.includes(candidate.architecture) &&
     Object.entries(request.labels).every(([key, value]) => candidate.labels[key] === value) &&
     (request.volumes ?? []).every((volume) => candidate.volumes.includes(volume)) &&
-    candidate.reserved.cpuMillis + request.resources.cpuMillis <= candidate.capacity.cpuMillis &&
+    request.resources.cpuMillis <= candidate.capacity.cpuMillis &&
+    candidate.reserved.cpuMillis + request.resources.cpuMillis <=
+      4 * candidate.capacity.cpuMillis &&
     candidate.reserved.memoryBytes + request.resources.memoryBytes <=
       candidate.capacity.memoryBytes &&
     !request.ports.some((port) => candidate.usedPorts.includes(port))
@@ -295,7 +297,7 @@ describe('SPEC 6 scheduler properties', () => {
     expect(split).toBeGreaterThan(10);
   });
 
-  it('never overcommits a node across replicas', () => {
+  it('never goes past four times the CPU of a node, nor past its memory, across replicas', () => {
     for (let seed = 1; seed <= 200; seed++) {
       const next = random(seed);
       const { request: wanted, nodes } = cluster(next);
@@ -305,13 +307,57 @@ describe('SPEC 6 scheduler properties', () => {
         expect(
           candidate.reserved.cpuMillis + count * wanted.resources.cpuMillis,
           `seed ${String(seed)}`,
-        ).toBeLessThanOrEqual(Math.max(candidate.capacity.cpuMillis, candidate.reserved.cpuMillis));
+        ).toBeLessThanOrEqual(
+          Math.max(4 * candidate.capacity.cpuMillis, candidate.reserved.cpuMillis),
+        );
         if (count > 0)
           expect(
             candidate.reserved.memoryBytes + count * wanted.resources.memoryBytes,
           ).toBeLessThanOrEqual(candidate.capacity.memoryBytes);
       }
     }
+  });
+});
+
+describe('CPU limits beyond the CPU of a node (ADR 0041)', () => {
+  const small = (overrides: Partial<SchedulableNode> = {}) =>
+    node('small', { capacity: { cpuMillis: 1000, memoryBytes: 8 * GiB }, ...overrides });
+  const whole = {
+    ...request,
+    spread: 'none' as const,
+    resources: { cpuMillis: 1000, memoryBytes: 512 * 1024 ** 2 },
+  };
+
+  it('counts a quarter of each limit, so four containers of one CPU share a node of one CPU', () => {
+    expect(placeReplicas(whole, 5, [small()])).toEqual({
+      nodes: ['small', 'small', 'small', 'small'],
+      unplaced: 1,
+      rejections: { small: 'cpu' },
+    });
+  });
+
+  it('refuses a container limited to more CPU than the node has, which Docker would not create', () => {
+    const wide = { ...whole, resources: { ...whole.resources, cpuMillis: 1001 } };
+    expect(placeReplica(wide, [small()])).toEqual({
+      placed: false,
+      rejections: { small: 'cpu' },
+    });
+    expect(placeReplica(wide, [small(), node('large')])).toEqual({ placed: true, node: 'large' });
+  });
+
+  it('counts the release being replaced the same way', () => {
+    const beside = (cpuMillis: number) =>
+      placeReplica(whole, [small({ surge: { cpuMillis, memoryBytes: GiB } })]);
+    expect(beside(3000)).toEqual({ placed: true, node: 'small' });
+    expect(beside(3001)).toEqual({ placed: false, rejections: { small: 'surge' } });
+  });
+
+  it('never counts less than all of the memory', () => {
+    const full = small({ capacity: { cpuMillis: 1000, memoryBytes: GiB } });
+    expect(placeReplicas(whole, 3, [full])).toMatchObject({
+      unplaced: 1,
+      rejections: { small: 'memory' },
+    });
   });
 });
 
@@ -339,7 +385,7 @@ describe('volumes (ADR 0038)', () => {
   it('says which server holds the volumes and why it cannot take the workload', () => {
     for (const [overrides, why] of [
       [{ status: 'down' }, 'not_ready'],
-      [{ reserved: { cpuMillis: 4000, memoryBytes: 0 } }, 'cpu'],
+      [{ reserved: { cpuMillis: 16_000, memoryBytes: 0 } }, 'cpu'],
       [{ reserved: { cpuMillis: 0, memoryBytes: 8 * GiB } }, 'memory'],
     ] as const)
       // The other server says it lacks the volumes before anything else about it.

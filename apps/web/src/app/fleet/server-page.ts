@@ -53,7 +53,7 @@ const SECTIONS: readonly ServerSection[] = [
 /** How often the page reads the server again, as the servers list and the charts do. */
 const REFRESH_MS = 30_000;
 
-/** On a phone, two lines per application: its name and state, then its place and what it reserves. */
+/** On a phone, two lines per application: its name and state, then its place and its limits. */
 const COLUMNS =
   'grid-cols-[minmax(0,1.3fr)_minmax(0,1.1fr)_minmax(0,0.5fr)_minmax(0,0.6fr)_minmax(0,1.3fr)] max-md:grid-cols-[minmax(0,1fr)_auto] max-md:gap-y-1';
 
@@ -192,7 +192,7 @@ const COLUMNS =
                       <h2 class="sec-title">{{ 'Resources' | t }}</h2>
                       <p class="sec-desc">
                         {{
-                          'The applications with replicas on this server, as its agent last reported them. CPU and memory are what those replicas reserve together.'
+                          'The applications with replicas on this server, as its agent last reported them. CPU and memory are the limits of those replicas together.'
                             | t
                         }}
                       </p>

@@ -1,6 +1,6 @@
 # ADR 0021: The control plane and applications on one machine
 
-- Status: Accepted
+- Status: Accepted, amended by ADR 0041 (of a CPU limit, placement counts a quarter)
 - Date: 2026-11-19
 
 ## Context

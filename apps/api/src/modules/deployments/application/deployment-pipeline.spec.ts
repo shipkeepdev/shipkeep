@@ -951,7 +951,7 @@ describe('DeploymentPipeline', () => {
       status: 'ready',
       lastHeartbeatAt: NOW,
       labels: {},
-      facts: { architecture: 'amd64', cpu_count: 1, memory_bytes: 2 ** 30 },
+      facts: { architecture: 'amd64', cpu_count: 1, memory_bytes: 2 ** 29 },
     };
     const serving: StoredAllocation = {
       id: 'alloc-serving',
@@ -980,13 +980,13 @@ describe('DeploymentPipeline', () => {
     });
 
     it('refuses it before anything starts on the machine that hosts the control plane (ADR 0021)', async () => {
-      // Two cores, one of them kept for the control plane: the old and the new release need two.
+      // 1 GiB kept for the control plane, and 512 MiB left: the old and the new release need both.
       const shared: NodeView = {
         ...oneCore,
         facts: {
           architecture: 'amd64',
           cpu_count: 2,
-          memory_bytes: 2 ** 31,
+          memory_bytes: 2 ** 30 + 2 ** 29,
           reserved_cpu_millis: 1000,
           reserved_memory_bytes: 2 ** 30,
         },
@@ -1002,13 +1002,13 @@ describe('DeploymentPipeline', () => {
     });
 
     it('explains a surge refusal of a later replica, beside the replicas placed before it', async () => {
-      // Three cores, one kept: the old release (one core) and one new replica fit, a second does not.
+      // 1 GiB left: the old release and one new replica fill it, a second does not fit.
       const shared: NodeView = {
         ...oneCore,
         facts: {
           architecture: 'amd64',
           cpu_count: 3,
-          memory_bytes: 2 ** 33,
+          memory_bytes: 2 ** 31,
           reserved_cpu_millis: 1000,
           reserved_memory_bytes: 2 ** 30,
         },
@@ -1030,9 +1030,38 @@ describe('DeploymentPipeline', () => {
       expect(w.deployment).toMatchObject({
         state: 'failed',
         error:
-          'No node can run replica 1 of 1 (edge-1: not enough free CPU: a replica reserves 1 CPU and 0 CPU is left; lower resources.cpu or place the application on another server).',
+          'No node can run replica 1 of 1 (edge-1: not enough free memory: a replica reserves 512 MiB and 0 MiB is left; lower resources.memory or place the application on another server).',
       });
       expect(w.allocations).toEqual([]);
+    });
+
+    it('says that a replica reserves a quarter of its CPU limit, and how much is left (ADR 0041)', async () => {
+      const roomy = { ...oneCore, facts: { ...oneCore.facts, memory_bytes: 2 ** 33 } };
+      const beside = async (cpuMillis: number) => {
+        const w = world({
+          nodes: [roomy],
+          neighbours: [{ nodeId: NODE, cpuMillis, memoryBytes: 2 ** 29 }],
+        });
+        await w.subject.run(ORG, w.deployment.id, () => NOW);
+        return w.deployment.error;
+      };
+      expect(await beside(3000)).toBeNull();
+      expect(await beside(3500)).toBe(
+        'No node can run replica 1 of 1 (edge-1: not enough free CPU: a replica reserves 0.25 CPU, a quarter of its limit, and 0.125 CPU is left; lower resources.cpu or place the application on another server).',
+      );
+      // Rounded apart, like memory.
+      expect(await beside(3001)).toContain('and 0.249 CPU is left;');
+    });
+
+    it('says that a limit is above the CPU of the server, however free it is', async () => {
+      const w = world({
+        nodes: [{ ...oneCore, facts: { ...oneCore.facts, memory_bytes: 2 ** 33 } }],
+        config: { ...config, resources: { cpu: '1500m' } },
+      });
+      await w.subject.run(ORG, w.deployment.id, () => NOW);
+      expect(w.deployment.error).toBe(
+        "No node can run replica 1 of 1 (edge-1: a replica's limit of 1.5 CPU is above the 1 CPU it has for applications; lower resources.cpu or place the application on another server).",
+      );
     });
 
     it('says how much is left beside the replicas placed before the one that does not fit', async () => {

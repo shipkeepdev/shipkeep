@@ -471,7 +471,8 @@ describe('the restore tests of backups', () => {
   it('says what it lacks when the server has no room, and tries again with the next backup', async () => {
     for (const [change, reason] of [
       [{ memory_bytes: 1.5 * GiB }, 'no_memory'],
-      [{ cpu_count: 1 }, 'no_cpu'],
+      // Less than the limit of one container, which Docker would refuse (ADR 0041).
+      [{ cpu_count: 1, reserved_cpu_millis: 600 }, 'no_cpu'],
       [{ disk_free_bytes: 12 * GiB }, 'no_disk'],
       [{ agent_version: '0.1.0-beta.3' }, 'agent_outdated'],
     ] as const) {

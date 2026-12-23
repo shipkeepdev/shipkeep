@@ -119,12 +119,12 @@ describe('placementRequest', () => {
       new Map(),
       NOW,
     );
-    // Two cores per node: three one-core replicas land on both eu nodes, never on edge-3.
+    // Four gigabytes per node: three replicas of one land on both eu nodes, never on edge-3.
     expect(placeReplicas(request, 3, nodes)).toEqual({
       nodes: ['edge-1', 'edge-2', 'edge-1'],
       unplaced: 0,
     });
-    expect(placeReplicas(request, 5, nodes).unplaced).toBe(1);
+    expect(placeReplicas(request, 9, nodes).unplaced).toBe(1);
   });
 
   it('reserves the default limits for an application without resources', () => {
@@ -135,9 +135,9 @@ describe('placementRequest', () => {
       run: { port: 80 },
     });
     expect(request.resources).toEqual(DEFAULT_LIMITS);
-    // One core each: a two-core node takes two of them, and the third has no room.
-    expect(placeReplicas(request, 3, schedulableNodes([node('edge-1')], new Map(), NOW))).toEqual({
-      nodes: ['edge-1', 'edge-1'],
+    // A quarter of a core each (ADR 0041): a two-core node takes eight, and the ninth has no room.
+    expect(placeReplicas(request, 9, schedulableNodes([node('edge-1')], new Map(), NOW))).toEqual({
+      nodes: Array<string>(8).fill('edge-1'),
       unplaced: 1,
       rejections: { 'edge-1': 'cpu' },
     });
@@ -297,8 +297,9 @@ describe('nodeLoads', () => {
     build: { type: 'image', image: 'nginx' },
     run: { port: 80 },
   });
+  // Its memory holds one application with the default limits.
   const oneCore = node('edge-1', {
-    facts: { architecture: 'amd64', cpu_count: 1, memory_bytes: 2 ** 31 },
+    facts: { architecture: 'amd64', cpu_count: 1, memory_bytes: 2 ** 29 },
   });
   const replica = (applicationId: string, releaseId: string, nodeId = 'id-edge-1') => ({
     nodeId,
@@ -375,7 +376,7 @@ describe('nodeLoads', () => {
         ['id-edge-2', { ...DEFAULT_LIMITS, applications: ['app-b'] }],
       ]),
     );
-    // The node is full with app-a: app-b replaces nothing there and is refused for CPU.
+    // The node is full with app-a: app-b replaces nothing there and is refused for memory.
     const other = placementRequest('app-b', {
       version: 1,
       name: 'worker',
@@ -386,7 +387,7 @@ describe('nodeLoads', () => {
     expect(placeReplicas(other, 1, schedulableNodes([oneCore], loads, NOW))).toEqual({
       nodes: [],
       unplaced: 1,
-      rejections: { 'edge-1': 'cpu' },
+      rejections: { 'edge-1': 'memory' },
     });
   });
 

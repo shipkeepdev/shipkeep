@@ -31,7 +31,7 @@ You need a project and an environment, as in [First deployment](/start/first-dep
 2. Choose the **Engine** and the **Version**.
 3. Give it a **Name**, such as `orders-db`. The name is part of its address, so it never changes.
 4. Choose the **Environment**. Leave **Server** on **Chosen automatically**, or choose the one that will keep the data.
-5. Set its **CPU**, its **Memory** and its **Disk**. The server keeps that much for it.
+5. Set its **CPU**, its **Memory** and its **Disk**. The server keeps that memory and that disk for it. The CPU is the most it may use: the server keeps a quarter of it, and shares the rest.
 6. Select **Create the database**.
 
 Its page opens, and says **live** once it accepts connections.

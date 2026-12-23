@@ -148,8 +148,16 @@ describe('the room a database grows in (#814)', () => {
   it('is what its server has left, and what it already has there', () => {
     expect(grow({ memoryBytes: 2 * GiB })).toBe('fits');
     expect(grow({ memoryBytes: 2 * GiB + 1 })).toEqual(refused('memory'));
-    expect(grow({ cpuMillis: 2000 })).toBe('fits');
-    expect(grow({ cpuMillis: 2001 })).toEqual(refused('cpu'));
+    // At most the CPU of its server, whatever its neighbours use.
+    expect(grow({ cpuMillis: 4000 })).toBe('fits');
+    expect(grow({ cpuMillis: 4001 })).toEqual(refused('cpu'));
+  });
+
+  it('is, in CPU, a quarter of its limit beside those of its neighbours (ADR 0041)', () => {
+    // 14 CPUs of limits on a server of four, its own among them: 13 for the others, of 16.
+    const busy = full({ reserved: { cpuMillis: 14_000, memoryBytes: 2 * GiB } });
+    expect(grow({ cpuMillis: 3000 }, busy)).toBe('fits');
+    expect(grow({ cpuMillis: 3001 }, busy)).toEqual(refused('cpu'));
   });
 
   it('is, on the disk, what its volume did not have, and nothing for its container', () => {

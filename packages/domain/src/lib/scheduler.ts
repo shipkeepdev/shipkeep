@@ -13,7 +13,7 @@ export interface SchedulableNode {
   readonly architecture: string;
   readonly labels: Readonly<Record<string, string>>;
   readonly capacity: Resources;
-  /** Sum of reservations of workloads already placed on the node. */
+  /** Sum of the limits of the workloads already placed on the node. */
   readonly reserved: Resources;
   /**
    * Replicas the deployment replaces that still run on the node until it ends, on a node that
@@ -54,6 +54,14 @@ export interface SchedulableNode {
    */
   readonly privateNetworkUnready?: boolean;
 }
+
+/**
+ * How far the CPU limits of a node's containers may add up beyond its CPU (ADR 0041): four times,
+ * which is to say that each container reserves a quarter of its limit. CPU that nobody uses goes to
+ * whoever asks, and too little of it slows a container down. Memory has no such factor: a container
+ * that finds none is killed.
+ */
+export const CPU_OVERCOMMIT = 4;
 
 /** Free disk left beside the budgets, for images, logs and the agent (ADR 0022). */
 export const DISK_MARGIN_BYTES = 2 * 2 ** 30;
@@ -252,9 +260,13 @@ function reject(
   if (request.nodes.length > 0 && !request.nodes.includes(node.name)) return 'not_allowed';
   // A capacity of zero means the node reported none: it has no room, even for a replica that
   // reserves nothing. It is a reason to skip the node, never to refuse the others.
+  // Docker refuses a container whose own limit is above the CPUs of its machine, however little the
+  // others there use, so no limit goes beyond the node's CPU.
+  const cpuRoom = node.capacity.cpuMillis * CPU_OVERCOMMIT;
   if (
     node.capacity.cpuMillis === 0 ||
-    node.reserved.cpuMillis + request.resources.cpuMillis > node.capacity.cpuMillis
+    request.resources.cpuMillis > node.capacity.cpuMillis ||
+    node.reserved.cpuMillis + request.resources.cpuMillis > cpuRoom
   )
     return 'cpu';
   if (
@@ -265,8 +277,7 @@ function reject(
   // On a node that hosts the control plane, both releases run together during switch-then-drain.
   const surge = node.surge ?? { cpuMillis: 0, memoryBytes: 0 };
   if (
-    node.reserved.cpuMillis + surge.cpuMillis + request.resources.cpuMillis >
-      node.capacity.cpuMillis ||
+    node.reserved.cpuMillis + surge.cpuMillis + request.resources.cpuMillis > cpuRoom ||
     node.reserved.memoryBytes + surge.memoryBytes + request.resources.memoryBytes >
       node.capacity.memoryBytes
   )
