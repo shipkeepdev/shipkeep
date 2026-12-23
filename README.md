@@ -37,6 +37,17 @@
   </a>
 </p>
 
+<p align="center">
+  <sub>Supported by</sub>
+  &nbsp;&nbsp;&nbsp;&nbsp;
+  <a href="https://neon.com">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/assets/sponsors/neon-on-dark.svg">
+      <img alt="Neon" src="docs/assets/sponsors/neon-on-light.svg" height="18" align="middle">
+    </picture>
+  </a>
+</p>
+
 # Shipkeep
 
 **Your own cloud on your own servers, without leaving the root key in a web panel.**
