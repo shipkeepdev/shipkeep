@@ -26,7 +26,8 @@ Check the bundle's signature as step 2 of the installation says. If the check fa
 The first stable version covers the list below. Try what fits your use, in any order:
 
 - The installation itself, in the form you chose.
-- [Deploying a container image](/start/first-deployment/), and [deploying from a GitHub repository](/guides/deploy-from-github/).
+- [Deploying a container image](/start/first-deployment/), and [deploying from a GitHub repository](/guides/deploy-from-github/), above all one that has no `shipkeep.yml` yet.
+- [An AI assistant](/guides/use-an-ai-assistant/) that deploys, explains a failure and rolls back.
 - [A domain with HTTPS](/start/first-deployment/#4-give-it-a-domain) and [secrets](/start/first-deployment/#5-add-secrets).
 - [Rolling back, stopping and starting](/start/first-deployment/#6-roll-back-stop-or-put-it-in-maintenance) an application, then deleting it.
 - The application's **Logs** tab.

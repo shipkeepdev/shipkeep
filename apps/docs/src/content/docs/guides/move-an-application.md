@@ -16,7 +16,7 @@ An application moves when it runs from an image or builds from a GitHub reposito
 ## 1. Choose where the image comes from
 
 - **The application already runs from an image**, such as a Compose `image:` line: use that reference, and prefer a fixed tag to `latest`. Shipkeep resolves the tag to a digest at each deployment, so all replicas run the same image. Public images need no setting. For a private registry, add its credentials under **Organization**, **Registries**.
-- **Your platform builds it from a GitHub repository**, such as Coolify with a Dockerfile or Nixpacks: let Shipkeep build it the same way. Put the `shipkeep.yml` in the repository, with `build.type: dockerfile`, `railpack` or `nixpacks`, and create the application from that repository, as [Deploy from GitHub](/guides/deploy-from-github/) says.
+- **Your platform builds it from a GitHub repository**, such as Coolify with a Dockerfile or Nixpacks: let Shipkeep build it the same way. [Deploy from GitHub](/guides/deploy-from-github/) reads the repository, asks for what is missing and writes the `shipkeep.yml` for you. The table below then says how to complete it. To choose Nixpacks, write the file yourself, with `build.type: nixpacks`.
 
 ## 2. Write its `shipkeep.yml`
 

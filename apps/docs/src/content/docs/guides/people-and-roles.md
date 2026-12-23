@@ -64,6 +64,7 @@ Owners and administrators open **Audit log**:
 - **People's changes** shows what members, API tokens and the operator of the installation did. **Everything** adds what the agents and Shipkeep did.
 - **Filter** by exact action, such as `deployment.created`, by target, by actor, or between two dates.
 - Select a line to see its details.
+- **assistant (MCP)** and **command line** are what used an API token, when the program said so. Its identifier is in the details.
 - **Export as JSON Lines** gives a file with the same filters, for another tool. It holds up to 10,000 events: take a shorter period for older ones.
 
 Reading is not recorded, logs and configurations included.

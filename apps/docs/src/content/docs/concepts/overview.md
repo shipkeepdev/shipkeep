@@ -42,7 +42,7 @@ description: Organizations, projects, environments, servers, applications, relea
 
 ## Routing and HTTPS
 
-Each server runs Caddy, which the agent drives through its admin API. When an application has domains, its route on each server sends their traffic to that server's healthy replicas. Caddy obtains the certificates, once each domain's DNS record points to the server.
+Each server runs Caddy, which the agent drives through its admin API. When an application has domains, or an address of its own under its server's domain (`auto_domain`), its route on each server sends their traffic to that server's healthy replicas. Caddy obtains the certificates, once each domain's DNS record points to the server.
 
 A server routes a domain to its own replicas only: point the domain at servers that run the application.
 

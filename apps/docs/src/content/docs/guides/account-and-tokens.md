@@ -43,11 +43,12 @@ The token is shown once. Copy it into a password manager, or into the secrets of
 
 On an environment's page, **Create an API token for this environment** opens the same form with the access filled in.
 
-| For                             | Access          | Permissions                                                                          |
-| ------------------------------- | --------------- | ------------------------------------------------------------------------------------ |
-| A CI job that deploys           | an environment  | Read environments, applications and deployments; Change applications and deploy them |
-| A script that also sets secrets | an environment  | the same, and Set and remove secrets                                                 |
-| An export of the audit log      | an organization | Read and export the audit log                                                        |
+| For                             | Access          | Permissions                                                                                           |
+| ------------------------------- | --------------- | ----------------------------------------------------------------------------------------------------- |
+| A CI job that deploys           | an environment  | Read environments, applications and deployments; Change applications and deploy them                  |
+| A script that also sets secrets | an environment  | the same, and Set and remove secrets                                                                  |
+| An AI assistant                 | an environment  | **Select what an AI assistant needs** chooses them, as [its guide](/guides/use-an-ai-assistant/) says |
+| An export of the audit log      | an organization | Read and export the audit log                                                                         |
 
 - **A token never does more than you.** If your role shrinks, so does what your tokens can do.
 - **It cannot** add people, connect GitHub, open a terminal, upgrade the control plane, or create another token.

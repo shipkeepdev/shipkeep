@@ -8,7 +8,7 @@ The `shipkeep` CLI holds a server for the [Model Context Protocol](https://model
 It runs on your machine, started by the assistant's program, and does only what the API token you give it allows. None of its tools deletes anything, and none gives or takes the value of a secret.
 
 :::note[What has been tested]
-The command comes with the first release after `v0.1.0-beta.7`. The program is tested against a real control plane and its database in continuous integration, and what reads GitHub against a stand-in. It has not been used by an assistant on a real server yet. The [README](https://github.com/shipkeepdev/shipkeep#what-works-today) keeps this status up to date.
+New in `v0.1.0-beta.8`. The program is tested against a real control plane and its database in continuous integration, and what reads GitHub against a stand-in. It has not been used by an assistant on a real server yet. The [README](https://github.com/shipkeepdev/shipkeep#what-works-today) keeps this status up to date.
 :::
 
 ## 1. Make a token for it
@@ -17,9 +17,10 @@ Open your account page, then **API tokens**, and create one for this assistant a
 
 1. **Token name.** The assistant's name. With a token of its own, you can stop this assistant without stopping the others.
 2. **Access.** Your organization, then a project, then one environment. Start with one that serves nobody, such as `staging`.
-3. **Permissions.** Choose **Select what an AI assistant needs**. It selects four rights: read and change the applications of this environment, and read its project and your organization. For an assistant that only reads, clear _Change applications and deploy them_.
+3. **Expires after.** 7 days by default: then the assistant stops working, until you give it a new token. Choose up to 90 days.
+4. **Permissions.** Choose **Select what an AI assistant needs**. It selects four rights: read and change the applications of this environment, and read its project and your organization. For an assistant that only reads, clear _Change applications and deploy them_.
 
-Add nothing else. No tool sets a secret or deletes anything, so the token would hold these rights for nothing.
+Add nothing else. No tool sets a secret or deletes anything, so the token would hold these rights for nothing. [Your account and API tokens](/guides/account-and-tokens/#create-an-api-token) says the rest about tokens.
 
 :::caution[Who can deploy can read the secrets]
 A deployment can use the secrets of its environment, and print them in its logs. This is true of a person and of an assistant alike. For production, give a token that only reads.

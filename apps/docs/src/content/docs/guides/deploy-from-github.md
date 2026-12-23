@@ -5,6 +5,8 @@ description: Connect GitHub, choose a repository, and deploy it with one confirm
 
 Choose a repository: Shipkeep reads it, proposes the `shipkeep.yml` it lacks, and deploys it. The file then lives in the repository. Shipkeep builds the image from there, deploys each push to the branch, and writes a change made in the web UI back, as a pull request or a commit.
 
+New in `v0.1.0-beta.8`: before it, the repository had to hold its `shipkeep.yml` first.
+
 :::note[What has been tested]
 On real servers, with github.com itself: the organization's App created and installed, a public and a private repository built with their Dockerfile, a push that deploys, and the state shown on the commit. Railpack and Nixpacks have built in continuous integration only. The proposed `shipkeep.yml`, and pull requests opened by Shipkeep, have been tested in a browser against a stand-in for GitHub. The [README](https://github.com/shipkeepdev/shipkeep#what-works-today) keeps this status up to date.
 :::
@@ -29,9 +31,10 @@ Each organization has its own private GitHub App, which reads only the repositor
 
 Open **Applications**, then **New application**. Under **GitHub repository**, select **Choose a repository**, then the one to deploy. Shipkeep reads it through GitHub's API: nothing is cloned, and nothing in it runs. The page then shows what it found:
 
-- **The build.** The repository's `Dockerfile`. Without one, [Railpack](https://railpack.com) builds an application in a language it knows, such as Node.js, Python or Go.
-- **The port**, from `EXPOSE` in the Dockerfile. When it names several, choose the one visitors reach.
-- **The variables** that `.env.example` names. Its values are never read into Shipkeep.
+- **The build.** The repository's `Dockerfile`: when there are several, choose one. Without any, [Railpack](https://railpack.com) builds an application in Node.js, Python, Go or PHP.
+- **The port.** With a Dockerfile, the one it gives in `EXPOSE`; when it names several, choose the one visitors reach. Without a Dockerfile, the usual one of the language: 3000 for Node.js, 8000 for Python, 8080 for Go and 80 for PHP. Except for PHP, the application receives it in `PORT`, and has to listen on it.
+- **The start command**, asked only when nothing in the repository says how a Node.js or Python application starts.
+- **The variables** that `.env.example` names, or `.env.sample`, `.env.template`, `.env.dist` or `env.example`. The values written there are never taken into Shipkeep.
 - **The files to keep**, from `VOLUME` in the Dockerfile: they go in a [volume](/guides/application-volumes/), which survives each deployment.
 
 When a repository has several applications, choose the one to deploy, and come back for the others. A Compose file is not deployed yet.
