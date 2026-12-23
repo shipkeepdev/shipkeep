@@ -104,7 +104,8 @@ const MAPPED = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i;
 /**
  * The public address behind what a socket reports of its peer, or undefined: an agent on a private
  * network, behind a proxy of the machine or on it has none to suggest. A socket that listens on
- * both families reports IPv4 inside IPv6.
+ * both families reports IPv4 inside IPv6, and a DNS record can hold it that way too: it is IPv4
+ * here, as a declared address must be.
  */
 export function publicPeerAddress(
   value: string | undefined,

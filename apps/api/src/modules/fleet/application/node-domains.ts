@@ -19,7 +19,6 @@ import { nodeApplicationDomainChanged } from '../domain/events';
 import type { NodeRecord } from '../domain/node';
 import {
   answersAmong,
-  canonicalIpAddress,
   type DnsAnswers,
   dnsAnswers,
   MAX_NODE_PUBLIC_ADDRESSES,
@@ -134,10 +133,8 @@ export class NodeDomains {
     if (!runsControlPlane(node.facts)) return { addresses: [], source: null };
     // On the control plane's own machine the agent connects from inside: its name says where it is.
     const answers = (await this.resolver.addresses(this.controlPlaneHost)) ?? [];
-    const addresses = answers
-      .flatMap((answer) => canonicalIpAddress(answer) ?? [])
-      .filter(isPublicAddress)
-      .slice(0, MAX_NODE_PUBLIC_ADDRESSES);
+    const known = answers.flatMap((answer) => publicPeerAddress(answer, isPublicAddress) ?? []);
+    const addresses = [...new Set(known)].slice(0, MAX_NODE_PUBLIC_ADDRESSES);
     return { addresses, source: addresses.length ? 'control_plane' : null };
   }
 

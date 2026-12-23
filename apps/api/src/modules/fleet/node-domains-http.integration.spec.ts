@@ -19,7 +19,8 @@ const ANSWERS: Readonly<Record<string, readonly string[] | undefined>> = {
   'inside.example.com': ['10.0.0.5'],
   'none.example.com': [],
   'failed.example.com': undefined,
-  [PANEL]: ['9.9.9.10', '10.0.0.5', '2606:4700:4700:0:0:0:0:1111'],
+  // The third is the first again, as a record of the other family can hold it.
+  [PANEL]: ['9.9.9.10', '10.0.0.5', '::ffff:9.9.9.10', '2606:4700:4700:0:0:0:0:1111'],
 };
 const asked: string[] = [];
 const resolver: DomainResolver = {
