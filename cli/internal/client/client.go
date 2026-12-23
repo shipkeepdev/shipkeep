@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 
@@ -24,11 +25,26 @@ const (
 	maxResponseBytes = 4 << 20
 )
 
+// Program is what this binary runs as. Each request states it, and the control plane's audit log
+// shows it beside the token (ADR 0040, section 7).
+type Program string
+
+// The programs that the control plane knows.
+const (
+	CLI Program = "cli"
+	MCP Program = "mcp"
+)
+
+// ResourceID is a canonical UUIDv7, as the API accepts. An identifier becomes a segment of a path:
+// one that does not match is never sent, whoever gave it.
+var ResourceID = regexp.MustCompile(`^[a-f0-9]{8}-[a-f0-9]{4}-7[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$`)
+
 // Client sends authenticated requests to one control plane. Create it with New.
 type Client struct {
-	base  *url.URL
-	token secret.String
-	http  *http.Client
+	base    *url.URL
+	token   secret.String
+	program Program
+	http    *http.Client
 }
 
 // ParseURL checks a control plane address. The token travels with every request, so plain HTTP is
@@ -64,10 +80,11 @@ func isLoopback(host string) bool {
 }
 
 // New returns a client for an address already checked by ParseURL.
-func New(base *url.URL, token secret.String) *Client {
+func New(base *url.URL, token secret.String, program Program) *Client {
 	return &Client{
-		base:  base,
-		token: token,
+		base:    base,
+		token:   token,
+		program: program,
 		http: &http.Client{
 			Transport: transport(),
 			// Never follow a redirect: it could carry the token elsewhere, and the API sends none.
@@ -76,6 +93,11 @@ func New(base *url.URL, token secret.String) *Client {
 			},
 		},
 	}
+}
+
+// Origin is the address of the control plane, which its web interface shares with the API.
+func (c *Client) Origin() string {
+	return c.base.String()
 }
 
 // transport has the standard settings and connections of its own. Whoever closes the idle connections
@@ -149,6 +171,7 @@ func (c *Client) Do(ctx context.Context, method, path string, body, out any) err
 	}
 	request.Header.Set("Authorization", "Bearer "+c.token.Expose())
 	request.Header.Set("Accept", "application/json")
+	request.Header.Set("Shipkeep-Client", string(c.program))
 	if body != nil {
 		request.Header.Set("Content-Type", "application/json")
 	}

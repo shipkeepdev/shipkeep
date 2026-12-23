@@ -63,6 +63,7 @@ var Commands = []Command{
 	{Name: "volume restore", Args: "APPLICATION", Summary: "Restore an application's volumes from backups, or move it with them to another --server"},
 	{Name: "volume remove", Args: "VOLUME_ID", Summary: "Delete a detached volume and its data, given its exact name with --confirm"},
 	{Name: "server remove", Args: "SERVER_ID", Summary: "Remove a server, given its exact name with --confirm"},
+	{Name: "mcp", Summary: "Give an AI assistant the tools of this control plane, over the Model Context Protocol"},
 }
 
 // usageFooter follows the list of commands in the usage text.
@@ -183,6 +184,8 @@ func (a *App) dispatch(ctx context.Context, args []string) error {
 		return a.volume(ctx, rest)
 	case "server":
 		return a.server(ctx, rest)
+	case "mcp":
+		return a.mcp(ctx, rest)
 	default:
 		_, _ = fmt.Fprintf(a.Err, "shipkeep: unknown command %q\n", client.Clean(command))
 		return a.showUsage()
@@ -220,6 +223,10 @@ func parse(set *flag.FlagSet, args []string) error {
 
 // connect builds a client from the environment, or else from the saved login.
 func (a *App) connect() (*client.Client, error) {
+	return a.connectAs(client.CLI)
+}
+
+func (a *App) connectAs(program client.Program) (*client.Client, error) {
 	rawURL, token := a.Getenv("SHIPKEEP_URL"), a.Getenv("SHIPKEEP_TOKEN")
 	if token == "" {
 		path, err := a.CredentialsPath()
@@ -242,11 +249,11 @@ func (a *App) connect() (*client.Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	return client.New(base, secret.NewString(token)), nil
+	return client.New(base, secret.NewString(token), program), nil
 }
 
-// Canonical UUIDv7, as the API accepts: these values become URL path segments.
-var resourceID = regexp.MustCompile(`^[a-f0-9]{8}-[a-f0-9]{4}-7[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$`)
+// These values become URL path segments.
+var resourceID = client.ResourceID
 
 // target names one environment.
 type target struct {
@@ -301,7 +308,7 @@ func (a *App) login(ctx context.Context, args []string) error {
 	token := secret.NewString(value)
 
 	// 403 means the token is valid but holds no profile.read, which a scoped token need not have.
-	err = client.New(base, token).Do(ctx, "GET", "/api/v1/auth/session", nil, nil)
+	err = client.New(base, token, client.CLI).Do(ctx, "GET", "/api/v1/auth/session", nil, nil)
 	var problem *client.ProblemError
 	if err != nil && (!errors.As(err, &problem) || problem.Status != 403) {
 		return fmt.Errorf("the token was not saved: %w", err)

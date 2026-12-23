@@ -28,6 +28,11 @@ var messagePrinter = message.NewPrinter(language.English)
 //go:embed shipkeep.schema.json
 var schemaJSON []byte
 
+// Schema returns the JSON Schema of shipkeep.yml, as JSON.
+func Schema() []byte {
+	return bytes.Clone(schemaJSON)
+}
+
 // MaxConfigBytes is the upper bound on a shipkeep.yml document.
 const MaxConfigBytes = 256 * 1024
 

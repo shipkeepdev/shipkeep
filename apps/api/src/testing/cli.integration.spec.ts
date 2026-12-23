@@ -12,7 +12,7 @@ import { ApiTokenCommands } from '../modules/identity/application/api-token-comm
 import { auditLog } from './audit-log';
 import { databaseRow, insertRow, volumeBackupRow } from './database-rows';
 import { enrollTestNode } from './enroll-test-node';
-import { buildCli, type CliResult, runCli } from './go-cli';
+import { buildCli, type CliResult, runCli, startAssistant } from './go-cli';
 import { tenantHttpFixture } from './tenant-http';
 
 const config = (port: number) =>
@@ -270,6 +270,34 @@ describe('the shipkeep CLI against the API', () => {
       fixture.environmentId,
     ]);
     expect(foreign.code).toBe(1);
+  });
+
+  it('gives an assistant what its token reads, and quotes what others wrote (ADR 0040)', async () => {
+    const assistant = await startAssistant(binary, ['--read-only'], environment, directory);
+    // The token acts on one environment, and on nothing of the organization.
+    expect(assistant.tools).toEqual([
+      ...['check_config', 'config_schema', 'follow_deployment', 'get_application'],
+      ...['list_applications', 'list_deployments', 'list_environments', 'list_secret_names'],
+      'read_logs',
+    ]);
+    const environments = await assistant.call('list_environments');
+    expect(JSON.parse(environments.texts[0] ?? '')).toMatchObject({
+      environments: [{ id: fixture.environmentId, name: 'production', mayDeploy: true }],
+    });
+    const application = await assistant.call('get_application', { application: 'storefront' });
+    expect(application.failed).toBe(false);
+    expect(JSON.parse(application.texts[0] ?? '')).toMatchObject({
+      name: 'storefront',
+      latestDeployment: { state: 'succeeded', trigger: 'rollback' },
+    });
+    expect(application.texts[1]).toMatch(/<<<TEXT [0-9a-f]{24}\n[^]*"port": 80/);
+    const followed = await assistant.call('follow_deployment', { application: 'storefront' });
+    expect(JSON.parse(followed.texts[0] ?? '')).toMatchObject({ ended: true });
+    expect((await assistant.call('read_logs', { application: 'storefront' })).failed).toBe(false);
+    expect((await assistant.call('get_application', { application: 'nothing' })).failed).toBe(true);
+    const ended = await assistant.close();
+    expect(ended.code).toBe(0);
+    expect(ended.stdout + ended.stderr).not.toContain(token);
   });
 
   it('creates a database, follows it and shows how to reach it, never its password', async () => {

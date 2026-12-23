@@ -42,3 +42,89 @@ export function runCli(
     child.stdin.end(input);
   });
 }
+
+export interface Assistant {
+  /** The names of the tools offered. */
+  readonly tools: readonly string[];
+  /** The texts that a tool answers, and whether it says that it failed. */
+  call(name: string, args?: Record<string, unknown>): Promise<{ texts: string[]; failed: boolean }>;
+  close(): Promise<CliResult>;
+}
+
+interface McpMessage {
+  id?: number;
+  result?: { tools?: { name: string }[]; content?: { text: string }[]; isError?: boolean };
+  error?: { message: string };
+}
+
+/** Speaks to `shipkeep mcp` as the program of an assistant does: one JSON message a line. */
+export async function startAssistant(
+  binary: string,
+  args: readonly string[],
+  environment: Readonly<Record<string, string>>,
+  cwd: string,
+): Promise<Assistant> {
+  const child = spawn(binary, ['mcp', ...args], {
+    cwd,
+    env: environment,
+    stdio: ['pipe', 'pipe', 'pipe'],
+  });
+  let stdout = '';
+  let stderr = '';
+  let line = '';
+  let sent = 0;
+  const waiting = new Map<number, (message: McpMessage) => void>();
+  const ended = new Promise<CliResult>((accept, reject) => {
+    child.once('error', reject);
+    child.once('close', (code) => {
+      accept({ code, stdout, stderr });
+      for (const answer of waiting.values())
+        answer({ error: { message: `it ended with ${String(code)}: ${stderr}` } });
+    });
+  });
+  child.stderr.on('data', (data: Buffer) => (stderr += data.toString()));
+  child.stdout.on('data', (data: Buffer) => {
+    stdout += data.toString();
+    const lines = (line + data.toString()).split('\n');
+    line = lines.pop() ?? '';
+    for (const one of lines) {
+      const message = JSON.parse(one) as McpMessage;
+      if (message.id === undefined) continue;
+      waiting.get(message.id)?.(message);
+      waiting.delete(message.id);
+    }
+  });
+  const send = (message: object): void => {
+    child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`);
+  };
+  const ask = async (method: string, params: object) => {
+    const id = ++sent;
+    const { result, error } = await new Promise<McpMessage>((accept) => {
+      waiting.set(id, accept);
+      send({ id, method, params });
+    });
+    if (!result) throw new Error(`${method}: ${error?.message ?? 'no answer'}`);
+    return result;
+  };
+  await ask('initialize', {
+    protocolVersion: '2025-06-18',
+    capabilities: {},
+    clientInfo: { name: 'test', version: '1' },
+  });
+  send({ method: 'notifications/initialized' });
+  const listed = await ask('tools/list', {});
+  return {
+    tools: (listed.tools ?? []).map((tool) => tool.name),
+    call: async (name, given = {}) => {
+      const answered = await ask('tools/call', { name, arguments: given });
+      return {
+        texts: (answered.content ?? []).map((part) => part.text),
+        failed: answered.isError === true,
+      };
+    },
+    close: () => {
+      child.stdin.end();
+      return ended;
+    },
+  };
+}

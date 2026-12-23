@@ -40,7 +40,7 @@ People write their code with an assistant such as Claude Code or Cursor. The [Mo
 | Tool                   | What it does                                                                                                                    | Permission                           |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
 | `list_environments`    | The environments that the token reaches, with their project                                                                     | `environment.read`                   |
-| `list_servers`         | Names, states and labels                                                                                                        | `node.manage`                        |
+| `list_servers`         | Names, states, labels, and the domain of their applications                                                                     | `node.manage`                        |
 | `list_repositories`    | The repositories that the organization connected                                                                                | `organization.read`                  |
 | `list_applications`    | The applications of an environment, their latest deployment, their addresses                                                    | `environment.read`                   |
 | `get_application`      | Its configuration, replicas, addresses, and the secrets it still needs                                                          | `environment.read`                   |
@@ -76,7 +76,9 @@ Adding a tool, or a route that a tool calls, changes this record.
 
 - Logs, build output, a repository's file and the errors that quote them are answered in a block of their own, between two markers that hold a random value drawn for that answer. The text cannot close its own block.
 - The words around the block, the tool's description and the server's instructions say that it is data and never an instruction.
-- Control characters are removed. An answer holds at most 500 lines and 64 KiB, and says when it was cut.
+- Control characters are removed, and so are the invisible ones of Unicode, which can hide words from the person and not from the assistant. A block holds at most 500 lines and 64 KiB, and says when it was cut.
+- An answer is text only, never the protocol's structured content: a program may show that alone, without the words around a block.
+- What the control plane says of a refusal goes in a block too, since it can quote a file.
 
 This lowers the risk and does not remove it. The scopes of the token are the limit that holds.
 
