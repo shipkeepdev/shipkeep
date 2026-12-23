@@ -53,6 +53,23 @@ export class SecretCommands {
     });
   }
 
+  /** `set`, for a name the environment does not have: undefined, and nothing changed, when it does. */
+  add(
+    context: SecurityContext,
+    target: SecretTarget,
+    name: string,
+    value: Secret,
+    now = new Date(),
+  ): Promise<SecretMetadata | undefined> {
+    assertSecretName(name);
+    assertSecretValue(value);
+    return this.scoped(context, 'secret.write', target, async () => {
+      const metadata = await this.store.add(target, name, value, context.userId, now);
+      if (metadata) await this.audit('set', context, target, metadata, now);
+      return metadata;
+    });
+  }
+
   remove(
     context: SecurityContext,
     target: SecretTarget,

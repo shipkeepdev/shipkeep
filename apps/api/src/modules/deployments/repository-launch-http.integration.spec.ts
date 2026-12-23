@@ -55,6 +55,8 @@ class Repository {
   unavailable = 0;
   /** Runs once GitHub took a commit, before it answers. */
   afterWrite: ((commit: string) => Promise<unknown>) | undefined;
+  /** Runs once, before GitHub says where a branch is. */
+  beforeLook: (() => Promise<unknown>) | undefined;
 
   constructor(
     readonly id: number,
@@ -107,6 +109,8 @@ describe('one-click deployment over HTTP', () => {
   let fixture: Awaited<ReturnType<typeof tenantHttpFixture>>;
   let admin: Client;
   let readings = new RepositoryReadings();
+  /** The time that the readings are counted at, when a test must not cross a minute. */
+  let readingsAt: number | undefined;
   const repositories = new Map<number, Repository>();
   let nextId = 700;
   let nextSlug = 1;
@@ -155,7 +159,13 @@ describe('one-click deployment over HTTP', () => {
         },
       );
     },
-    branchHead: (_token, fullName, branch) => Promise.resolve(named(fullName).branches.get(branch)),
+    branchHead: async (_token, fullName, branch) => {
+      const repo = named(fullName);
+      const { beforeLook } = repo;
+      repo.beforeLook = undefined;
+      await beforeLook?.();
+      return repo.branches.get(branch);
+    },
     tree: (_token, fullName, commit) =>
       Promise.resolve({
         files: new Map([...named(fullName).at(commit)].map(([path, text]) => [path, text.length])),
@@ -348,7 +358,7 @@ describe('one-click deployment over HTTP', () => {
         token: RepositoryReadings,
         value: {
           admit: (id: string, now: number) => {
-            readings.admit(id, now);
+            readings.admit(id, readingsAt ?? now);
           },
         },
       },
@@ -373,6 +383,7 @@ describe('one-click deployment over HTTP', () => {
   });
   beforeEach(async () => {
     readings = new RepositoryReadings();
+    readingsAt = undefined;
     await fixture.prisma.identityThrottle.deleteMany();
   });
   afterAll(async () => {
@@ -764,6 +775,43 @@ describe('one-click deployment over HTTP', () => {
     expect(other.body).toMatchObject({ code: 'idempotency_key_reused' });
   });
 
+  // Each has looked for an earlier request with its key before the other wrote the file.
+  it('answers two requests with one key alike when one finds the file that the other wrote', async () => {
+    const repo = repository();
+    const body = request(repo);
+    const committed = { ...body, newProject: { ...body.newProject, gitWriteMode: 'commit' } };
+    const key = uuidv7();
+    const send = () =>
+      fixture.post(path(), 'owner', committed).set('Idempotency-Key', key).expect(201);
+    let other: Awaited<ReturnType<typeof send>> | undefined;
+    repo.beforeLook = async () => {
+      other = await send();
+    };
+    const late = await send();
+    expect(late.headers['idempotency-replayed']).toBe('true');
+    expect(late.body).toEqual(other?.body);
+    expect(repo.written).toBe(1);
+    // The same when a file is written again.
+    const refusing = repository();
+    refusing.refuses = 'everything';
+    const second = request(refusing);
+    const answer = await launch({
+      ...second,
+      newProject: { ...second.newProject, gitWriteMode: 'commit' },
+    });
+    refusing.refuses = undefined;
+    const retry = uuidv7();
+    const write = () =>
+      fixture.post(creationOf(answer), 'owner', {}).set('Idempotency-Key', retry).expect(201);
+    refusing.beforeLook = async () => {
+      other = await write();
+    };
+    const again = await write();
+    expect(again.headers['idempotency-replayed']).toBe('true');
+    expect(again.body).toEqual(other?.body);
+    expect(await deployments(answer.application.id)).toHaveLength(1);
+  });
+
   it('answers a retry with the application whose file GitHub refused', async () => {
     const repo = repository();
     repo.refuses = 'everything';
@@ -837,6 +885,67 @@ describe('one-click deployment over HTTP', () => {
     await refused({ ...body, repositoryId: repository().id }, 409, 'application_name_taken');
   });
 
+  it('never replaces a secret that a list does not show, nor one set at the same moment', async () => {
+    const repo = repository();
+    const { newProject: _project, newEnvironment: _environment, ...place } = request(repo);
+    const { body: crowded } = await fixture
+      .post(`${fixture.root}/projects/${existing.projectId}/environments`, 'owner', {
+        name: 'crowded',
+      })
+      .expect(201);
+    const environmentId = (crowded as { id: string }).id;
+    const add = (client: Client, name: string, count: number) =>
+      client.query(
+        `INSERT INTO secrets (id, organization_id, project_id, environment_id, name, value_enc, version, created_at, updated_at)
+         SELECT gen_random_uuid(), $1, $2, $3, $4 || n, '\\x00', 1, now(), now() FROM generate_series(1, $5::int) n`,
+        [fixture.organizationId, existing.projectId, environmentId, name, count],
+      );
+    // A list of secrets stops at 500 names.
+    await add(admin, 'A', 500);
+    await add(admin, 'Z', 2);
+    const body = (name: string) => ({
+      ...place,
+      projectId: existing.projectId,
+      environmentId,
+      config: config('storefront', { secrets: [name] }),
+      secrets: [
+        { name, value: SECRET },
+        { name: 'FREE', value: SECRET },
+      ],
+    });
+    expect(await refused(body('Z2'), 409, 'secret_already_set')).toMatchObject({
+      details: { names: ['Z2'] },
+    });
+    const writer = new Client({ connectionString: fixture.databaseUrl });
+    await writer.connect();
+    try {
+      await writer.query('BEGIN');
+      await add(writer, 'RACE', 1);
+      const answer = refused(body('RACE1'), 409, 'secret_already_set');
+      await expect
+        .poll(
+          async () =>
+            (
+              await admin.query(
+                "SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query ILIKE '%secrets%'",
+              )
+            ).rowCount,
+          { timeout: 10_000 },
+        )
+        .toBeGreaterThan(0);
+      await writer.query('COMMIT');
+      expect(await answer).toMatchObject({ details: { names: ['RACE1'] } });
+    } finally {
+      await writer.end();
+    }
+    const { rows } = await admin.query(
+      'SELECT name, version FROM secrets WHERE environment_id = $1 AND (version > 1 OR name = $2)',
+      [environmentId, 'FREE'],
+    );
+    expect(rows).toEqual([]);
+    expect(repo.written).toBe(0);
+  });
+
   it('checks what the place needs before GitHub is asked', async () => {
     const repo = repository();
     const before = await counts();
@@ -907,6 +1016,7 @@ describe('one-click deployment over HTTP', () => {
 
   it('bounds the readings of repositories, with those of the proposals', async () => {
     const repo = repository();
+    readingsAt = Date.now();
     for (let index = 0; index < 10; index++)
       await fixture
         .post(`${fixture.root}/repository-proposals`, 'owner', {

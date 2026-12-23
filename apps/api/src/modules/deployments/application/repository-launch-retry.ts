@@ -124,15 +124,17 @@ export class RepositoryLaunchRetry {
       await this.access.require(context.userId, 'deploy.run', target);
       return this.transaction.runTenant(organizationId, () => this.git(target, applicationId));
     });
-    const earlier = replay ? await this.operations.keyed(organizationId, replay) : undefined;
-    if (earlier && replay) {
-      replay.replayed = true;
-      return this.operation.finish(context, organizationId, earlier);
-    }
+    const earlier = await this.earlier(context, organizationId, replay);
+    if (earlier) return earlier;
     assertWaiting(listed);
     this.readings.admit(organizationId, now.getTime());
     const read = await this.onBranch(organizationId, listed);
-    if ('text' in read) return this.adopt(context, target, listed, read, now);
+    if ('text' in read)
+      // It may be the file that a request with this very key wrote meanwhile.
+      return (
+        (await this.earlier(context, organizationId, replay)) ??
+        this.adopt(context, target, listed, read, now)
+      );
     const recorded = await this.accounts.run(context, async () => {
       await this.access.require(context.userId, 'deploy.run', target);
       return this.transaction.runTenant(organizationId, () => {
@@ -161,6 +163,19 @@ export class RepositoryLaunchRetry {
     });
     if (recorded.earlier && replay) replay.replayed = true;
     return this.operation.finish(context, organizationId, recorded.id);
+  }
+
+  /** What an earlier request with this key recorded, brought to its end. */
+  private async earlier(
+    context: SecurityContext,
+    organizationId: string,
+    replay: DurableReplay | undefined,
+  ): Promise<Launched | undefined> {
+    if (!replay) return undefined;
+    const id = await this.operations.keyed(organizationId, replay);
+    if (!id) return undefined;
+    replay.replayed = true;
+    return this.operation.finish(context, organizationId, id);
   }
 
   /** The file at the branch's head, or that head alone when it has none. */

@@ -13,6 +13,17 @@ export interface SecretStore {
     actorId: string,
     now: Date,
   ): Promise<SecretMetadata>;
+  /**
+   * Creates version 1; undefined, and nothing changed, when the environment has the name already,
+   * even one that another transaction adds at the same moment.
+   */
+  add(
+    target: SecretTarget,
+    name: string,
+    value: Secret,
+    actorId: string,
+    now: Date,
+  ): Promise<SecretMetadata | undefined>;
   remove(target: SecretTarget, name: string): Promise<SecretMetadata | undefined>;
   list(target: SecretTarget): Promise<SecretMetadata[]>;
   /** Decrypted values for a deployment; missing names are omitted. */

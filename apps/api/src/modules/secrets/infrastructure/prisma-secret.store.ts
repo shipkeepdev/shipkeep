@@ -23,44 +23,70 @@ export class PrismaSecretStore implements SecretStore {
     now: Date,
   ): Promise<SecretMetadata> {
     const existing = await this.database.client.secret.findFirst({ where: { ...target, name } });
-    const version = (existing?.version ?? 0) + 1;
-    const valueEnc = new Uint8Array(
+    if (!existing) {
+      const added = await this.add(target, name, value, actorId, now);
+      if (!added) throw new ConflictError('secret_changed', 'The secret changed meanwhile; retry.');
+      return added;
+    }
+    const version = existing.version + 1;
+    // Compare-and-swap on the version: two concurrent writers cannot both win.
+    const updated = await this.database.client.secret.updateMany({
+      where: {
+        id: existing.id,
+        organizationId: target.organizationId,
+        version: existing.version,
+      },
+      data: {
+        valueEnc: await this.encrypted(target, name, version, value),
+        version,
+        updatedBy: actorId,
+        updatedAt: now,
+      },
+    });
+    if (updated.count !== 1)
+      throw new ConflictError('secret_changed', 'The secret changed meanwhile; retry.');
+    return { name, version, updatedBy: actorId, createdAt: existing.createdAt, updatedAt: now };
+  }
+
+  async add(
+    target: SecretTarget,
+    name: string,
+    value: Secret,
+    actorId: string,
+    now: Date,
+  ): Promise<SecretMetadata | undefined> {
+    const version = 1;
+    const inserted = await this.database.client.secret.createMany({
+      data: {
+        id: uuidv7(),
+        ...target,
+        name,
+        valueEnc: await this.encrypted(target, name, version, value),
+        version,
+        updatedBy: actorId,
+        createdAt: now,
+        updatedAt: now,
+      },
+      // The unique index on the name decides, and waits for a transaction that adds it too.
+      skipDuplicates: true,
+    });
+    if (inserted.count !== 1) return undefined;
+    return { name, version, updatedBy: actorId, createdAt: now, updatedAt: now };
+  }
+
+  private async encrypted(
+    target: SecretTarget,
+    name: string,
+    version: number,
+    value: Secret,
+  ): Promise<Uint8Array<ArrayBuffer>> {
+    return new Uint8Array(
       await this.envelope.encryptFor(
         scope(target),
         purpose(name, version),
         Buffer.from(value.expose(), 'utf8'),
       ),
     );
-    if (existing) {
-      // Compare-and-swap on the version: two concurrent writers cannot both win.
-      const updated = await this.database.client.secret.updateMany({
-        where: {
-          id: existing.id,
-          organizationId: target.organizationId,
-          version: existing.version,
-        },
-        data: { valueEnc, version, updatedBy: actorId, updatedAt: now },
-      });
-      if (updated.count !== 1)
-        throw new ConflictError('secret_changed', 'The secret changed meanwhile; retry.');
-      return { name, version, updatedBy: actorId, createdAt: existing.createdAt, updatedAt: now };
-    }
-    const inserted = await this.database.client.secret.createMany({
-      data: {
-        id: uuidv7(),
-        ...target,
-        name,
-        valueEnc,
-        version,
-        updatedBy: actorId,
-        createdAt: now,
-        updatedAt: now,
-      },
-      skipDuplicates: true,
-    });
-    if (inserted.count !== 1)
-      throw new ConflictError('secret_changed', 'The secret changed meanwhile; retry.');
-    return { name, version, updatedBy: actorId, createdAt: now, updatedAt: now };
   }
 
   async remove(target: SecretTarget, name: string): Promise<SecretMetadata | undefined> {

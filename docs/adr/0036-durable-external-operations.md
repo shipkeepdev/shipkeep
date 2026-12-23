@@ -121,7 +121,7 @@ The first `shipkeep.yml` of an application deployed in one click (ADR 0039, #927
 - **A handler can do more in the transaction that ends its operation** (`ended`, after the audit). This kind records the commit and queues its deployment there, or records the refusal on the application. Whoever ends the operation, the request or recovery, it happens once. An error there rolls the end back, and recovery tries again.
 - **More can be recorded with the operation** (`once`): the project, the environment, the secrets and the application are created in the transaction that records it, only when no earlier request with the key did. What was created is there whatever became of the file, so an operation that ended abandoned or unverified keeps its key: a retry answers the application.
 
-The digest of a request bound to an operation is now an HMAC keyed by the `Idempotency-Key`, for every kind: this one's requests hold secrets, and a plain digest kept for 30 days would let whoever reads it check a guess.
+The digest of a request bound to an operation is now an HMAC keyed by the `Idempotency-Key`, for every kind: this one's requests hold secrets, and a plain digest kept for 30 days would let whoever reads it check a guess. A key used before the upgrade to this release answers 409 `idempotency_key_reused` after it: nothing is written twice, and the change it made shows on the application's page.
 
 The state of a deployment on its commit (#845) is the kind `commit_status`, which settles these points:
 

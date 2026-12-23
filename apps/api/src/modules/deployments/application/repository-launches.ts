@@ -26,7 +26,6 @@ import {
 } from '../../operations/application/external-operations';
 import { ResourceCommands } from '../../organizations/application/resource-commands';
 import { TenantAccess } from '../../organizations/application/tenant-access';
-import { SECRET_STORE, type SecretStore } from '../../secrets/application/ports';
 import { SecretCommands } from '../../secrets/application/secret-commands';
 
 import { DeploymentCommands } from './deployment-commands';
@@ -88,7 +87,6 @@ export class RepositoryLaunches {
   constructor(
     @Inject(DEPLOYMENT_TRANSACTION) private readonly transaction: DeploymentTransaction,
     @Inject(REPOSITORY_SOURCE) private readonly repositories: RepositorySource,
-    @Inject(SECRET_STORE) private readonly stored: SecretStore,
     private readonly readings: RepositoryReadings,
     private readonly accounts: AccountMutationAuthority,
     private readonly access: TenantAccess,
@@ -114,15 +112,25 @@ export class RepositoryLaunches {
     // A retry finds what the first request recorded, and GitHub is not asked again: its application
     // exists even if its file was refused. Without a file to write nothing is recorded: the name,
     // taken by then, is what refuses a second application.
-    const earlier = replay ? await this.operations.keyed(organizationId, replay, true) : undefined;
-    if (earlier && replay) {
-      replay.replayed = true;
-      return this.operation.finish(context, organizationId, earlier);
-    }
+    const earlier = await this.earlier(context, organizationId, replay);
+    if (earlier) return earlier;
     this.readings.admit(organizationId, now.getTime());
     return request.config
       ? this.write(context, organizationId, request, request.config, replay, now)
       : this.use(context, organizationId, request, now);
+  }
+
+  /** What an earlier request with this key recorded, brought to its end. */
+  private async earlier(
+    context: SecurityContext,
+    organizationId: string,
+    replay: DurableReplay | undefined,
+  ): Promise<Launched | undefined> {
+    if (!replay) return undefined;
+    const id = await this.operations.keyed(organizationId, replay, true);
+    if (!id) return undefined;
+    replay.replayed = true;
+    return this.operation.finish(context, organizationId, id);
   }
 
   /** Creates the application, records the file to write, then writes it. */
@@ -135,7 +143,16 @@ export class RepositoryLaunches {
     now: Date,
   ): Promise<Launched> {
     const { config } = applicationConfig(document, 'git');
-    const { location, fullName, commitSha } = await this.see(organizationId, request, false);
+    let seen: Seen;
+    try {
+      seen = await this.see(organizationId, request, false);
+    } catch (error: unknown) {
+      // The file in the way may be the one that a request with this very key wrote meanwhile.
+      const earlier = await this.earlier(context, organizationId, replay);
+      if (earlier) return earlier;
+      throw error;
+    }
+    const { location, fullName, commitSha } = seen;
     const prepare = async (): Promise<OperationInput> => {
       const target = await this.place(context, organizationId, request, now);
       const repository: ApplicationRepository = {
@@ -258,19 +275,17 @@ export class RepositoryLaunches {
             )
           ).id;
     const target = { organizationId, projectId, environmentId };
-    if (secrets.length) {
-      // Its other applications may use them: a value is replaced where it is seen, never from here.
-      const set = new Set((await this.stored.list(target)).map(({ name }) => name));
-      const taken = secrets.map(({ name }) => name).filter((name) => set.has(name));
-      if (taken.length)
-        throw new ConflictError(
-          'secret_already_set',
-          'The environment has a secret of this name already. Leave it out to use it, or change its value on the page of the environment.',
-          { names: taken },
-        );
-    }
-    for (const { name, value } of secrets)
-      await this.secrets.set(context, target, name, value, now);
+    // Its other applications may use them: a value is replaced where it is seen, never from here.
+    // In one order, so that two requests that add the same names do not wait for each other.
+    const taken: string[] = [];
+    for (const { name, value } of [...secrets].sort((a, b) => (a.name < b.name ? -1 : 1)))
+      if (!(await this.secrets.add(context, target, name, value, now))) taken.push(name);
+    if (taken.length)
+      throw new ConflictError(
+        'secret_already_set',
+        'The environment has a secret of this name already. Leave it out to use it, or change its value on the page of the environment.',
+        { names: taken },
+      );
     return target;
   }
 
