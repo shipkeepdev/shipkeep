@@ -16,7 +16,45 @@ Use a disposable Ubuntu 24.04 amd64/arm64 VM with systemd, sudo, iproute2, outbo
    - Interrupt a run after `Recording the routes` and run it again.
    - Upgrade the agent from Servers.
 
-A failed run is not cleaned up automatically, and reruns then refuse with "Existing Shipkeep installation". To start over on a disposable VM, stop and disable `shipkeep-agent`, `shipkeep-caddy`, `shipkeep-egress` and `shipkeep-build`, then the builds' filesystem, `var-lib-shipkeep\x2dbuild.mount` (quote the name for the shell), then remove their unit files (with that mount unit, its image `/var/lib/shipkeep-build.img` and `/etc/systemd/system/shipkeep-build.slice`), the drop-ins `/etc/systemd/system/docker.service.d/shipkeep-egress.conf` and `/etc/systemd/system/nftables.service.d/shipkeep-egress.conf`, the slice `/etc/systemd/system/shipkeep.slice` and, on a single-machine installation, `/etc/systemd/system/shipkeep-workloads.slice` (stop and disable them first; then `systemctl daemon-reload`, `nft delete table inet shipkeep_egress` and restart Docker), `/etc/shipkeep-egress.nft`, `/etc/shipkeep-nftables.nft`, `/etc/shipkeep-nftables-stop.nft`, `/usr/local/libexec/shipkeep-egress`, `/etc/shipkeep`, `/var/lib/shipkeep`, `/var/lib/shipkeep-caddy`, `/run/shipkeep`, `/etc/shipkeep-caddy.json`, `/etc/tmpfiles.d/shipkeep.conf`, `/etc/sysctl.d/60-shipkeep-caddy.conf` (then put the kernel default back with `sysctl -w net.ipv4.tcp_migrate_req=0`), `/etc/shipkeep-build`, `/var/lib/shipkeep-build`, `/usr/local/libexec/shipkeep-build`, the `shipkeep`, `shipkeep-caddy`, `shipkeep-egress` and `shipkeep-build` accounts (with the `shipkeep-egress` and `shipkeep-build` groups, and the `shipkeep-build` lines of `/etc/subuid` and `/etc/subgid`), then the `shipkeep` group (it is the primary group of `shipkeep-caddy`, so removing the accounts leaves it), and the `caddy` package with its `shipkeep-caddy` apt source and key.
+A failed run is not cleaned up automatically, and reruns then refuse with "Existing Shipkeep installation". To start over on a disposable machine, run what follows as root. **It deletes everything Shipkeep holds there, without asking**: the applications, their volumes, the databases and, on the machine of a control plane, its database and its keys. Remove the server in **Servers** first when its control plane stays.
+
+1. Stop the services, then the containers. The second line is for the machine of a control plane. The third removes the other containers, networks and volumes of the agent, and nothing of yours:
+
+   ```sh
+   systemctl disable --now shipkeep-upgrade.timer shipkeep-upgrade.path shipkeep-registry-gc.timer shipkeep-agent shipkeep-caddy shipkeep-egress shipkeep-build
+   (cd /opt/shipkeep && docker compose down --volumes --remove-orphans)
+   docker rm -f $(docker ps -aq --filter label=sk.managed=true); docker network ls --format '{{.Name}}' | grep '^sk-env-' | xargs -r docker network rm; docker volume prune --all --force --filter label=sk.managed=true
+   ```
+
+2. Remove the builds' filesystem, the private network and the firewall tables:
+
+   ```sh
+   systemctl disable --now 'var-lib-shipkeep\x2dbuild.mount'
+   systemctl disable --now shipkeep-build.slice shipkeep-workloads.slice shipkeep-controlplane.slice; systemctl disable shipkeep.slice
+   ip link delete shipkeep0; nft delete table inet shipkeep_mesh; nft delete table inet shipkeep_egress
+   ```
+
+3. Remove the files, then the accounts:
+
+   ```sh
+   rm -f /etc/systemd/system/shipkeep* '/etc/systemd/system/var-lib-shipkeep\x2dbuild.mount' /var/lib/shipkeep-build.img
+   rm -f /etc/systemd/system/docker.service.d/shipkeep-egress.conf /etc/systemd/system/nftables.service.d/shipkeep-egress.conf
+   rm -f /etc/shipkeep-egress.nft /etc/shipkeep-nftables.nft /etc/shipkeep-nftables-stop.nft /etc/shipkeep-caddy.json /etc/tmpfiles.d/shipkeep.conf /etc/sysctl.d/60-shipkeep-caddy.conf
+   rm -rf /etc/shipkeep /etc/shipkeep-build /opt/shipkeep /run/shipkeep /run/shipkeep-build /usr/local/libexec/shipkeep-egress /usr/local/libexec/shipkeep-build /usr/local/libexec/shipkeep-upgrade
+   rm -rf /var/lib/shipkeep /var/lib/shipkeep-caddy /var/lib/shipkeep-build /var/lib/shipkeep-upgrade
+   systemctl daemon-reload; systemctl reset-failed
+   for name in shipkeep-caddy shipkeep-egress shipkeep-build shipkeep; do userdel "$name"; done
+   for name in shipkeep-egress shipkeep-build shipkeep; do groupdel "$name"; done
+   ```
+
+4. Remove Caddy, with its package source, and restart the machine, which gives Docker and the kernel their own settings back:
+
+   ```sh
+   apt-get purge -y caddy && rm -f /etc/apt/sources.list.d/shipkeep-caddy.sources /etc/apt/keyrings/shipkeep-caddy.gpg
+   systemctl reboot
+   ```
+
+Errors about something that does not exist are expected: which parts are there depends on the kind of installation and on where the run stopped. Docker stays, with `bridge-accept-fwmark` in `/etc/docker/daemon.json`, which the installers accept.
 
 To enroll a development agent, issue a join token in Servers (the page shows the manual setup without HTTPS), save it as a 0600 file, set `control_plane.join_token_file` and run `go run ./agent/cmd/shipkeep-agent --dev`.
 
