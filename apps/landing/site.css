@@ -258,19 +258,20 @@ a.step .v .ti{margin-left:5px;font-size:14px;vertical-align:-2px}
 @media (max-width:1000px){.ledger{grid-template-columns:repeat(2,minmax(0,1fr))}}
 
 /* Services */
-.svc{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:1px;background:#232326;border:1px solid #232326}
-.svc li{position:relative;padding:26px 8px 22px;display:flex;flex-direction:column;align-items:center;gap:12px;transition:background 500ms}
+.svc{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:1px;background:#232326;border:1px solid #232326}
+.svc li{position:relative;padding:34px 6px 28px;display:flex;flex-direction:column;align-items:center;gap:14px;transition:background 500ms}
 .svc li:hover,.svc li.on{background-color:#0E0E10}
-.svc .lg{width:26px;height:26px;display:block;background:center/contain no-repeat}
-.svc .nm{font-size:12px;color:#8E8E94;transition:color 500ms;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.svc .lg{width:34px;height:34px;display:block;background:center/contain no-repeat}
+.svc .nm{font-size:15px;color:#B4B4BA;transition:color 500ms;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 .svc li.on .nm{color:#F2F2F3}
 .svc .ar{position:absolute;right:7px;top:7px;font-size:10px;opacity:0;transition:opacity 400ms}
 .svc li.on .ar{opacity:1}
-@media (max-width:900px){.svc{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media (max-width:700px){.svc li{padding:24px 3px 20px;gap:11px}.svc .lg{width:26px;height:26px}.svc .nm{font-size:12px;letter-spacing:-.02em}}
 .prov{margin-top:44px;display:flex;flex-direction:column;align-items:center;gap:18px}
 .prov>.mono{font-size:11.5px;letter-spacing:0.08em;text-transform:uppercase;color:#76767C}
 .prov ul{display:flex;gap:clamp(18px,3.4vw,44px);flex-wrap:wrap;justify-content:center}
 .prov li{display:flex;align-items:center;gap:8px;font-size:14.5px;color:#A6A6AC}
+.tpl ul{gap:16px clamp(18px,3.4vw,44px);max-width:720px}
 .prov .lg{width:17px;height:17px;display:block;background:center/contain no-repeat}
 
 /* Comparison */
@@ -527,7 +528,6 @@ h1{font-size:34px;letter-spacing:-0.035em}
 .lg[data-slug=grafana]{background-image:url(/logos/grafana.svg)}
 .lg[data-slug=mariadb]{background-image:url(/logos/mariadb.svg)}
 .lg[data-slug=meilisearch]{background-image:url(/logos/meilisearch.svg)}
-.lg[data-slug=minio]{background-image:url(/logos/minio.svg)}
 .lg[data-slug=mongodb]{background-image:url(/logos/mongodb.svg)}
 .lg[data-slug=mysql]{background-image:url(/logos/mysql.svg)}
 .lg[data-slug=n8n]{background-image:url(/logos/n8n.svg)}
@@ -543,19 +543,8 @@ h1{font-size:34px;letter-spacing:-0.035em}
 .lg[data-slug=raspberrypi]{background-image:url(/logos/raspberrypi.svg)}
 .lg[data-slug=scaleway]{background-image:url(/logos/scaleway.svg)}
 .lg[data-slug=vultr]{background-image:url(/logos/vultr.svg)}
-.svc li.on .lg[data-slug=clickhouse]{background-image:url(/logos/clickhouse-on.svg)}
-.svc li.on .lg[data-slug=ghost]{background-image:url(/logos/ghost-on.svg)}
-.svc li.on .lg[data-slug=gitea]{background-image:url(/logos/gitea-on.svg)}
-.svc li.on .lg[data-slug=grafana]{background-image:url(/logos/grafana-on.svg)}
 .svc li.on .lg[data-slug=mariadb]{background-image:url(/logos/mariadb-on.svg)}
-.svc li.on .lg[data-slug=meilisearch]{background-image:url(/logos/meilisearch-on.svg)}
-.svc li.on .lg[data-slug=minio]{background-image:url(/logos/minio-on.svg)}
 .svc li.on .lg[data-slug=mongodb]{background-image:url(/logos/mongodb-on.svg)}
 .svc li.on .lg[data-slug=mysql]{background-image:url(/logos/mysql-on.svg)}
-.svc li.on .lg[data-slug=n8n]{background-image:url(/logos/n8n-on.svg)}
-.svc li.on .lg[data-slug=nextcloud]{background-image:url(/logos/nextcloud-on.svg)}
-.svc li.on .lg[data-slug=plausibleanalytics]{background-image:url(/logos/plausibleanalytics-on.svg)}
 .svc li.on .lg[data-slug=postgresql]{background-image:url(/logos/postgresql-on.svg)}
-.svc li.on .lg[data-slug=rabbitmq]{background-image:url(/logos/rabbitmq-on.svg)}
 .svc li.on .lg[data-slug=redis]{background-image:url(/logos/redis-on.svg)}
-.svc li.on .lg[data-slug=wordpress]{background-image:url(/logos/wordpress-on.svg)}
