@@ -1,6 +1,5 @@
 import { Body, Controller, Get, HttpCode, Param, Post, Req } from '@nestjs/common';
 import {
-  ApiBearerAuth,
   ApiCookieAuth,
   ApiCreatedResponse,
   ApiNoContentResponse,
@@ -34,7 +33,6 @@ const BACKUP = `${BACKUPS}/:backupId`;
  */
 @ApiTags('backups')
 @ApiCookieAuth('session')
-@ApiBearerAuth('apiToken')
 @IdentityAttemptLimit('api')
 @Controller('organizations')
 export class VolumeBackupController {

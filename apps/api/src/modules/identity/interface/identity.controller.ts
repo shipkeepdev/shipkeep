@@ -11,7 +11,6 @@ import {
 } from '@nestjs/common';
 import {
   ApiCookieAuth,
-  ApiBearerAuth,
   ApiHeader,
   ApiNoContentResponse,
   ApiOkResponse,
@@ -233,7 +232,6 @@ export class IdentityController {
   @Get('session')
   @AllowApiToken('profile.read')
   @LegalAcceptanceExempt()
-  @ApiBearerAuth('apiToken')
   @ApiCookieAuth('session')
   @ApiOkResponse({ type: CurrentSessionDto })
   async session(@Req() request: IdentityRequest): Promise<CurrentSessionDto> {

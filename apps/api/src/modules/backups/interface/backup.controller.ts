@@ -1,6 +1,5 @@
 import { Body, Controller, Get, HttpCode, Param, Post, Query, Req } from '@nestjs/common';
 import {
-  ApiBearerAuth,
   ApiCookieAuth,
   ApiCreatedResponse,
   ApiForbiddenResponse,
@@ -42,7 +41,6 @@ const PROTECTED =
 /** Backups of managed databases (ADR 0038, section 6). No route returns an archive or a key. */
 @ApiTags('backups')
 @ApiCookieAuth('session')
-@ApiBearerAuth('apiToken')
 @IdentityAttemptLimit('api')
 @Controller('organizations')
 export class BackupController {

@@ -1,6 +1,5 @@
 import { Body, Controller, Get, HttpCode, Param, Post, Query, Req } from '@nestjs/common';
 import {
-  ApiBearerAuth,
   ApiCookieAuth,
   ApiCreatedResponse,
   ApiNoContentResponse,
@@ -43,7 +42,6 @@ const APPLICATION =
 /** Releases and deployments of one application (SPEC 8 resources). */
 @ApiTags('deployments')
 @ApiCookieAuth('session')
-@ApiBearerAuth('apiToken')
 @IdentityAttemptLimit('api')
 @Controller('organizations')
 export class DeploymentController {

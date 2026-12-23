@@ -1,5 +1,5 @@
 import { Controller, Get, Param, Query, Req, Res } from '@nestjs/common';
-import { ApiBearerAuth, ApiCookieAuth, ApiOkResponse, ApiProduces, ApiTags } from '@nestjs/swagger';
+import { ApiCookieAuth, ApiOkResponse, ApiProduces, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 
 import { AllowApiToken } from '../../identity/interface/api-token-access';
@@ -19,7 +19,6 @@ import {
 
 @ApiTags('audit')
 @ApiCookieAuth('session')
-@ApiBearerAuth('apiToken')
 @IdentityAttemptLimit('api')
 @Controller('organizations')
 export class AuditController {

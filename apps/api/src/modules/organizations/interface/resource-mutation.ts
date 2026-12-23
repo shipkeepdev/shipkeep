@@ -1,5 +1,5 @@
 import { applyDecorators, HttpCode, Post } from '@nestjs/common';
-import { ApiBearerAuth, ApiCookieAuth, ApiHeader } from '@nestjs/swagger';
+import { ApiCookieAuth, ApiHeader } from '@nestjs/swagger';
 import type { Permission } from '@shipkeep/domain';
 
 import { AllowApiToken } from '../../identity/interface/api-token-access';
@@ -54,7 +54,6 @@ export function ResourceMutation(
     RequireTenant(permission, scope),
     AllowApiToken(permission),
     IdentityAttemptLimit('api'),
-    ApiBearerAuth('apiToken'),
     headers(false),
   );
 }

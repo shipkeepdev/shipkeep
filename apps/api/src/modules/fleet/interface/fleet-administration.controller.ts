@@ -1,7 +1,6 @@
 import { Body, Controller, Get, HttpCode, Param, Post, Query, Req } from '@nestjs/common';
 import {
   ApiAcceptedResponse,
-  ApiBearerAuth,
   ApiCookieAuth,
   ApiCreatedResponse,
   ApiHeader,
@@ -90,7 +89,6 @@ export class FleetAdministrationController {
   @RequireTenant('node.manage', 'organization')
   @AllowApiToken('node.manage')
   @IdentityAttemptLimit('api')
-  @ApiBearerAuth('apiToken')
   @ApiHeader({ name: 'Origin', required: false, description: 'Required for session requests.' })
   @ApiHeader({
     name: 'X-Shipkeep-CSRF',
@@ -228,7 +226,6 @@ export class FleetAdministrationController {
   @DpaAcceptanceExempt()
   @AllowApiToken('node.manage')
   @IdentityAttemptLimit('api')
-  @ApiBearerAuth('apiToken')
   @ApiHeader({ name: 'Origin', required: false, description: 'Required for session requests.' })
   @ApiHeader({
     name: 'X-Shipkeep-CSRF',
@@ -256,7 +253,6 @@ export class FleetAdministrationController {
   @RequireTenant('node.manage', 'organization')
   @AllowApiToken('node.manage')
   @IdentityAttemptLimit('api')
-  @ApiBearerAuth('apiToken')
   @ApiHeader({ name: 'Origin', required: false, description: 'Required for session requests.' })
   @ApiHeader({
     name: 'X-Shipkeep-CSRF',
@@ -348,7 +344,6 @@ export class FleetAdministrationController {
   @Get(':organizationId/nodes')
   @RequireTenant('node.manage', 'organization')
   @AllowApiToken('node.manage')
-  @ApiBearerAuth('apiToken')
   @IdentityAttemptLimit('api')
   @ApiOkResponse({ type: NodePageDto })
   async listNodes(

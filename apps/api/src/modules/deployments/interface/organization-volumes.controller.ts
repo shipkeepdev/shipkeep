@@ -1,5 +1,5 @@
 import { Controller, Get, Param, Query, Req } from '@nestjs/common';
-import { ApiBearerAuth, ApiCookieAuth, ApiOkResponse, ApiTags } from '@nestjs/swagger';
+import { ApiCookieAuth, ApiOkResponse, ApiTags } from '@nestjs/swagger';
 
 import { AllowApiToken } from '../../identity/interface/api-token-access';
 import { IdentityAttemptLimit } from '../../identity/interface/identity-rate.guard';
@@ -32,7 +32,6 @@ export class OrganizationVolumesController {
   @Get(':organizationId/volumes')
   @RequireTenant('node.manage', 'organization')
   @AllowApiToken('node.manage')
-  @ApiBearerAuth('apiToken')
   @IdentityAttemptLimit('api')
   @ApiOkResponse({ type: OrganizationVolumeListDto })
   async listOrganizationVolumes(

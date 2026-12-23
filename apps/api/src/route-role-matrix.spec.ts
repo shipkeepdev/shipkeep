@@ -1,3 +1,6 @@
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+
 import { ModulesContainer, Reflector } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import { allowsTenantAction, BEARER_GRANTS } from '@shipkeep/domain';
@@ -196,6 +199,21 @@ describe('route and role matrix', () => {
         );
       expect(route.path, route.path).not.toMatch(/\/(members|bindings|api-tokens)(\/|$)/);
     }
+  });
+
+  it('says in the contract which routes accept a token, and says it of no other', async () => {
+    const contract = JSON.parse(await readFile(join(__dirname, '../openapi.json'), 'utf8')) as {
+      paths: Record<string, Record<string, { security?: Record<string, unknown>[] }>>;
+    };
+    const documented = Object.entries(contract.paths).flatMap(([path, operations]) =>
+      Object.entries(operations)
+        .filter(([, operation]) => operation.security?.some((way) => 'apiToken' in way))
+        .map(([method]) => `${method.toUpperCase()} ${path}`),
+    );
+    const accepted = routes
+      .filter((route) => route.bearer !== undefined)
+      .map((route) => `${route.method} /api/v1${route.path.replace(/:(\w+)/g, '{$1}')}`);
+    expect(documented.sort()).toEqual(accepted.sort());
   });
 
   it('names routes that exist where a command asks for more than its route', () => {

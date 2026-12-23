@@ -1,11 +1,5 @@
 import { Body, Controller, Get, HttpCode, Param, Post, Req } from '@nestjs/common';
-import {
-  ApiBearerAuth,
-  ApiCookieAuth,
-  ApiCreatedResponse,
-  ApiOkResponse,
-  ApiTags,
-} from '@nestjs/swagger';
+import { ApiCookieAuth, ApiCreatedResponse, ApiOkResponse, ApiTags } from '@nestjs/swagger';
 import { Secret } from '@shipkeep/domain';
 
 import { ApplicationPathDto } from '../../apps/interface/application.dto';
@@ -29,7 +23,6 @@ const VOLUMES =
 /** The volumes of an application brought back from their backups (ADR 0038, section 7). */
 @ApiTags('backups')
 @ApiCookieAuth('session')
-@ApiBearerAuth('apiToken')
 @IdentityAttemptLimit('api')
 @Controller('organizations')
 export class VolumeRestoreController {

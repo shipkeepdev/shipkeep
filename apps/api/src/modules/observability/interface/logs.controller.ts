@@ -1,5 +1,5 @@
 import { BadRequestException, Controller, Get, Param, Query, Req } from '@nestjs/common';
-import { ApiBearerAuth, ApiCookieAuth, ApiOkResponse, ApiTags } from '@nestjs/swagger';
+import { ApiCookieAuth, ApiOkResponse, ApiTags } from '@nestjs/swagger';
 
 import { ApplicationPathDto } from '../../apps/interface/application.dto';
 import { DatabasePathDto } from '../../data/interface/database.dto';
@@ -26,7 +26,6 @@ const MAX_PERIOD_MS = 30 * 86_400_000;
 /** The logs of applications and databases (ADR 0029). The live view searches again from its last line's time. */
 @ApiTags('observability')
 @ApiCookieAuth('session')
-@ApiBearerAuth('apiToken')
 @IdentityAttemptLimit('api')
 @Controller('organizations')
 export class LogsController {

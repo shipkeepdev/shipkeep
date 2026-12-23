@@ -1,11 +1,5 @@
 import { Body, Controller, Get, HttpCode, Param, Post, Req } from '@nestjs/common';
-import {
-  ApiBearerAuth,
-  ApiCookieAuth,
-  ApiNoContentResponse,
-  ApiOkResponse,
-  ApiTags,
-} from '@nestjs/swagger';
+import { ApiCookieAuth, ApiNoContentResponse, ApiOkResponse, ApiTags } from '@nestjs/swagger';
 import { Secret } from '@shipkeep/domain';
 
 import { AllowApiToken } from '../../identity/interface/api-token-access';
@@ -31,7 +25,6 @@ const REGISTRIES = ':organizationId/registries';
  */
 @ApiTags('registries')
 @ApiCookieAuth('session')
-@ApiBearerAuth('apiToken')
 @IdentityAttemptLimit('api')
 @Controller('organizations')
 export class RegistryController {

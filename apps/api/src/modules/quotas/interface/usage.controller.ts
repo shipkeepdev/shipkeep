@@ -1,5 +1,5 @@
 import { Controller, Get, Param, Req } from '@nestjs/common';
-import { ApiBearerAuth, ApiCookieAuth, ApiOkResponse, ApiTags } from '@nestjs/swagger';
+import { ApiCookieAuth, ApiOkResponse, ApiTags } from '@nestjs/swagger';
 
 import { AllowApiToken } from '../../identity/interface/api-token-access';
 import { IdentityAttemptLimit } from '../../identity/interface/identity-rate.guard';
@@ -21,7 +21,6 @@ export class UsageController {
   @Get(':organizationId/usage')
   @RequireTenant('organization.read', 'organization')
   @AllowApiToken('organization.read')
-  @ApiBearerAuth('apiToken')
   @ApiOkResponse({ type: OrganizationUsageDto })
   async organizationUsage(
     @Req() request: IdentityRequest,

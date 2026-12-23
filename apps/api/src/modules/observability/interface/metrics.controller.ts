@@ -1,5 +1,5 @@
 import { Controller, Get, Param, Query, Req } from '@nestjs/common';
-import { ApiBearerAuth, ApiCookieAuth, ApiOkResponse, ApiTags } from '@nestjs/swagger';
+import { ApiCookieAuth, ApiOkResponse, ApiTags } from '@nestjs/swagger';
 
 import { ApplicationPathDto } from '../../apps/interface/application.dto';
 import { DatabasePathDto } from '../../data/interface/database.dto';
@@ -24,7 +24,6 @@ import {
 /** Charts of applications, databases, servers and the organization's requests (ADR 0024, SPEC 12). */
 @ApiTags('metrics')
 @ApiCookieAuth('session')
-@ApiBearerAuth('apiToken')
 @IdentityAttemptLimit('api')
 @Controller('organizations')
 export class MetricsController {

@@ -203,10 +203,10 @@
         },
         "security": [
           {
-            "apiToken": []
+            "session": []
           },
           {
-            "session": []
+            "apiToken": []
           }
         ],
         "tags": [
@@ -305,10 +305,10 @@
         },
         "security": [
           {
-            "apiToken": []
+            "session": []
           },
           {
-            "session": []
+            "apiToken": []
           }
         ],
         "tags": [
@@ -364,10 +364,10 @@
         },
         "security": [
           {
-            "apiToken": []
+            "session": []
           },
           {
-            "session": []
+            "apiToken": []
           }
         ],
         "tags": [
@@ -2463,10 +2463,10 @@
         },
         "security": [
           {
-            "apiToken": []
+            "session": []
           },
           {
-            "session": []
+            "apiToken": []
           }
         ],
         "tags": [
@@ -2548,10 +2548,10 @@
         },
         "security": [
           {
-            "apiToken": []
+            "session": []
           },
           {
-            "session": []
+            "apiToken": []
           }
         ],
         "tags": [
@@ -2640,10 +2640,10 @@
         },
         "security": [
           {
-            "apiToken": []
+            "session": []
           },
           {
-            "session": []
+            "apiToken": []
           }
         ],
         "tags": [
@@ -2687,10 +2687,10 @@
         },
         "security": [
           {
-            "apiToken": []
+            "session": []
           },
           {
-            "session": []
+            "apiToken": []
           }
         ],
         "tags": [
@@ -2728,10 +2728,10 @@
         },
         "security": [
           {
-            "apiToken": []
+            "session": []
           },
           {
-            "session": []
+            "apiToken": []
           }
         ],
         "tags": [
@@ -3121,10 +3121,10 @@
         },
         "security": [
           {
-            "apiToken": []
+            "session": []
           },
           {
-            "session": []
+            "apiToken": []
           }
         ],
         "tags": [
@@ -3185,10 +3185,10 @@
         },
         "security": [
           {
-            "apiToken": []
+            "session": []
           },
           {
-            "session": []
+            "apiToken": []
           }
         ],
         "tags": [
@@ -3260,10 +3260,10 @@
         },
         "security": [
           {
-            "apiToken": []
+            "session": []
           },
           {
-            "session": []
+            "apiToken": []
           }
         ],
         "tags": [
@@ -3335,10 +3335,10 @@
         },
         "security": [
           {
-            "apiToken": []
+            "session": []
           },
           {
-            "session": []
+            "apiToken": []
           }
         ],
         "tags": [
@@ -3417,10 +3417,10 @@
         },
         "security": [
           {
-            "apiToken": []
+            "session": []
           },
           {
-            "session": []
+            "apiToken": []
           }
         ],
         "tags": [
@@ -3486,10 +3486,10 @@
         },
         "security": [
           {
-            "apiToken": []
+            "session": []
           },
           {
-            "session": []
+            "apiToken": []
           }
         ],
         "tags": [
@@ -3558,10 +3558,10 @@
         },
         "security": [
           {
-            "apiToken": []
+            "session": []
           },
           {
-            "session": []
+            "apiToken": []
           }
         ],
         "tags": [
@@ -3620,10 +3620,10 @@
         },
         "security": [
           {
-            "apiToken": []
+            "session": []
           },
           {
-            "session": []
+            "apiToken": []
           }
         ],
         "tags": [
@@ -3686,10 +3686,10 @@
         },
         "security": [
           {
-            "apiToken": []
+            "session": []
           },
           {
-            "session": []
+            "apiToken": []
           }
         ],
         "tags": [
@@ -3760,10 +3760,10 @@
         },
         "security": [
           {
-            "apiToken": []
+            "session": []
           },
           {
-            "session": []
+            "apiToken": []
           }
         ],
         "tags": [
@@ -3835,10 +3835,10 @@
         },
         "security": [
           {
-            "apiToken": []
+            "session": []
           },
           {
-            "session": []
+            "apiToken": []
           }
         ],
         "tags": [
@@ -3910,10 +3910,10 @@
         },
         "security": [
           {
-            "apiToken": []
+            "session": []
           },
           {
-            "session": []
+            "apiToken": []
           }
         ],
         "tags": [
@@ -3979,10 +3979,10 @@
         },
         "security": [
           {
-            "apiToken": []
+            "session": []
           },
           {
-            "session": []
+            "apiToken": []
           }
         ],
         "tags": [
@@ -4055,10 +4055,10 @@
         },
         "security": [
           {
-            "apiToken": []
+            "session": []
           },
           {
-            "session": []
+            "apiToken": []
           }
         ],
         "tags": [
@@ -4121,10 +4121,10 @@
         },
         "security": [
           {
-            "apiToken": []
+            "session": []
           },
           {
-            "session": []
+            "apiToken": []
           }
         ],
         "tags": [
@@ -4187,10 +4187,10 @@
         },
         "security": [
           {
-            "apiToken": []
+            "session": []
           },
           {
-            "session": []
+            "apiToken": []
           }
         ],
         "tags": [
@@ -4251,10 +4251,10 @@
         },
         "security": [
           {
-            "apiToken": []
+            "session": []
           },
           {
-            "session": []
+            "apiToken": []
           }
         ],
         "tags": [
@@ -4326,10 +4326,10 @@
         },
         "security": [
           {
-            "apiToken": []
+            "session": []
           },
           {
-            "session": []
+            "apiToken": []
           }
         ],
         "tags": [
@@ -4401,10 +4401,10 @@
         },
         "security": [
           {
-            "apiToken": []
+            "session": []
           },
           {
-            "session": []
+            "apiToken": []
           }
         ],
         "tags": [
@@ -4476,10 +4476,10 @@
         },
         "security": [
           {
-            "apiToken": []
+            "session": []
           },
           {
-            "session": []
+            "apiToken": []
           }
         ],
         "tags": [
@@ -4542,10 +4542,10 @@
         },
         "security": [
           {
-            "apiToken": []
+            "session": []
           },
           {
-            "session": []
+            "apiToken": []
           }
         ],
         "tags": [
@@ -4608,10 +4608,10 @@
         },
         "security": [
           {
-            "apiToken": []
+            "session": []
           },
           {
-            "session": []
+            "apiToken": []
           }
         ],
         "tags": [
@@ -4674,10 +4674,10 @@
         },
         "security": [
           {
-            "apiToken": []
+            "session": []
           },
           {
-            "session": []
+            "apiToken": []
           }
         ],
         "tags": [
@@ -4740,10 +4740,10 @@
         },
         "security": [
           {
-            "apiToken": []
+            "session": []
           },
           {
-            "session": []
+            "apiToken": []
           }
         ],
         "tags": [
@@ -4809,10 +4809,10 @@
         },
         "security": [
           {
-            "apiToken": []
+            "session": []
           },
           {
-            "session": []
+            "apiToken": []
           }
         ],
         "tags": [
@@ -4884,10 +4884,10 @@
         },
         "security": [
           {
-            "apiToken": []
+            "session": []
           },
           {
-            "session": []
+            "apiToken": []
           }
         ],
         "tags": [
@@ -4950,10 +4950,10 @@
         },
         "security": [
           {
-            "apiToken": []
+            "session": []
           },
           {
-            "session": []
+            "apiToken": []
           }
         ],
         "tags": [
@@ -5037,10 +5037,10 @@
         },
         "security": [
           {
-            "apiToken": []
+            "session": []
           },
           {
-            "session": []
+            "apiToken": []
           }
         ],
         "tags": [
@@ -5103,10 +5103,10 @@
         },
         "security": [
           {
-            "apiToken": []
+            "session": []
           },
           {
-            "session": []
+            "apiToken": []
           }
         ],
         "tags": [
@@ -5427,10 +5427,10 @@
         },
         "security": [
           {
-            "apiToken": []
+            "session": []
           },
           {
-            "session": []
+            "apiToken": []
           }
         ],
         "tags": [
@@ -5503,10 +5503,10 @@
         },
         "security": [
           {
-            "apiToken": []
+            "session": []
           },
           {
-            "session": []
+            "apiToken": []
           }
         ],
         "tags": [
@@ -5831,9 +5831,6 @@
         },
         "security": [
           {
-            "apiToken": []
-          },
-          {
             "session": []
           }
         ],
@@ -5888,10 +5885,10 @@
         },
         "security": [
           {
-            "apiToken": []
+            "session": []
           },
           {
-            "session": []
+            "apiToken": []
           }
         ],
         "tags": [
@@ -5953,10 +5950,10 @@
         },
         "security": [
           {
-            "apiToken": []
+            "session": []
           },
           {
-            "session": []
+            "apiToken": []
           }
         ],
         "tags": [
@@ -6020,10 +6017,10 @@
         },
         "security": [
           {
-            "apiToken": []
+            "session": []
           },
           {
-            "session": []
+            "apiToken": []
           }
         ],
         "tags": [
@@ -6058,9 +6055,6 @@
           }
         },
         "security": [
-          {
-            "apiToken": []
-          },
           {
             "session": []
           }
@@ -6108,10 +6102,10 @@
         },
         "security": [
           {
-            "apiToken": []
+            "session": []
           },
           {
-            "session": []
+            "apiToken": []
           }
         ],
         "tags": [
@@ -6192,9 +6186,6 @@
         },
         "security": [
           {
-            "apiToken": []
-          },
-          {
             "session": []
           }
         ],
@@ -6258,10 +6249,10 @@
         },
         "security": [
           {
-            "apiToken": []
+            "session": []
           },
           {
-            "session": []
+            "apiToken": []
           }
         ],
         "tags": [
@@ -6324,10 +6315,10 @@
         },
         "security": [
           {
-            "apiToken": []
+            "session": []
           },
           {
-            "session": []
+            "apiToken": []
           }
         ],
         "tags": [
@@ -6390,10 +6381,10 @@
         },
         "security": [
           {
-            "apiToken": []
+            "session": []
           },
           {
-            "session": []
+            "apiToken": []
           }
         ],
         "tags": [
@@ -6466,10 +6457,10 @@
         },
         "security": [
           {
-            "apiToken": []
+            "session": []
           },
           {
-            "session": []
+            "apiToken": []
           }
         ],
         "tags": [
@@ -6551,9 +6542,6 @@
         },
         "security": [
           {
-            "apiToken": []
-          },
-          {
             "session": []
           }
         ],
@@ -6627,10 +6615,10 @@
         },
         "security": [
           {
-            "apiToken": []
+            "session": []
           },
           {
-            "session": []
+            "apiToken": []
           }
         ],
         "tags": [
@@ -8728,10 +8716,10 @@
         },
         "security": [
           {
-            "apiToken": []
+            "session": []
           },
           {
-            "session": []
+            "apiToken": []
           }
         ],
         "tags": [
@@ -8793,10 +8781,10 @@
         },
         "security": [
           {
-            "apiToken": []
+            "session": []
           },
           {
-            "session": []
+            "apiToken": []
           }
         ],
         "tags": [
@@ -8852,10 +8840,10 @@
         },
         "security": [
           {
-            "apiToken": []
+            "session": []
           },
           {
-            "session": []
+            "apiToken": []
           }
         ],
         "tags": [
@@ -8890,9 +8878,6 @@
           }
         },
         "security": [
-          {
-            "apiToken": []
-          },
           {
             "session": []
           }
@@ -8948,10 +8933,10 @@
         },
         "security": [
           {
-            "apiToken": []
+            "session": []
           },
           {
-            "session": []
+            "apiToken": []
           }
         ],
         "tags": [
@@ -9013,10 +8998,10 @@
         },
         "security": [
           {
-            "apiToken": []
+            "session": []
           },
           {
-            "session": []
+            "apiToken": []
           }
         ],
         "tags": [
@@ -9070,10 +9055,10 @@
         },
         "security": [
           {
-            "apiToken": []
+            "session": []
           },
           {
-            "session": []
+            "apiToken": []
           }
         ],
         "tags": [
@@ -9136,10 +9121,10 @@
         },
         "security": [
           {
-            "apiToken": []
+            "session": []
           },
           {
-            "session": []
+            "apiToken": []
           }
         ],
         "tags": [
@@ -9212,10 +9197,10 @@
         },
         "security": [
           {
-            "apiToken": []
+            "session": []
           },
           {
-            "session": []
+            "apiToken": []
           }
         ],
         "tags": [
@@ -9297,10 +9282,10 @@
         },
         "security": [
           {
-            "apiToken": []
+            "session": []
           },
           {
-            "session": []
+            "apiToken": []
           }
         ],
         "tags": [
@@ -9363,10 +9348,10 @@
         },
         "security": [
           {
-            "apiToken": []
+            "session": []
           },
           {
-            "session": []
+            "apiToken": []
           }
         ],
         "tags": [
@@ -9429,10 +9414,10 @@
         },
         "security": [
           {
-            "apiToken": []
+            "session": []
           },
           {
-            "session": []
+            "apiToken": []
           }
         ],
         "tags": [
@@ -9495,10 +9480,10 @@
         },
         "security": [
           {
-            "apiToken": []
+            "session": []
           },
           {
-            "session": []
+            "apiToken": []
           }
         ],
         "tags": [
@@ -9561,10 +9546,10 @@
         },
         "security": [
           {
-            "apiToken": []
+            "session": []
           },
           {
-            "session": []
+            "apiToken": []
           }
         ],
         "tags": [
@@ -9637,10 +9622,10 @@
         },
         "security": [
           {
-            "apiToken": []
+            "session": []
           },
           {
-            "session": []
+            "apiToken": []
           }
         ],
         "tags": [
@@ -9713,10 +9698,10 @@
         },
         "security": [
           {
-            "apiToken": []
+            "session": []
           },
           {
-            "session": []
+            "apiToken": []
           }
         ],
         "tags": [
@@ -9789,10 +9774,10 @@
         },
         "security": [
           {
-            "apiToken": []
+            "session": []
           },
           {
-            "session": []
+            "apiToken": []
           }
         ],
         "tags": [
@@ -9870,10 +9855,10 @@
         },
         "security": [
           {
-            "apiToken": []
+            "session": []
           },
           {
-            "session": []
+            "apiToken": []
           }
         ],
         "tags": [
@@ -9951,10 +9936,10 @@
         },
         "security": [
           {
-            "apiToken": []
+            "session": []
           },
           {
-            "session": []
+            "apiToken": []
           }
         ],
         "tags": [
@@ -10014,9 +9999,6 @@
         },
         "security": [
           {
-            "apiToken": []
-          },
-          {
             "session": []
           }
         ],
@@ -10067,9 +10049,6 @@
           }
         },
         "security": [
-          {
-            "apiToken": []
-          },
           {
             "session": []
           }
@@ -10221,10 +10200,10 @@
         },
         "security": [
           {
-            "apiToken": []
+            "session": []
           },
           {
-            "session": []
+            "apiToken": []
           }
         ],
         "tags": [
@@ -10374,10 +10353,10 @@
         },
         "security": [
           {
-            "apiToken": []
+            "session": []
           },
           {
-            "session": []
+            "apiToken": []
           }
         ],
         "tags": [
@@ -10480,10 +10459,10 @@
         },
         "security": [
           {
-            "apiToken": []
+            "session": []
           },
           {
-            "session": []
+            "apiToken": []
           }
         ],
         "tags": [
@@ -10586,10 +10565,10 @@
         },
         "security": [
           {
-            "apiToken": []
+            "session": []
           },
           {
-            "session": []
+            "apiToken": []
           }
         ],
         "tags": [

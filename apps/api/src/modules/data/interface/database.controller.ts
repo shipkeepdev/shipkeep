@@ -1,7 +1,6 @@
 import { Body, Controller, Get, HttpCode, Param, Post, Req } from '@nestjs/common';
 import {
   ApiAcceptedResponse,
-  ApiBearerAuth,
   ApiCookieAuth,
   ApiCreatedResponse,
   ApiOkResponse,
@@ -48,7 +47,6 @@ const BACKUP = DATABASES.replace(/databases$/, 'backups/:backupId');
 /** Managed databases (ADR 0038). No route returns a password, and none publishes a port. */
 @ApiTags('databases')
 @ApiCookieAuth('session')
-@ApiBearerAuth('apiToken')
 @IdentityAttemptLimit('api')
 @Controller('organizations')
 export class DatabaseController {

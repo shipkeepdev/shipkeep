@@ -1,6 +1,5 @@
 import { Body, Controller, Get, HttpCode, Param, Post, Req } from '@nestjs/common';
 import {
-  ApiBearerAuth,
   ApiCookieAuth,
   ApiCreatedResponse,
   ApiNoContentResponse,
@@ -47,7 +46,6 @@ export class BackupTargetController {
   @Get(TARGETS)
   @RequireTenant('organization.update', 'organization')
   @AllowApiToken('organization.update')
-  @ApiBearerAuth('apiToken')
   @ApiOkResponse({ type: BackupTargetsListDto })
   async listBackupTargets(
     @Req() request: IdentityRequest,

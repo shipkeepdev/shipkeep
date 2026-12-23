@@ -1,11 +1,5 @@
 import { Body, Controller, HttpCode, Param, Post, Req } from '@nestjs/common';
-import {
-  ApiBearerAuth,
-  ApiCookieAuth,
-  ApiCreatedResponse,
-  ApiHeader,
-  ApiTags,
-} from '@nestjs/swagger';
+import { ApiCookieAuth, ApiCreatedResponse, ApiHeader, ApiTags } from '@nestjs/swagger';
 
 import { AllowApiToken } from '../../identity/interface/api-token-access';
 import { IdentityAttemptLimit } from '../../identity/interface/identity-rate.guard';
@@ -27,7 +21,6 @@ import {
  */
 @ApiTags('confirmations')
 @ApiCookieAuth('session')
-@ApiBearerAuth('apiToken')
 @Controller('organizations')
 export class ConfirmationController {
   constructor(private readonly commands: ConfirmationCommands) {}

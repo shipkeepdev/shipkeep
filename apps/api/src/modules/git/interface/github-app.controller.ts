@@ -1,11 +1,5 @@
 import { Body, Controller, Get, HttpCode, Param, Post, Req } from '@nestjs/common';
-import {
-  ApiBearerAuth,
-  ApiCookieAuth,
-  ApiCreatedResponse,
-  ApiOkResponse,
-  ApiTags,
-} from '@nestjs/swagger';
+import { ApiCookieAuth, ApiCreatedResponse, ApiOkResponse, ApiTags } from '@nestjs/swagger';
 import { Secret } from '@shipkeep/domain';
 
 import { AllowApiToken } from '../../identity/interface/api-token-access';
@@ -52,7 +46,6 @@ export class GithubAppController {
   @Get(`${APP}/repositories`)
   @RequireTenant('organization.read', 'organization')
   @AllowApiToken('organization.read')
-  @ApiBearerAuth('apiToken')
   @ApiOkResponse({ type: GithubRepositoriesDto })
   listGithubRepositories(
     @Req() request: IdentityRequest,
@@ -64,7 +57,6 @@ export class GithubAppController {
   @Get(APP)
   @RequireTenant('organization.read', 'organization')
   @AllowApiToken('organization.read')
-  @ApiBearerAuth('apiToken')
   @ApiOkResponse({ type: GithubAppStatusDto })
   async getGithubApp(
     @Req() request: IdentityRequest,

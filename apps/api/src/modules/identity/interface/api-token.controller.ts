@@ -11,7 +11,6 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import {
-  ApiBearerAuth,
   ApiCookieAuth,
   ApiCreatedResponse,
   ApiHeader,
@@ -129,7 +128,6 @@ export class ApiTokenController {
  * else here.
  */
 @ApiTags('api-tokens')
-@ApiBearerAuth('apiToken')
 @Controller('auth/api-token')
 export class CurrentApiTokenController {
   constructor(private readonly commands: ApiTokenCommands) {}

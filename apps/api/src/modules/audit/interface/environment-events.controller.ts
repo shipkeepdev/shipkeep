@@ -2,7 +2,6 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 import { Controller, Get, Headers, HttpStatus, Param, Req, Res } from '@nestjs/common';
 import {
-  ApiBearerAuth,
   ApiCookieAuth,
   ApiHeader,
   ApiOkResponse,
@@ -32,7 +31,6 @@ export class EventStreamPathDto {
 
 @ApiTags('events')
 @ApiCookieAuth('session')
-@ApiBearerAuth('apiToken')
 @IdentityAttemptLimit('api')
 @Controller('organizations')
 export class EnvironmentEventsController {

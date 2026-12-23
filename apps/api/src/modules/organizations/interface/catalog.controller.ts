@@ -1,5 +1,5 @@
 import { Controller, Get, Param, Query, Req } from '@nestjs/common';
-import { ApiBearerAuth, ApiCookieAuth, ApiOkResponse, ApiTags } from '@nestjs/swagger';
+import { ApiCookieAuth, ApiOkResponse, ApiTags } from '@nestjs/swagger';
 
 import { AllowApiToken } from '../../identity/interface/api-token-access';
 import { IdentityAttemptLimit } from '../../identity/interface/identity-rate.guard';
@@ -43,7 +43,6 @@ export class CatalogController {
   @Get(':organizationId')
   @RequireTenant('organization.read', 'organization')
   @AllowApiToken('organization.read')
-  @ApiBearerAuth('apiToken')
   @ApiOkResponse({ type: OrganizationDto })
   async getOrganization(
     @Req() request: IdentityRequest,
@@ -67,7 +66,6 @@ export class CatalogController {
   @Get(':organizationId/projects/:projectId')
   @RequireTenant('project.read', 'project')
   @AllowApiToken('project.read')
-  @ApiBearerAuth('apiToken')
   @ApiOkResponse({ type: ProjectDto })
   async getProject(
     @Req() request: IdentityRequest,
@@ -89,7 +87,6 @@ export class CatalogController {
   @Get(':organizationId/projects/:projectId/environments/:environmentId')
   @RequireTenant('environment.read', 'environment')
   @AllowApiToken('environment.read')
-  @ApiBearerAuth('apiToken')
   @ApiOkResponse({ type: EnvironmentDto })
   async getEnvironment(
     @Req() request: IdentityRequest,

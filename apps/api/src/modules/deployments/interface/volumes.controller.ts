@@ -1,11 +1,5 @@
 import { Body, Controller, Get, HttpCode, Param, Post, Req } from '@nestjs/common';
-import {
-  ApiAcceptedResponse,
-  ApiBearerAuth,
-  ApiCookieAuth,
-  ApiOkResponse,
-  ApiTags,
-} from '@nestjs/swagger';
+import { ApiAcceptedResponse, ApiCookieAuth, ApiOkResponse, ApiTags } from '@nestjs/swagger';
 import { Secret } from '@shipkeep/domain';
 
 import { AllowApiToken } from '../../identity/interface/api-token-access';
@@ -28,7 +22,6 @@ const VOLUMES = ':organizationId/projects/:projectId/environments/:environmentId
 /** The volumes of one environment, and the removal of one with its data (ADR 0038, section 8). */
 @ApiTags('volumes')
 @ApiCookieAuth('session')
-@ApiBearerAuth('apiToken')
 @IdentityAttemptLimit('api')
 @Controller('organizations')
 export class VolumesController {
