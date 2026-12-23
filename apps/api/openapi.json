@@ -5698,6 +5698,55 @@
         ]
       }
     },
+    "/api/v1/organizations/{organizationId}/repository-proposals": {
+      "post": {
+        "operationId": "proposeFromRepository",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RepositoryProposalRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "What the repository holds and, for one of its applications, the shipkeep.yml proposed. Nothing is written.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepositoryProposalsDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "apiToken": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "applications"
+        ]
+      }
+    },
     "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/applications/{applicationId}/repository/connect": {
       "post": {
         "operationId": "connectRepository",
@@ -15383,6 +15432,246 @@
         "required": [
           "items",
           "truncated"
+        ]
+      },
+      "RepositoryProposalRequestDto": {
+        "type": "object",
+        "properties": {
+          "installationId": {
+            "type": "number",
+            "description": "An installation of the organization's GitHub App that reaches the repository."
+          },
+          "repositoryId": {
+            "type": "number",
+            "description": "GitHub's identifier of the repository."
+          },
+          "branch": {
+            "type": "string",
+            "maxLength": 255,
+            "description": "The repository's default branch when absent."
+          },
+          "directory": {
+            "type": "string",
+            "maxLength": 255,
+            "description": "The directory of the application, from the root of the repository; empty for it."
+          },
+          "dockerfile": {
+            "type": "string",
+            "maxLength": 255,
+            "description": "One of the Dockerfiles of that directory, when it has several."
+          },
+          "projectId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "With environmentId, where the application will go: `deploy.run` is needed there. Without them, `project.create` is."
+          },
+          "environmentId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "installationId",
+          "repositoryId"
+        ]
+      },
+      "RepositoryCandidateDto": {
+        "type": "object",
+        "properties": {
+          "directory": {
+            "type": "string",
+            "description": "From the root of the repository, empty for the root."
+          },
+          "configured": {
+            "type": "boolean",
+            "description": "It has a shipkeep.yml, which is used as it is."
+          },
+          "language": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What it would be built as."
+          },
+          "dockerfiles": {
+            "description": "Its Dockerfiles, from its directory; 5 at most.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "directory",
+          "configured",
+          "language",
+          "dockerfiles"
+        ]
+      },
+      "RepositoryProposedBuildDto": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "dockerfile",
+              "railpack"
+            ]
+          },
+          "context": {
+            "type": "string"
+          },
+          "dockerfile": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "RepositoryProposalDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "configPath": {
+            "type": "string",
+            "description": "Where its shipkeep.yml goes."
+          },
+          "build": {
+            "description": "Null when it has no Dockerfile and its language is not proposed yet.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RepositoryProposedBuildDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "dockerfiles": {
+            "description": "The Dockerfiles to choose from, when none is the obvious one.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "language": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ports": {
+            "description": "One is proposed, several are a choice, none is a question.",
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "portVariable": {
+            "type": "boolean",
+            "description": "Whether `env.PORT` goes with `run.port`."
+          },
+          "commandUnknown": {
+            "type": "boolean",
+            "description": "Nothing says how it starts: `run.command` is to be asked."
+          },
+          "variables": {
+            "description": "The names in the example of its environment, never their values.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "volumes": {
+            "description": "The paths its image keeps data at.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "leftOut": {
+            "type": "number",
+            "description": "Names and paths that shipkeep.yml cannot hold."
+          },
+          "config": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "The shipkeep.yml proposed, as JSON (SPEC 2), without what is still to be asked."
+          }
+        },
+        "required": [
+          "name",
+          "configPath",
+          "build",
+          "dockerfiles",
+          "language",
+          "ports",
+          "portVariable",
+          "commandUnknown",
+          "variables",
+          "volumes",
+          "leftOut",
+          "config"
+        ]
+      },
+      "RepositoryProposalsDto": {
+        "type": "object",
+        "properties": {
+          "repository": {
+            "type": "string",
+            "description": "`owner/name`."
+          },
+          "branch": {
+            "type": "string"
+          },
+          "commitSha": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{40}$",
+            "description": "The head of the branch: everything was read at this commit."
+          },
+          "whole": {
+            "type": "boolean",
+            "description": "False when the repository is too large to be listed: only its root was looked at."
+          },
+          "candidates": {
+            "description": "At most 20, the nearest to the root first.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RepositoryCandidateDto"
+            }
+          },
+          "leftOut": {
+            "type": "number",
+            "description": "Applications found beyond those."
+          },
+          "compose": {
+            "type": "boolean",
+            "description": "A Compose file was seen, which nothing deploys yet."
+          },
+          "proposal": {
+            "description": "For the directory asked for, or the only application. Null when there is a choice to make, nothing to propose, or a shipkeep.yml already.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RepositoryProposalDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "repository",
+          "branch",
+          "commitSha",
+          "whole",
+          "candidates",
+          "leftOut",
+          "compose",
+          "proposal"
         ]
       },
       "DomainCertificateDto": {

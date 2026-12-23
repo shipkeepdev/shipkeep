@@ -39,7 +39,7 @@ describe('proposalFor', () => {
       volumes: ['/data', '/var/data'],
       leftOut: 1,
     });
-    const config = configOf(proposal, 3000);
+    const config = configOf(proposal);
     expect(config).toEqual({
       version: 1,
       name: 'api',
@@ -68,6 +68,9 @@ describe('proposalFor', () => {
       variables: ['TOKEN'],
     });
     expect(configOf(proposal, 4000)).toMatchObject({ run: { port: 4000 }, env: { PORT: '4000' } });
+    // Nothing says which of several ports is the right one, so none is written.
+    expect(configOf({ ...proposal, ports: [80, 443] })).not.toHaveProperty('run');
+    expect(configOf({ ...proposal, ports: [] })).not.toHaveProperty('env.PORT');
   });
 
   it('asks how it starts only when Railpack would not know', () => {

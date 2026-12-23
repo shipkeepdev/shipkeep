@@ -128,10 +128,13 @@ export function proposalFor(
 }
 
 /**
- * The file as it is first shown, once the port is known: every variable a secret, since what is
- * written in a repository stays in its history (ADR 0039).
+ * The file as it is first shown: every variable a secret, since what is written in a repository
+ * stays in its history (ADR 0039). Without a port of its own to propose, it has none yet.
  */
-export function configOf(proposal: Proposal, port: number): ShipkeepConfig {
+export function configOf(
+  proposal: Proposal,
+  port = proposal.ports.length === 1 ? proposal.ports[0] : undefined,
+): ShipkeepConfig {
   const names = new Set<string>();
   const volumes = proposal.volumes.map((path) => {
     const base = applicationName(path.split('/').filter(Boolean).at(-1) ?? 'data').slice(0, 36);
@@ -144,8 +147,8 @@ export function configOf(proposal: Proposal, port: number): ShipkeepConfig {
     version: 1,
     name: proposal.name,
     ...(proposal.build ? { build: { ...proposal.build } } : {}),
-    run: { port },
-    ...(proposal.portVariable ? { env: { PORT: String(port) } } : {}),
+    ...(port === undefined ? {} : { run: { port } }),
+    ...(port !== undefined && proposal.portVariable ? { env: { PORT: String(port) } } : {}),
     ...(proposal.variables.length ? { secrets: [...proposal.variables] } : {}),
     ...(volumes.length ? { volumes } : {}),
   };

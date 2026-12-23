@@ -2312,6 +2312,22 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/v1/organizations/{organizationId}/repository-proposals": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        readonly post: operations["proposeFromRepository"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/v1/organizations/{organizationId}/settings": {
         readonly parameters: {
             readonly query?: never;
@@ -4397,6 +4413,16 @@ export type components = {
         readonly ReplicaListDto: {
             readonly items: readonly components["schemas"]["ReplicaDto"][];
         };
+        readonly RepositoryCandidateDto: {
+            /** @description It has a shipkeep.yml, which is used as it is. */
+            readonly configured: boolean;
+            /** @description From the root of the repository, empty for the root. */
+            readonly directory: string;
+            /** @description Its Dockerfiles, from its directory; 5 at most. */
+            readonly dockerfiles: readonly string[];
+            /** @description What it would be built as. */
+            readonly language: string | null;
+        };
         readonly RepositoryConfigChangeDto: {
             /** @description blobSha of the file the change was made against. Another one answers 409 config_file_changed. */
             readonly blobSha: string;
@@ -4462,6 +4488,74 @@ export type components = {
             readonly items: readonly components["schemas"]["RepositoryConnectionDto"][];
             /** @description True when the list stopped at 500. */
             readonly truncated: boolean;
+        };
+        readonly RepositoryProposalDto: {
+            /** @description Null when it has no Dockerfile and its language is not proposed yet. */
+            readonly build: components["schemas"]["RepositoryProposedBuildDto"] | null;
+            /** @description Nothing says how it starts: `run.command` is to be asked. */
+            readonly commandUnknown: boolean;
+            /** @description The shipkeep.yml proposed, as JSON (SPEC 2), without what is still to be asked. */
+            readonly config: {
+                readonly [key: string]: unknown;
+            };
+            /** @description Where its shipkeep.yml goes. */
+            readonly configPath: string;
+            /** @description The Dockerfiles to choose from, when none is the obvious one. */
+            readonly dockerfiles: readonly string[];
+            readonly language: string | null;
+            /** @description Names and paths that shipkeep.yml cannot hold. */
+            readonly leftOut: number;
+            readonly name: string;
+            /** @description One is proposed, several are a choice, none is a question. */
+            readonly ports: readonly number[];
+            /** @description Whether `env.PORT` goes with `run.port`. */
+            readonly portVariable: boolean;
+            /** @description The names in the example of its environment, never their values. */
+            readonly variables: readonly string[];
+            /** @description The paths its image keeps data at. */
+            readonly volumes: readonly string[];
+        };
+        readonly RepositoryProposalRequestDto: {
+            /** @description The repository's default branch when absent. */
+            readonly branch?: string;
+            /** @description The directory of the application, from the root of the repository; empty for it. */
+            readonly directory?: string;
+            /** @description One of the Dockerfiles of that directory, when it has several. */
+            readonly dockerfile?: string;
+            /** Format: uuid */
+            readonly environmentId?: string;
+            /** @description An installation of the organization's GitHub App that reaches the repository. */
+            readonly installationId: number;
+            /**
+             * Format: uuid
+             * @description With environmentId, where the application will go: `deploy.run` is needed there. Without them, `project.create` is.
+             */
+            readonly projectId?: string;
+            /** @description GitHub's identifier of the repository. */
+            readonly repositoryId: number;
+        };
+        readonly RepositoryProposalsDto: {
+            readonly branch: string;
+            /** @description At most 20, the nearest to the root first. */
+            readonly candidates: readonly components["schemas"]["RepositoryCandidateDto"][];
+            /** @description The head of the branch: everything was read at this commit. */
+            readonly commitSha: string;
+            /** @description A Compose file was seen, which nothing deploys yet. */
+            readonly compose: boolean;
+            /** @description Applications found beyond those. */
+            readonly leftOut: number;
+            /** @description For the directory asked for, or the only application. Null when there is a choice to make, nothing to propose, or a shipkeep.yml already. */
+            readonly proposal: components["schemas"]["RepositoryProposalDto"] | null;
+            /** @description `owner/name`. */
+            readonly repository: string;
+            /** @description False when the repository is too large to be listed: only its root was looked at. */
+            readonly whole: boolean;
+        };
+        readonly RepositoryProposedBuildDto: {
+            readonly context?: string;
+            readonly dockerfile?: string;
+            /** @enum {string} */
+            readonly type: "dockerfile" | "railpack";
         };
         readonly RequestAccountConfirmationDto: {
             /** @enum {string} */
@@ -9157,6 +9251,32 @@ export interface operations {
                     readonly [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    readonly proposeFromRepository: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly organizationId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["RepositoryProposalRequestDto"];
+            };
+        };
+        readonly responses: {
+            /** @description What the repository holds and, for one of its applications, the shipkeep.yml proposed. Nothing is written. */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["RepositoryProposalsDto"];
+                };
             };
         };
     };

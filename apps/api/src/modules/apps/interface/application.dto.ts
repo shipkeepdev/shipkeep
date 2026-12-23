@@ -9,12 +9,18 @@ import {
   Max,
   MaxLength,
   Min,
+  ValidateIf,
 } from 'class-validator';
 
 import type { Application } from '../domain/application';
 
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-7[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const SHA256 = /^[0-9a-f]{64}$/;
+/** Validates a property when one of these is in the body, null included. */
+const given =
+  (...names: string[]) =>
+  (body: object): boolean =>
+    names.some((name) => (body as Record<string, unknown>)[name] !== undefined);
 
 export class ApplicationEnvironmentPathDto {
   @ApiProperty({ format: 'uuid' }) @Length(36, 36) @Matches(UUID) organizationId!: string;
@@ -77,6 +83,147 @@ export class ApplicationRepositoryDto {
 
 export class OrganizationPathDto {
   @ApiProperty({ format: 'uuid' }) @Length(36, 36) @Matches(UUID) organizationId!: string;
+}
+
+export class RepositoryProposalRequestDto {
+  @ApiProperty({
+    description: "An installation of the organization's GitHub App that reaches the repository.",
+  })
+  @IsInt()
+  @Min(1)
+  @Max(Number.MAX_SAFE_INTEGER)
+  installationId!: number;
+  @ApiProperty({ description: "GitHub's identifier of the repository." })
+  @IsInt()
+  @Min(1)
+  @Max(Number.MAX_SAFE_INTEGER)
+  repositoryId!: number;
+  @ApiPropertyOptional({
+    maxLength: 255,
+    description: "The repository's default branch when absent.",
+  })
+  @ValidateIf(given('branch'))
+  @IsString()
+  @Length(1, 255)
+  branch?: string;
+  @ApiPropertyOptional({
+    maxLength: 255,
+    description: 'The directory of the application, from the root of the repository; empty for it.',
+  })
+  @ValidateIf(given('directory'))
+  @IsString()
+  @MaxLength(255)
+  directory?: string;
+  @ApiPropertyOptional({
+    maxLength: 255,
+    description: 'One of the Dockerfiles of that directory, when it has several.',
+  })
+  @ValidateIf(given('dockerfile'))
+  @IsString()
+  @Length(1, 255)
+  dockerfile?: string;
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description:
+      'With environmentId, where the application will go: `deploy.run` is needed there. Without them, `project.create` is.',
+  })
+  @ValidateIf(given('projectId', 'environmentId'))
+  @Length(36, 36)
+  @Matches(UUID)
+  projectId?: string;
+  @ApiPropertyOptional({ format: 'uuid' })
+  @ValidateIf(given('projectId', 'environmentId'))
+  @Length(36, 36)
+  @Matches(UUID)
+  environmentId?: string;
+}
+
+/** An application found in a repository (ADR 0039). */
+export class RepositoryCandidateDto {
+  @ApiProperty({ description: 'From the root of the repository, empty for the root.' })
+  directory!: string;
+  @ApiProperty({ description: 'It has a shipkeep.yml, which is used as it is.' })
+  configured!: boolean;
+  @ApiProperty({ type: String, nullable: true, description: 'What it would be built as.' })
+  language!: string | null;
+  @ApiProperty({ type: [String], description: 'Its Dockerfiles, from its directory; 5 at most.' })
+  dockerfiles!: readonly string[];
+}
+
+export class RepositoryProposedBuildDto {
+  @ApiProperty({ enum: ['dockerfile', 'railpack'] }) type!: 'dockerfile' | 'railpack';
+  @ApiPropertyOptional() context?: string;
+  @ApiPropertyOptional() dockerfile?: string;
+}
+
+/** What was found for one application. What is not known is empty, to be asked. */
+export class RepositoryProposalDto {
+  @ApiProperty() name!: string;
+  @ApiProperty({ description: 'Where its shipkeep.yml goes.' }) configPath!: string;
+  @ApiProperty({
+    type: RepositoryProposedBuildDto,
+    nullable: true,
+    description: 'Null when it has no Dockerfile and its language is not proposed yet.',
+  })
+  build!: RepositoryProposedBuildDto | null;
+  @ApiProperty({
+    type: [String],
+    description: 'The Dockerfiles to choose from, when none is the obvious one.',
+  })
+  dockerfiles!: readonly string[];
+  @ApiProperty({ type: String, nullable: true }) language!: string | null;
+  @ApiProperty({
+    type: [Number],
+    description: 'One is proposed, several are a choice, none is a question.',
+  })
+  ports!: readonly number[];
+  @ApiProperty({ description: 'Whether `env.PORT` goes with `run.port`.' }) portVariable!: boolean;
+  @ApiProperty({ description: 'Nothing says how it starts: `run.command` is to be asked.' })
+  commandUnknown!: boolean;
+  @ApiProperty({
+    type: [String],
+    description: 'The names in the example of its environment, never their values.',
+  })
+  variables!: readonly string[];
+  @ApiProperty({ type: [String], description: 'The paths its image keeps data at.' })
+  volumes!: readonly string[];
+  @ApiProperty({ description: 'Names and paths that shipkeep.yml cannot hold.' }) leftOut!: number;
+  @ApiProperty({
+    type: 'object',
+    additionalProperties: true,
+    description: 'The shipkeep.yml proposed, as JSON (SPEC 2), without what is still to be asked.',
+  })
+  config!: object;
+}
+
+export class RepositoryProposalsDto {
+  @ApiProperty({ description: '`owner/name`.' }) repository!: string;
+  @ApiProperty() branch!: string;
+  @ApiProperty({
+    pattern: '^[0-9a-f]{40}$',
+    description: 'The head of the branch: everything was read at this commit.',
+  })
+  commitSha!: string;
+  @ApiProperty({
+    description:
+      'False when the repository is too large to be listed: only its root was looked at.',
+  })
+  whole!: boolean;
+  @ApiProperty({
+    type: [RepositoryCandidateDto],
+    description: 'At most 20, the nearest to the root first.',
+  })
+  candidates!: readonly RepositoryCandidateDto[];
+  @ApiProperty({ description: 'Applications found beyond those.' }) leftOut!: number;
+  @ApiProperty({ description: 'A Compose file was seen, which nothing deploys yet.' })
+  compose!: boolean;
+  @ApiProperty({
+    type: RepositoryProposalDto,
+    nullable: true,
+    description:
+      'For the directory asked for, or the only application. Null when there is a choice to make, nothing to propose, or a shipkeep.yml already.',
+  })
+  proposal!: RepositoryProposalDto | null;
 }
 
 /** A Git application, and whether the organization's GitHub App still reaches it (#844). */

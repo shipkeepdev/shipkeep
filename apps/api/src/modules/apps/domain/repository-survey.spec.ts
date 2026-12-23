@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { surveyRepository } from './repository-survey';
+import { candidateAt, surveyRepository } from './repository-survey';
 
 const directories = (files: string[]): string[] =>
   surveyRepository(files).candidates.map((candidate) => candidate.directory);
@@ -92,5 +92,19 @@ describe('surveyRepository', () => {
     const started = performance.now();
     expect(surveyRepository(files).candidates).toHaveLength(20);
     expect(performance.now() - started).toBeLessThan(5000);
+  });
+
+  it('finds the application of a directory that was typed, however deep', () => {
+    const files = ['a/b/c/d/e/f/package.json', 'a/b/c/d/e/f/.env.example', 'tests/web/Dockerfile'];
+    expect(surveyRepository(files).candidates).toEqual([]);
+    expect(candidateAt(files, 'a/b/c/d/e/f')).toMatchObject({
+      directory: 'a/b/c/d/e/f',
+      language: 'node',
+      envExample: '.env.example',
+    });
+    expect(candidateAt(files, 'tests/web')?.dockerfiles).toEqual(['Dockerfile']);
+    // Not the start of a name, not an application, not a name the file can hold.
+    for (const directory of ['a/b/c/d/e/', 'a/b/c/d/e', 'test', '../a', '/a', 'a//b', '.'])
+      expect(candidateAt(files, directory)).toBeUndefined();
   });
 });

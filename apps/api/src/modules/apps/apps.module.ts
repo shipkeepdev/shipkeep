@@ -14,6 +14,7 @@ import { ApplicationCommands } from './application/application-commands';
 import { ConfigChangeOperation } from './application/config-change-operation';
 import { RepositoryConfigs } from './application/repository-configs';
 import { RepositoryConnections } from './application/repository-connections';
+import { RepositoryProposalQueries } from './application/repository-proposals';
 import { ApplicationConfirmationTarget } from './application/application-confirmation-target';
 import { DomainCertificates } from './application/domain-certificates';
 import { EnvironmentClone } from './application/environment-clone';
@@ -47,6 +48,7 @@ import { ApplicationController } from './interface/application.controller';
     ApplicationCommands,
     RepositoryConfigs,
     RepositoryConnections,
+    RepositoryProposalQueries,
     ConfigChangeOperation,
     EnvironmentClone,
     ApplicationConfirmationTarget,

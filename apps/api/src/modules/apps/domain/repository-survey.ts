@@ -82,6 +82,20 @@ interface Directory {
   readonly dockerfiles: string[];
 }
 
+/**
+ * The application of a directory the user typed, wherever it is: beyond those listed, or deeper.
+ * Undefined when the directory holds none, or has a name `shipkeep.yml` cannot hold.
+ */
+export function candidateAt(files: Iterable<string>, directory: string): Candidate | undefined {
+  if (!nameable(directory)) return undefined;
+  const prefix = directory === '' ? '' : `${directory}/`;
+  const own = function* (): Generator<string> {
+    for (const path of files) if (path.startsWith(prefix)) yield path.slice(prefix.length);
+  };
+  const found = surveyRepository(own()).candidates.find((candidate) => candidate.directory === '');
+  return found && { ...found, directory };
+}
+
 /** `files` are the paths of the repository's regular files, never of a link or a submodule. */
 export function surveyRepository(files: Iterable<string>): Survey {
   const directories = new Map<string, Directory>();

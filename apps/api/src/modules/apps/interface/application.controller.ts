@@ -18,6 +18,7 @@ import { ApplicationCommands } from '../application/application-commands';
 import { ApplicationReplayInterceptor } from './application-replay.interceptor';
 import { RepositoryConfigs } from '../application/repository-configs';
 import { RepositoryConnections } from '../application/repository-connections';
+import { RepositoryProposalQueries } from '../application/repository-proposals';
 import { EnvironmentClone } from '../application/environment-clone';
 import type { ApplicationTarget } from '../domain/application';
 
@@ -37,6 +38,8 @@ import {
   RepositoryConfigDto,
   RepositoryConfigPreviewDto,
   RepositoryConnectionListDto,
+  RepositoryProposalRequestDto,
+  RepositoryProposalsDto,
   UpdateApplicationConfigDto,
   WrittenConfigChangeDto,
 } from './application.dto';
@@ -56,6 +59,7 @@ export class ApplicationController {
     private readonly environments: EnvironmentClone,
     private readonly repositoryConfigs: RepositoryConfigs,
     private readonly connections: RepositoryConnections,
+    private readonly proposals: RepositoryProposalQueries,
   ) {}
   /**
    * A new environment with the same settings and a copy of each application's configuration, not
@@ -158,6 +162,44 @@ export class ApplicationController {
         connected: item.connected,
       })),
       truncated,
+    };
+  }
+
+  /**
+   * Looks at a repository to deploy it without writing a `shipkeep.yml` first (ADR 0039). Browser
+   * sessions only, as the creation that follows.
+   */
+  @Post(':organizationId/repository-proposals')
+  @HttpCode(200)
+  // `project.create`, or `deploy.run` on the environment of the body, is checked inside.
+  @RequireTenant('organization.read', 'organization')
+  @ApiOkResponse({
+    type: RepositoryProposalsDto,
+    description:
+      'What the repository holds and, for one of its applications, the shipkeep.yml proposed. Nothing is written.',
+  })
+  async proposeFromRepository(
+    @Req() request: IdentityRequest,
+    @Param() path: OrganizationPathDto,
+    @Body() body: RepositoryProposalRequestDto,
+  ): Promise<RepositoryProposalsDto> {
+    const { projectId, environmentId, ...repository } = body;
+    const { organizationId } = path;
+    const { candidates, ...answer } = await this.proposals.propose(
+      resourceContext(request),
+      projectId !== undefined && environmentId !== undefined
+        ? { organizationId, projectId, environmentId }
+        : { organizationId },
+      repository,
+    );
+    return {
+      ...answer,
+      candidates: candidates.map(({ directory, configured, language, dockerfiles }) => ({
+        directory,
+        configured,
+        language,
+        dockerfiles,
+      })),
     };
   }
 
