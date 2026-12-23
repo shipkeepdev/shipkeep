@@ -66,6 +66,7 @@
     },
     "@angular/build:unit-test": {
       "cache": true,
+      "dependsOn": ["^build"],
       "inputs": ["default", "^production"]
     }
   },

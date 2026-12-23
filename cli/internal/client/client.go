@@ -21,7 +21,8 @@ import (
 
 const (
 	requestTimeout = 30 * time.Second
-	// Largest response read; every answer this CLI expects is far smaller.
+	// Largest response read, unless Accepting says otherwise; every other answer this CLI expects is
+	// far smaller.
 	maxResponseBytes = 4 << 20
 )
 
@@ -45,6 +46,8 @@ type Client struct {
 	token   secret.String
 	program Program
 	http    *http.Client
+	// largest is the most bytes of an answer that are read.
+	largest int64
 }
 
 // ParseURL checks a control plane address. The token travels with every request, so plain HTTP is
@@ -85,6 +88,7 @@ func New(base *url.URL, token secret.String, program Program) *Client {
 		base:    base,
 		token:   token,
 		program: program,
+		largest: maxResponseBytes,
 		http: &http.Client{
 			Transport: transport(),
 			// Never follow a redirect: it could carry the token elsewhere, and the API sends none.
@@ -93,6 +97,14 @@ func New(base *url.URL, token secret.String, program Program) *Client {
 			},
 		},
 	}
+}
+
+// Accepting returns the same client for answers of up to largest bytes, for a route whose own bound is
+// above the usual one.
+func (c *Client) Accepting(largest int64) *Client {
+	other := *c
+	other.largest = largest
+	return &other
 }
 
 // Origin is the address of the control plane, which its web interface shares with the API.
@@ -183,11 +195,11 @@ func (c *Client) Do(ctx context.Context, method, path string, body, out any) err
 	}
 	defer func() { _ = response.Body.Close() }()
 
-	data, err := io.ReadAll(io.LimitReader(response.Body, maxResponseBytes+1))
+	data, err := io.ReadAll(io.LimitReader(response.Body, c.largest+1))
 	if err != nil {
 		return fmt.Errorf("%w: its answer was cut short: %w", errUnreachable, err)
 	}
-	if len(data) > maxResponseBytes {
+	if int64(len(data)) > c.largest {
 		return ErrTooLarge
 	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
@@ -202,7 +214,7 @@ func (c *Client) Do(ctx context.Context, method, path string, body, out any) err
 	return nil
 }
 
-// ErrTooLarge is an answer of more than maxResponseBytes, which is never read. A list asked for with a
+// ErrTooLarge is an answer of more bytes than the client accepts, which is never read. A list asked for with a
 // smaller limit may fit.
 var ErrTooLarge = errors.New("the answer from the control plane is too large")
 
