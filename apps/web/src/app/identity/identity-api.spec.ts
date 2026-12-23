@@ -282,6 +282,12 @@ describe('requestProblem', () => {
     );
   });
 
+  it('says that a role is in the way when a new token is refused a permission', () => {
+    const refused = new IdentityRequestError(403, 0, { code: 'api_token_permission_denied' });
+    expect(refused.message).toContain('Your role does not allow one of these permissions');
+    expect(new IdentityRequestError(403).message).toContain('not permitted for your account');
+  });
+
   it('keeps the quota a refusal names, and only a known one (ADR 0037)', () => {
     expect(
       requestProblem({ code: 'quota_exceeded', details: { quota: 'servers', limit: 3, used: 3 } }),

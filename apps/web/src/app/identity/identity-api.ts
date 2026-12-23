@@ -271,6 +271,9 @@ const DEPLOYMENT_REFUSALS: Readonly<Record<string, string>> = {
     "The registry no longer holds this release's image. The next deployment builds a new one.",
 };
 
+/** A new token was refused a permission: the API gives no more than its maker's role does there. */
+const TOKEN_REFUSED = 'api_token_permission_denied';
+
 function refusalText(status: number, problem?: RequestProblem): string {
   if (problem?.code === EMAIL_NOT_CONFIGURED)
     return 'This installation sends no email: its administrator creates accounts and resets passwords.';
@@ -282,6 +285,8 @@ function refusalText(status: number, problem?: RequestProblem): string {
   if (deployment) return deployment;
   if ((problem?.code === QUOTA_EXCEEDED || problem?.code === 'rate_limited') && problem.quota)
     return QUOTA_REFUSALS[problem.quota];
+  if (problem?.code === TOKEN_REFUSED)
+    return 'Your role does not allow one of these permissions there. Clear those that change something, or ask an administrator.';
   if (status === 0) return 'Connection lost. You can retry this request.';
   if (status === 401) return 'Your credentials could not be verified.';
   if (status === 403) return 'This action is not permitted for your account.';

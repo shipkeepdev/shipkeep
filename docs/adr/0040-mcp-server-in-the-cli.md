@@ -95,7 +95,7 @@ This lowers the risk and does not remove it. The scopes of the token are the lim
 ### 7. The audit log
 
 - The CLI sends a header, `Shipkeep-Client`, with `cli` or `mcp`. For a request made with a token, the control plane records it with each audit event as `through`, and the audit page shows it. Any other value is ignored.
-- **It is a statement, not a proof.** Who holds a token can send either value, or none. What is proven is the token, and it is why the guide recommends one for each assistant: its name in the audit log then says who acted.
+- **It is a statement, not a proof.** Who holds a token can send either value, or none. What is proven is the token, and it is why the guide recommends one for each assistant: the token that the audit log records then says who acted, and it can be revoked alone.
 
 ### 8. The SDK
 
@@ -105,7 +105,8 @@ The [official Go SDK](https://github.com/modelcontextprotocol/go-sdk), `v1.9.1`:
 
 - An assistant deploys, explains a failure and rolls back, without a new service to host, a new port or a new way to sign in.
 - A person still gives the secrets, creates projects and environments, and deletes.
-- An assistant that follows a hostile text can do what its token can: at worst, deploy something in the environments it reaches. It cannot delete, nor change who has access.
+- An assistant that follows a hostile text can do what its token can: with these tools, at worst, deploy something in the environments it reaches. It cannot delete, nor change who has access.
+- An assistant that can run commands can also use the token with the rest of the CLI. `deploy.run` then allows more than the tools do: stopping an application or a database, a maintenance, the size and the password of a database. `--env` and `--read-only` do not limit that, only the token's scopes do. The guide says it.
 - The assistant's program sees what the tools answer. With a hosted model, configurations and logs leave the user's machine. The guide says it.
 - THREAT_MODEL gains two threats: a text that instructs the assistant, and a token that an assistant's program keeps in clear.
 

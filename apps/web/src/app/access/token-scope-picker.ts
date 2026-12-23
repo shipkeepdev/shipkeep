@@ -77,7 +77,10 @@ const ABOVE: readonly { permission: Permission; level: Level; label: string }[] 
   },
 ];
 
-/** What the tools of `shipkeep mcp` use (ADR 0040): none sets a secret or deletes anything. */
+/**
+ * What the tools of `shipkeep mcp` use (ADR 0040): none sets a secret or deletes anything. Only
+ * list_servers needs more, `node.manage`, which can also remove a server: it is left out.
+ */
 const ASSISTANT: ReadonlySet<Permission> = new Set<Permission>([
   'environment.read',
   'deploy.run',
@@ -165,6 +168,11 @@ const ASSISTANT: ReadonlySet<Permission> = new Set<Permission>([
               @if (forAssistant()) {
                 {{
                   'Selected. For an assistant that only reads, clear “Change applications and deploy them”.'
+                    | t
+                }}
+              } @else if (tiedAway()) {
+                {{
+                  'Tied to its project, a token cannot read the repositories your organization connected: an assistant then deploys only what runs an image, or exists already.'
                     | t
                 }}
               }
@@ -280,13 +288,15 @@ export class TokenScopePicker {
   protected readonly available = computed(() =>
     PERMISSIONS.filter((item) => item.level === this.level()),
   );
-  /** A token tied to its project stays inside it: the API refuses it any reading of the organization. */
-  protected readonly above = computed(() => {
-    const below = LEVELS.slice(0, LEVELS.indexOf(this.level()));
-    return ABOVE.filter(
-      (item) => below.includes(item.level) && !(this.bound() && item.level === 'organization'),
-    );
-  });
+  /**
+   * Only for an environment, where the work is. A token tied to its project stays inside it: the API
+   * refuses it any reading of the organization.
+   */
+  protected readonly above = computed(() =>
+    this.level() === 'environment'
+      ? ABOVE.filter((item) => !(this.bound() && item.level === 'organization'))
+      : [],
+  );
   /**
    * What the other levels would offer, and the choice above that leads there: a token made for a
    * project shows that deploying needs an environment instead (one tester missed it).
@@ -308,6 +318,10 @@ export class TokenScopePicker {
       !this.bound() &&
       this.ticked().size === ASSISTANT.size &&
       [...this.ticked()].every((permission) => ASSISTANT.has(permission)),
+  );
+  /** Tying the token took away a reading that was chosen: it is said, since its box is gone too. */
+  protected readonly tiedAway = computed(
+    () => this.bound() && this.ticked().has('organization.read'),
   );
   private readonly grant = computed((): TokenGrant => {
     const organizationId = this.organizationId();

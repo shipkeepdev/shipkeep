@@ -411,6 +411,10 @@ export const FR: Readonly<Record<string, string>> = {
   'What its restore in place replaced stays on a detached volume. The page of its environment lists it until someone deletes it.':
     "Ce que sa restauration en place a remplacé reste sur un volume détaché. La page de son environnement le liste jusqu'à ce que quelqu'un le supprime.",
   'Select what an AI assistant needs': "Cocher ce qu'il faut à un assistant IA",
+  'Tied to its project, a token cannot read the repositories your organization connected: an assistant then deploys only what runs an image, or exists already.':
+    'Lié à son projet, un jeton ne peut pas lire les dépôts que votre organisation a connectés : un assistant ne déploie alors que ce qui lance une image, ou qui existe déjà.',
+  'Your role does not allow one of these permissions there. Clear those that change something, or ask an administrator.':
+    'Votre rôle ne permet pas ici une de ces permissions. Décochez celles qui modifient quelque chose, ou demandez à un administrateur.',
   'Selected. For an assistant that only reads, clear “Change applications and deploy them”.':
     "C'est coché. Pour un assistant qui ne fait que lire, décochez « Modifier les applications et les déployer ».",
   'See it there': "L'y voir",

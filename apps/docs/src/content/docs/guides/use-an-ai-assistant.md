@@ -7,17 +7,17 @@ sidebar:
 
 The `shipkeep` CLI holds a server for the [Model Context Protocol](https://modelcontextprotocol.io) (MCP), which most coding assistants speak. Yours can then deploy the project you are working on, say why a deployment failed, and return to the release before.
 
-It runs on your machine, started by the assistant's program, and does only what the API token you give it allows. It never deletes anything, and never sees or sets the value of a secret.
+It runs on your machine, started by the assistant's program, and does only what the API token you give it allows. None of its tools deletes anything, and none gives or takes the value of a secret.
 
 :::note[What has been tested]
-The command comes with the first release after `v0.1.0-beta.7`. It is tested as a whole against a real control plane and its database, in continuous integration. It has not been used by an assistant on a real server yet. The [README](https://github.com/shipkeepdev/shipkeep#what-works-today) keeps this status up to date.
+The command comes with the first release after `v0.1.0-beta.7`. The program is tested against a real control plane and its database in continuous integration, and what reads GitHub against a stand-in. It has not been used by an assistant on a real server yet. The [README](https://github.com/shipkeepdev/shipkeep#what-works-today) keeps this status up to date.
 :::
 
 ## 1. Make a token for it
 
 Open your account page, then **API tokens**, and create one for this assistant alone.
 
-1. **Token name.** The assistant's name: the audit log shows it beside each thing it does.
+1. **Token name.** The assistant's name. With a token of its own, you can stop this assistant without stopping the others.
 2. **Access.** Your organization, then a project, then one environment. Start with one that serves nobody, such as `staging`.
 3. **Permissions.** Choose **Select what an AI assistant needs**. It selects four rights: read and change the applications of this environment, and read its project and your organization. For an assistant that only reads, clear _Change applications and deploy them_.
 
@@ -61,7 +61,7 @@ Other programs take the same command in a configuration file, whose place their 
 }
 ```
 
-Two flags, added after `mcp`, keep it to less than its token allows: `--env` with the identifier of one environment, and `--read-only`.
+Two flags, added after `mcp`, keep these tools to less than the token allows: `--env` with the identifier of one environment, and `--read-only`. They do not limit the token itself.
 
 ## 4. Ask
 
@@ -86,16 +86,17 @@ When the application needs a secret, the assistant names it, with the command an
 - **Create a project, an environment or a server, or change who has access.**
 - **Write to your repository.** You push, with your own rights.
 
-The [decision record](https://github.com/shipkeepdev/shipkeep/blob/main/docs/adr/0040-mcp-server-in-the-cli.md) lists its 17 tools.
+The [decision record](https://github.com/shipkeepdev/shipkeep/blob/main/docs/adr/0040-mcp-server-in-the-cli.md) lists its 17 tools. One of them, which lists your servers, needs a right that can also remove them: the selection leaves it out.
 
 ## What to know before you use it
 
-- **A text can mislead an assistant.** Logs, build output and repositories can hold words written by strangers, and an assistant may take them for instructions. Shipkeep marks such text as data, which lowers the risk and does not remove it. What holds is the token: at worst, the assistant deploys something in the environments that it reaches.
+- **A text can mislead an assistant.** Logs, build output and repositories can hold words written by strangers, and an assistant may take them for instructions. Shipkeep marks such text as data, which lowers the risk and does not remove it. What holds is the token: with these tools, at worst, the assistant deploys something in the environments that it reaches.
+- **An assistant that can run commands has all of the token.** Most coding assistants can. After `shipkeep login`, they can also run the rest of the CLI, and `--read-only` changes nothing to that. With _Change applications and deploy them_, that includes stopping an application or a database of this environment, and changing a database's size or password. It does not include deleting them or their data. For an assistant that should only read, clear this right on the token.
 - **What it reads leaves your machine** when its model runs elsewhere: configurations, names and logs.
 - **Its program decides what to ask you.** Shipkeep says which tools replace what runs, and most programs then ask before they use one. Do not allow these without being asked.
 
 ## See what it did, and stop it
 
-The audit log shows the token's name and **assistant (MCP)** for each thing it changed. The program says that by itself: only the token is proven.
+The audit log shows **assistant (MCP)** for each thing it changed, and the identifier of its token in the details. The program says that it is an assistant by itself: only the token is proven.
 
 To stop it at once, revoke the token on your account page.

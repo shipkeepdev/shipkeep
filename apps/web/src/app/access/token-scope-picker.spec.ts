@@ -115,12 +115,7 @@ describe('token scope picker', () => {
       'audit.read',
     ]);
     await choose('token-project', PROJECT);
-    expect(offered()).toEqual([
-      'project.read',
-      'project.update',
-      'environment.create',
-      'organization.read',
-    ]);
+    expect(offered()).toEqual(['project.read', 'project.update', 'environment.create']);
     await choose('token-environment', ENV);
     expect(offered()).toEqual([
       'environment.read',
@@ -223,6 +218,32 @@ describe('token scope picker', () => {
     expect(said()).toBe('');
   });
 
+  it('says what an assistant loses when its token is tied to the project', async () => {
+    const said = () => element().querySelector('#token-assistant-selected')?.textContent.trim();
+    const select = async () => {
+      element().querySelector<HTMLButtonElement>('#token-assistant')?.click();
+      await settle();
+    };
+    await create();
+    await choose('token-organization', ORG);
+    await choose('token-project', PROJECT);
+    await choose('token-environment', ENV);
+    await tick('token-bound');
+    expect(said()).toBe('');
+    await select();
+    expect(said()).toContain('cannot read the repositories');
+    expect(grant()?.scopes.map((scope) => scope.permission)).toEqual([
+      'environment.read',
+      'deploy.run',
+      'project.read',
+    ]);
+    // Untied, it is what an assistant needs; tied again after that, it is said again.
+    await tick('token-bound');
+    expect(said()).toContain('Selected.');
+    await tick('token-bound');
+    expect(said()).toContain('cannot read the repositories');
+  });
+
   it('ties the token to a project only on request, and forgets that with the project', async () => {
     await create();
     await choose('token-organization', ORG);
@@ -275,12 +296,7 @@ describe('token scope picker', () => {
     await create({ organizationId: ORG, projectId: PROJECT, environmentId: missing });
     expect(shown('token-environment')).toBe('All environments');
     expect(element().textContent).toContain('The linked environment is no longer available.');
-    expect(offered()).toEqual([
-      'project.read',
-      'project.update',
-      'environment.create',
-      'organization.read',
-    ]);
+    expect(offered()).toEqual(['project.read', 'project.update', 'environment.create']);
     await tick('token-permission-project.read');
     expect(grant()).toEqual({
       scopes: [{ permission: 'project.read', organizationId: ORG, projectId: PROJECT }],
