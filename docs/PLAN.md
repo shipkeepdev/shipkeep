@@ -365,11 +365,11 @@ What anyone needs to run Shipkeep for other people ([ADR 0037](adr/0037-shipkeep
 - [ ] **M3.9 One-click deployment** (C + W). Depends: M3.1, M3.6. Issue #927. [ADR 0039](adr/0039-one-click-deployment-from-a-repository.md) holds the design.
   - [x] **M3.9a** The detection: a repository's paths and a few of its files in, a proposed `shipkeep.yml` out. Pure, bounded, tested with hostile repositories.
   - [x] **M3.9b** GitHub: a bounded reading of the tree, and the creation of a file. The proposal over HTTP.
-  - [ ] **M3.9c** Servers: a domain for applications, a suggested public address, a live check of the DNS record. The API is done; the server's page is left.
+  - [x] **M3.9c** Servers: a domain for applications, a suggested public address, a live check of the DNS record.
   - [x] **M3.9d** `auto_domain`: the schema and both validators, the labels, the routes and their TLS mode.
   - [x] **M3.9e** A TCP check of `run.port` for an application with a route and no health check, and a failure that names the port that answers.
   - [x] **M3.9f** The operation that creates the project, the environment, the application and its file, then deploys that commit. Writing the file again after a refusal or a closed pull request.
-  - [ ] **M3.9g** The screen: what was found, what is left to fill in, one confirmation.
+  - [x] **M3.9g** The screen: what was found, what is left to fill in, one confirmation. On the application's page, what became of the proposed file.
   - [ ] **M3.9h** Documentation and acceptance.
 - [ ] **M3.10 MCP server in the CLI** (C). Depends: M3.9. Issue #928. [ADR 0040](adr/0040-mcp-server-in-the-cli.md) holds the design.
   - [x] **M3.10a** The API: a token reads its own scopes, the list of servers and a proposed configuration accept a token, and the audit log says what came through the CLI or through an assistant.

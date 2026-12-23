@@ -1,22 +1,21 @@
 ---
 title: Deploy from GitHub
-description: Connect the organization's GitHub App, build an application from its repository with a Dockerfile, Railpack or Nixpacks, and deploy each push to its branch.
+description: Connect GitHub, choose a repository, and deploy it with one confirmation. Shipkeep proposes the shipkeep.yml, then deploys each push to its branch.
 sidebar:
   order: 1
 ---
 
-An application created from a GitHub repository takes its `shipkeep.yml` from that repository. Shipkeep builds its image from the repository, deploys each push to its branch, and writes a change made in the web UI back to the repository, as a pull request or a commit.
+Choose a repository: Shipkeep reads it, proposes the `shipkeep.yml` it lacks, and deploys it. The file then lives in the repository. Shipkeep builds the image from there, deploys each push to the branch, and writes a change made in the web UI back, as a pull request or a commit.
 
 :::note[What has been tested]
-On real servers, with github.com itself: the organization's App created and installed, a public and a private repository built with their Dockerfile, a push that deploys, and the state shown on the commit. Railpack and Nixpacks have built in continuous integration only, and a pull request opened from the web UI has been tested against a stand-in for GitHub. The [README](https://github.com/shipkeepdev/shipkeep#what-works-today) keeps this status up to date.
+On real servers, with github.com itself: the organization's App created and installed, a public and a private repository built with their Dockerfile, a push that deploys, and the state shown on the commit. Railpack and Nixpacks have built in continuous integration only. The proposed `shipkeep.yml`, and pull requests opened by Shipkeep, have been tested in a browser against a stand-in for GitHub. The [README](https://github.com/shipkeepdev/shipkeep#what-works-today) keeps this status up to date.
 :::
 
 ## Before you start
 
 - The control plane answers on a public name, with HTTPS: GitHub sends each push to it.
-- You are an owner of the organization, to connect GitHub. Creating an application from a repository and deploying it then need the right to deploy to its environment, as for any application.
-- A project and an environment exist, as in [First deployment](/start/first-deployment/#1-create-a-project-and-an-environment), and a server is `ready`.
-- The servers have the builder, which the installer adds. A server installed before `v0.1.0-alpha.8` gets it with `--migrate yes`, as [Upgrade](/start/install/#upgrade) says; until then a build there fails with "The server's builder does not answer".
+- You are an owner of the organization, to connect GitHub. Deploying a repository then needs the right to create a project, or to deploy to the environment you choose.
+- A server is `ready`, and has the builder, which the installer adds. A server installed before `v0.1.0-alpha.8` gets it with `--migrate yes`, as [Upgrade](/start/install/#upgrade) says; until then a build there fails with "The server's builder does not answer".
 
 GitHub is the only Git provider for now. GitLab, Gitea and Bitbucket are planned.
 
@@ -28,9 +27,50 @@ Each organization has its own private GitHub App, which reads only the repositor
 2. Select **Create the GitHub App**, and confirm on GitHub. GitHub then sends you back to Shipkeep, which keeps the App's keys encrypted.
 3. Select **Install on repositories**, and choose on GitHub the repositories to deploy from. They then appear under **Repositories**.
 
-## 2. Put a `shipkeep.yml` in the repository
+## 2. Choose the repository
 
-The file names the application and says how to build it:
+Open **Applications**, then **New application**. Under **GitHub repository**, select **Choose a repository**, then the one to deploy. Shipkeep reads it through GitHub's API: nothing is cloned, and nothing in it runs. The page then shows what it found:
+
+- **The build.** The repository's `Dockerfile`. Without one, [Railpack](https://railpack.com) builds an application in a language it knows, such as Node.js, Python or Go.
+- **The port**, from `EXPOSE` in the Dockerfile. When it names several, choose the one visitors reach.
+- **The variables** that `.env.example` names. Its values are never read into Shipkeep.
+- **The files to keep**, from `VOLUME` in the Dockerfile: they go in a [volume](/guides/application-volumes/), which survives each deployment.
+
+When a repository has several applications, choose the one to deploy, and come back for the others. A Compose file is not deployed yet.
+
+If the directory has a `shipkeep.yml`, it is used as it is, and only the secrets it names are asked for.
+
+## 3. Answer what is left
+
+**What happens next** lists what is missing before **Deploy** can be selected.
+
+- **Variables.** Each is a **Secret**, kept encrypted in Shipkeep, a **Plain value**, written in `shipkeep.yml`, the connection string of a [database](/guides/databases/) of the environment, or **Left out**. **Paste a .env** fills them in at once: it is read in your browser, and sent only when you deploy.
+- **Where it goes.** An existing project and environment, or new ones. A new environment deploys each push at once, unless you turn **Deploy each push** off: an administrator then deploys each one.
+- **How the file is written.** Shipkeep proposes a `shipkeep.yml`, which **See the file** shows. By default it opens a pull request that adds it. A new project can choose **A commit on the branch** instead.
+
+## 4. Deploy it
+
+Select **Deploy**. The project, the environment and the application are created, the file is written on GitHub, and its commit is deployed. You do not need to merge the pull request first. The deployment's page opens:
+
+1. **Build**: the replicas are placed on servers with room for them, then the server of the first one fetches the repository at that commit, builds the image in a rootless BuildKit, and pushes it to the installation's registry. The page shows the build's output as it runs; later, **Details** on the application's **Deployments** tab opens it again.
+2. The replicas start, are checked, and take the traffic, as in [First deployment](/start/first-deployment/#3-deploy-it). If nothing answers on the port, the deployment fails, and names the port that does answer when it is a usual one.
+
+A build reaches public addresses only. When it fails, the deployment says why, and the release before it keeps serving.
+
+Until the pull request is merged, the application's page says so, because a push deploys nothing yet. If somebody closes it, or if GitHub refuses the change, the page says why, shows the file to copy, and can open another pull request.
+
+## Its address
+
+An application deployed this way asks for an address (`auto_domain` in its `shipkeep.yml`), unless you turn **Public address** off.
+
+- **HTTPS, under your own domain.** On the server's page, **Domain for applications**, then **Set**. Type a domain such as `apps.example.com`, create the one wildcard record it shows at your DNS provider, and select **Check and save**. Each application of that server then answers at its own name under it, and Caddy obtains the certificate.
+- **Plain HTTP, to try it.** Without that domain, it answers on a test address made from the server's public address, through the public service [sslip.io](https://sslip.io). Nothing is encrypted there: use it for tests only.
+
+Both need the server's **Public address**, which its page suggests and an administrator confirms. To use a name of your own for one application, see [Give it a domain](/start/first-deployment/#4-give-it-a-domain).
+
+## A `shipkeep.yml` of your own
+
+You can write the file yourself, before or after:
 
 ```yaml
 version: 1
@@ -50,26 +90,11 @@ run:
 - `build.args` are passed to the build. They are not secrets: their values are in the file.
 - `build.type: image` works too: the application then runs the image the file names, and builds nothing.
 
-The [reference](/reference/shipkeep-yml/) lists every field.
-
-## 3. Create the application
-
-1. Open **Applications**, then **New application**. Choose the environment in the list at the top, then **GitHub repository** and **Configure**. The form **From a GitHub repository** opens alone.
-2. Choose the **Repository**. The **Branch** is its default branch, and **Path of shipkeep.yml** is `shipkeep.yml`: change them if your file is elsewhere.
-3. Select **Create and deploy**. Shipkeep reads the file at the head of the branch and checks it.
-
-## 4. Deploy it
-
-Creating the application deploys it at once, and that deployment's page opens. It deploys the commit the file was read at. To deploy again later, select **Application** on that page, then **Deploy** on the application's page:
-
-1. **Build**: the replicas are placed on servers with room for them, then the server of the first one fetches the repository at that commit, builds the image in a rootless BuildKit, and pushes it to the installation's registry. The deployment's page shows the build's output as it runs; later, **Details** on the application's **Deployments** tab opens it again.
-2. The replicas start, are checked, and take the traffic, as in [First deployment](/start/first-deployment/#3-deploy-it).
-
-A build reaches public addresses only. When it fails, the deployment says why, and the release before it keeps serving.
+The [reference](/reference/shipkeep-yml/) lists every field. For a file with another name, choose the project and the environment, open **The application is in another directory**, then select **Give its path**.
 
 ## 5. Deploy on every push
 
-From then on, a push to the branch deploys it. Shipkeep asks GitHub for the head of the branch, reads its `shipkeep.yml`, and deploys that commit, so an older push that arrives late deploys nothing.
+Once the branch has the file, a push to it deploys the application. Shipkeep asks GitHub for the head of the branch, reads its `shipkeep.yml`, and deploys that commit, so an older push that arrives late deploys nothing.
 
 - In a protected environment, a push deploys nothing by itself: an administrator deploys the commit with **Deploy**.
 - While the application is in maintenance, a push deploys nothing either, even in an environment that is not protected. Leaving maintenance serves the same release again: select **Deploy** afterwards to deploy the pushed commit.

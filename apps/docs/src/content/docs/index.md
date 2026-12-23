@@ -36,7 +36,7 @@ The agent runs a closed list of typed actions, such as building or pulling an im
      port: 80
    ```
 
-   Or keep the file in a GitHub repository, with `build.type: dockerfile`, `railpack` or `nixpacks`, and Shipkeep builds the image from it.
+   Or choose a GitHub repository: Shipkeep proposes the file, with `build.type: dockerfile` or `railpack`, and builds the image from the repository.
 
 3. [Deploy it](/start/first-deployment/) from the web UI or with the `shipkeep` CLI, or [from GitHub](/guides/deploy-from-github/) on every push, then follow each step until it is live.
 

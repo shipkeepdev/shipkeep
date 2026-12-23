@@ -3,7 +3,7 @@ title: First deployment
 description: Create a project and an environment, deploy a container image, give it a domain, and roll it back, from the web UI or the CLI.
 ---
 
-This page deploys a public container image, `nginx:1.27`, and gives it a domain with HTTPS. To build an application from a GitHub repository and deploy it on every push, see [Deploy from GitHub](/guides/deploy-from-github/): it starts from the project and the environment created below.
+This page deploys a public container image, `nginx:1.27`, and gives it a domain with HTTPS. To build an application from a GitHub repository and deploy it on every push, go to [Deploy from GitHub](/guides/deploy-from-github/) instead: one page creates the project, the environment and the application.
 
 ## Before you start
 
@@ -14,7 +14,7 @@ Public images, from Docker Hub or another public registry, need no setting. For 
 
 ## 1. Create a project and an environment
 
-Applications live in an environment, inside a project. Shipkeep creates neither for you.
+Applications live in an environment, inside a project. Only a deployment from GitHub creates them for you.
 
 1. Open **Projects**, then **New project**. Give it a **Name** and an **Identifier**, such as `storefront`, then **Create project**.
 2. On the project's page, open **New environment**. Name it, for example `production`.
@@ -61,6 +61,8 @@ A `release` command in the file adds a **Release command** step, which runs it o
 The status turns **live** once it succeeded. If a step fails, the deployment says why, and the release before it keeps serving. When nothing answers on `run.port` but the application listens on another usual port, such as 3000 or 8080, the deployment names it.
 
 ## 4. Give it a domain
+
+For an address without a DNS record for each application, set the server's **Domain for applications** once, and add `auto_domain: true` to the file: [Its address](/guides/deploy-from-github/#its-address) says how. For a name of its own:
 
 1. On a public DNS server, point the domain at the server's public address, with an `A` or `AAAA` record. The server must answer on ports 80 and 443.
 2. On **Servers**, an administrator records that address under **Public address**, with **Set**, then **Save addresses**. The **Domains** section of the application's **Configuration** tab then tells whether the domain points at a server that runs it.
