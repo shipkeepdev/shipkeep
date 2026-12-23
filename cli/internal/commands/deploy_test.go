@@ -189,7 +189,7 @@ func TestDeployRefusesIDsThatWouldChangeTheURL(t *testing.T) {
 	}
 }
 
-func rollbackHandler(t *testing.T, items []deployment, called *string) http.HandlerFunc {
+func rollbackHandler(t *testing.T, items []deployment, called *string, releases ...release) http.HandlerFunc {
 	t.Helper()
 	return func(w http.ResponseWriter, r *http.Request) {
 		switch {
@@ -197,6 +197,8 @@ func rollbackHandler(t *testing.T, items []deployment, called *string) http.Hand
 			answer(w, http.StatusOK, map[string]any{"items": []applicationDetails{{ID: app1, Name: "web"}}})
 		case r.Method == http.MethodGet && r.URL.Path == appPath+"/deployments":
 			answer(w, http.StatusOK, map[string]any{"items": items})
+		case r.Method == http.MethodGet && r.URL.Path == appPath+"/releases":
+			answer(w, http.StatusOK, map[string]any{"items": releases})
 		case r.Method == http.MethodPost:
 			*called = r.URL.Path
 			answer(w, http.StatusCreated, queuedDeployment{Deployment: deployment{ID: dep3, State: "queued"}})
@@ -221,6 +223,46 @@ func TestRollbackPicksTheLastGoodDeploymentOfAnotherRelease(t *testing.T) {
 	}
 	if called != appPath+"/deployments/"+dep1+"/rollback" {
 		t.Fatalf("rollback called %q", called)
+	}
+}
+
+// A return, a new password of a database or a second build of a commit repeats what serves under another
+// id: going back to it would change nothing.
+func TestRollbackPassesOverWhatIsTheSameVersion(t *testing.T) {
+	t.Parallel()
+	const release3 = "0190f5a8-7b1c-7e2d-8f3a-0123456789b3"
+	text := func(value string) *string { return &value }
+	items := []deployment{
+		{ID: dep3, ReleaseID: release3, State: "succeeded"},
+		{ID: dep2, ReleaseID: release2, State: "succeeded"},
+		{ID: dep1, ReleaseID: release1, State: "succeeded"},
+	}
+	for name, one := range map[string]struct {
+		releases []release
+		want     string
+	}{
+		"a copy": {[]release{
+			{ID: release3, ConfigSHA: "b", ImageDigest: text("sha256:2")}, {ID: release2, ConfigSHA: "b", ImageDigest: text("sha256:2")},
+			{ID: release1, ConfigSHA: "a", ImageDigest: text("sha256:2")},
+		}, dep1},
+		"a second build of the commit": {[]release{
+			{ID: release3, ConfigSHA: "b", CommitSHA: text("2"), ImageDigest: text("sha256:3")},
+			{ID: release2, ConfigSHA: "b", CommitSHA: text("2"), ImageDigest: text("sha256:2")},
+			{ID: release1, ConfigSHA: "b", CommitSHA: text("1"), ImageDigest: text("sha256:1")},
+		}, dep1},
+		"another image": {[]release{
+			{ID: release3, ConfigSHA: "b", ImageDigest: text("sha256:3")}, {ID: release2, ConfigSHA: "b", ImageDigest: text("sha256:2")},
+		}, dep2},
+		// An image that was never resolved tells nothing.
+		"no digest":           {[]release{{ID: release3, ConfigSHA: "b"}, {ID: release2, ConfigSHA: "b"}}, dep2},
+		"releases not listed": {nil, dep2},
+	} {
+		var called string
+		h := newHarness(t, rollbackHandler(t, items, &called, one.releases...))
+		args := append([]string{"rollback", "--app", "web", "--no-wait"}, targetArgs()...)
+		if code := h.run(args...); code != 0 || called != appPath+"/deployments/"+one.want+"/rollback" {
+			t.Errorf("%s: exit %d, called %q: %s", name, code, called, h.err.String())
+		}
 	}
 }
 

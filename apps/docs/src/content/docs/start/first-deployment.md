@@ -129,7 +129,7 @@ The `shipkeep` CLI does the same from a terminal or a CI job.
 
 5. **Follow and roll back.** These commands need the same identifiers as `deploy`, which saves only the address and the token: set the three variables once in your shell, or pass `--org`, `--project` and `--env` to each.
    - `shipkeep status` lists the applications of the environment, with their last deployment and their running replicas.
-   - `shipkeep rollback` returns to the last good deployment of an earlier release.
+   - `shipkeep rollback` returns to the last good deployment of another version.
    - `shipkeep secrets set DATABASE_URL` reads the value from a hidden prompt or a pipe.
 
 In automation, `SHIPKEEP_URL` and `SHIPKEEP_TOKEN` replace the saved login.

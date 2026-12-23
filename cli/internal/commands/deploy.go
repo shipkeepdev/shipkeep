@@ -125,7 +125,7 @@ func (a *App) rollback(ctx context.Context, args []string) error {
 	where := a.targetFlags(set)
 	file := set.String("file", "shipkeep.yml", "configuration file naming the application")
 	named := set.String("app", "", "application name, instead of reading the file")
-	to := set.String("to", "", "deployment to return to; by default the last good one before the current release")
+	to := set.String("to", "", "deployment to return to; by default the last good one of another version than the current one")
 	noWait, timeout := a.waitFlags(set)
 	if err := parse(set, args); err != nil {
 		return err
@@ -168,7 +168,38 @@ func (a *App) rollback(ctx context.Context, args []string) error {
 	return a.follow(ctx, api, base, queued.Deployment, *noWait, *timeout)
 }
 
-// rollbackTarget finds the newest good deployment of another release than the one serving now.
+// release is what a deployment runs.
+type release struct {
+	ID          string  `json:"id"`
+	ConfigSHA   string  `json:"configSha"`
+	CommitSHA   *string `json:"commitSha"`
+	ImageDigest *string `json:"imageDigest"`
+}
+
+// same reports whether two releases are one version. A return and a new password of a database each copy
+// a release under a new id, and a commit built twice makes two images.
+func (r release) same(other release) bool {
+	equal := func(one, two *string) bool { return one != nil && two != nil && *one == *two }
+	return r.ConfigSHA == other.ConfigSHA && (equal(r.CommitSHA, other.CommitSHA) || equal(r.ImageDigest, other.ImageDigest))
+}
+
+// releasesOf are an application's latest releases, by their id. A list too large to be read gives none:
+// it never stands in the way of a repair.
+func releasesOf(ctx context.Context, api *client.Client, base string) (map[string]release, error) {
+	var answer struct {
+		Items []release `json:"items"`
+	}
+	if err := api.Do(ctx, "GET", base+"/releases", nil, &answer); err != nil && !errors.Is(err, client.ErrTooLarge) {
+		return nil, err
+	}
+	found := make(map[string]release, len(answer.Items))
+	for _, one := range answer.Items {
+		found[one.ID] = one
+	}
+	return found, nil
+}
+
+// rollbackTarget finds the newest good deployment of another version than the one serving now.
 // Deployments come newest first, so the first success is what serves.
 func rollbackTarget(ctx context.Context, api *client.Client, base string) (string, error) {
 	var answer struct {
@@ -177,12 +208,19 @@ func rollbackTarget(ctx context.Context, api *client.Client, base string) (strin
 	if err := api.Do(ctx, "GET", base+"/deployments", nil, &answer); err != nil {
 		return "", err
 	}
+	releases, err := releasesOf(ctx, api, base)
+	if err != nil {
+		return "", err
+	}
 	serving := ""
 	for _, item := range answer.Items {
 		if serving == "" {
 			if item.State == "succeeded" {
 				serving = item.ReleaseID
 			}
+			continue
+		}
+		if one, ok := releases[item.ReleaseID]; ok && one.same(releases[serving]) {
 			continue
 		}
 		if (item.State == "succeeded" || item.State == "rolled_back") && item.ReleaseID != serving {

@@ -162,7 +162,7 @@ shipkeep rollback [flags]
   --timeout duration
       how long to follow the deployment (default 15m0s)
   --to string
-      deployment to return to; by default the last good one before the current release
+      deployment to return to; by default the last good one of another version than the current one
 ```
 
 ## `shipkeep db list`
