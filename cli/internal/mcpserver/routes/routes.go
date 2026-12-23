@@ -48,6 +48,7 @@ var (
 	Replicas          = route(http.MethodGet, application+"/replicas")
 	Domains           = route(http.MethodGet, application+"/domains")
 	ApplicationOutput = route(http.MethodGet, application+"/logs")
+	Releases          = route(http.MethodGet, application+"/releases")
 	Deployments       = route(http.MethodGet, application+"/deployments")
 	Deployment        = route(http.MethodGet, deployment)
 	Timeline          = route(http.MethodGet, deployment+"/timeline")

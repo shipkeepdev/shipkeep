@@ -34,7 +34,7 @@ var tools = []tool{
 	},
 	{
 		name: "list_deployments", title: "List deployments",
-		description: "Lists the latest deployments of an application, the newest first, and why those that failed did.",
+		description: "Lists the latest deployments of an application, the newest first: the release that each one ran, which one serves, and why those that failed did.",
 		offered:     readsEnvironments,
 		add:         handled((*Server).listDeployments),
 	},
@@ -92,14 +92,14 @@ var tools = []tool{
 	},
 	{
 		name: "deploy", title: "Deploy",
-		description: "Queues a deployment of an application: its current configuration and, for one that comes from a repository, the last commit that Shipkeep received from its branch. When it is healthy, it replaces what serves now.",
+		description: "Queues a deployment of an application: its current configuration and, for one that comes from a repository, the last commit of its branch that Shipkeep accepted. When it is healthy, it replaces what serves now.",
 		changes:     true, replaces: true,
 		offered: deploysSomewhere,
 		add:     handled((*Server).deploy),
 	},
 	{
 		name: "roll_back", title: "Roll back",
-		description: "Queues a deployment of an earlier good release, which replaces what serves now. The data of databases and volumes does not change.",
+		description: "Queues a deployment of the release that an earlier deployment ran, which replaces what serves now. Choose it with list_deployments, and tell the user which one it is. The data of databases and volumes does not change, and no release command runs. The next deployment, or push, brings back the current configuration and commit.",
 		changes:     true, replaces: true,
 		offered: deploysSomewhere,
 		add:     handled((*Server).rollBack),

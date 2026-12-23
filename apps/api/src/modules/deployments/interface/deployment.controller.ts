@@ -286,6 +286,7 @@ export class DeploymentController {
   }
 
   @Get(`${APPLICATION}/releases`)
+  @ApiQuotaExempt()
   @RequireTenant('environment.read', 'environment')
   @AllowApiToken('environment.read')
   @ApiOkResponse({ type: ReleaseListDto })

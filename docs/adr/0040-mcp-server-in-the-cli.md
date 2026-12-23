@@ -44,7 +44,7 @@ People write their code with an assistant such as Claude Code or Cursor. The [Mo
 | `list_repositories`    | The repositories that the organization connected                                                                               | `organization.read`                  |
 | `list_applications`    | The applications of an environment, their latest deployment, their addresses                                                   | `environment.read`                   |
 | `get_application`      | Its configuration, replicas, addresses, and the secrets it still needs                                                         | `environment.read`                   |
-| `list_deployments`     | The latest deployments of an application                                                                                       | `environment.read`                   |
+| `list_deployments`     | The latest deployments of an application, the release that each one ran, and which one serves                                  | `environment.read`                   |
 | `follow_deployment`    | Waits up to 50 seconds for a deployment to end, then answers its steps and why it failed                                       | `environment.read`                   |
 | `read_logs`            | Lines of an application, of a build or of a release command                                                                    | `environment.read`                   |
 | `list_secret_names`    | The names of an environment's secrets                                                                                          | `environment.read`                   |
@@ -54,12 +54,14 @@ People write their code with an assistant such as Claude Code or Cursor. The [Mo
 | `create_application`   | Creates an application from a configuration, or from a connected repository that holds a `shipkeep.yml`. It does not deploy it | `deploy.run`                         |
 | `change_configuration` | Replaces the configuration that Shipkeep keeps for an application. One that comes from a repository changes there, not here    | `deploy.run`                         |
 | `deploy`               | Queues a deployment                                                                                                            | `deploy.run`                         |
-| `roll_back`            | Returns to an earlier good release                                                                                             | `deploy.run`                         |
+| `roll_back`            | Returns to the release of an earlier good deployment, which the call names                                                     | `deploy.run`                         |
 | `request_deletion`     | Answers the page where a person deletes the application or the database, and what goes with it. **It deletes nothing**         | `environment.read`                   |
 
 Adding a tool, or a route that a tool calls, changes this record.
 
 - **The routes are a closed list too.** Every request of the server goes through one table of methods and paths in the CLI. A test compares it with `openapi.json` and refuses any route that deletes, removes, restores, stops, confirms, or takes a secret value. A tool written later cannot reach such a route by accident.
+- **`roll_back` never chooses.** A return, or a new password of a database, copies a release under a new id. So "the last good one" can be the version that is wrong, or the one that serves. After a deployment that failed, what served before still serves, and going further back would harm. The call names a deployment, and `list_deployments` gives the commit, the image and the configuration to choose from.
+- **A lost answer is not a refusal.** When a request that changes something ends without an answer, or with an error of the control plane itself, the tool says that it may have been done, and which tool tells.
 - **Read and write are declared.** Each tool carries the protocol's hints. The ones that replace what runs are marked destructive, so that the assistant's program asks its user first. These are hints: the program may ignore them.
 
 ### 3. Secrets

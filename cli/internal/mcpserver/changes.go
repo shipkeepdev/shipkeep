@@ -4,11 +4,23 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"slices"
 
 	"github.com/shipkeepdev/shipkeep/cli/internal/client"
 	"github.com/shipkeepdev/shipkeep/cli/internal/mcpserver/routes"
 )
+
+// change sends a request that changes something. Only a refusal says that nothing changed; for any
+// other error, `check` names the tool that tells.
+func (s *Server) change(ctx context.Context, to routes.Route, at routes.Place, body, out any, check string) error {
+	err := s.api.Call(ctx, to, at, nil, body, out)
+	var problem *client.ProblemError
+	if err == nil || (errors.As(err, &problem) && problem.Status < http.StatusInternalServerError) {
+		return err
+	}
+	return &unanswered{err: err, check: check}
+}
 
 // valid reads a configuration that a call gives, and refuses one that the schema does before it is
 // sent: the assistant then learns every issue at once.
@@ -45,7 +57,7 @@ func (s *Server) createApplication(ctx context.Context, input createInput) (answ
 		if err != nil {
 			return answer{}, err
 		}
-		err = s.api.Call(ctx, routes.CreateApplication, at, nil, map[string]any{"config": config}, &created)
+		err = s.change(ctx, routes.CreateApplication, at, map[string]any{"config": config}, &created, "list_applications")
 		if err != nil {
 			return answer{}, err
 		}
@@ -62,10 +74,10 @@ func (s *Server) createApplication(ctx context.Context, input createInput) (answ
 	if input.ConfigPath != "" {
 		body["configPath"] = input.ConfigPath
 	}
-	if err := s.api.Call(ctx, routes.CreateFromRepository, at, nil, body, &created); err != nil {
+	if err := s.change(ctx, routes.CreateFromRepository, at, body, &created, "list_applications"); err != nil {
 		return answer{}, err
 	}
-	return s.saved(ctx, at, created, "It is created and not deployed yet: deploy does it. A later push to its branch deploys by itself.")
+	return s.saved(ctx, at, created, "It is created and not deployed yet: deploy does it. A later push to its branch deploys by itself, except in a protected environment.")
 }
 
 type changeInput struct {
@@ -89,7 +101,7 @@ func (s *Server) changeConfiguration(ctx context.Context, input changeInput) (an
 	}
 	body := map[string]any{"config": config, "expectedConfigSha": input.ConfigurationSHA}
 	var changed application
-	if err := s.api.Call(ctx, routes.ChangeConfiguration, at, nil, body, &changed); err != nil {
+	if err := s.change(ctx, routes.ChangeConfiguration, at, body, &changed, "get_application"); err != nil {
 		return answer{}, err
 	}
 	return s.saved(ctx, at, changed, "It is saved, and serves with the next deployment: deploy does it.")
@@ -122,69 +134,55 @@ type deployInput struct {
 }
 
 func (s *Server) deploy(ctx context.Context, input deployInput) (answer, error) {
-	at, _, err := s.application(ctx, input.Environment, input.Application, runDeployments)
+	at, found, err := s.application(ctx, input.Environment, input.Application, runDeployments)
 	if err != nil {
 		return answer{}, err
 	}
-	return s.queue(ctx, routes.Deploy, at)
+	facts, err := s.queue(ctx, routes.Deploy, at, found)
+	return answer{facts: facts}, err
 }
 
-// queue asks for a deployment, and answers the one that waits.
-func (s *Server) queue(ctx context.Context, how routes.Route, at routes.Place) (answer, error) {
+// queue asks for a deployment, and says which one waits, of what and where.
+func (s *Server) queue(ctx context.Context, how routes.Route, at routes.Place, of application) (map[string]any, error) {
 	var queued struct {
+		Release    release    `json:"release"`
 		Deployment deployment `json:"deployment"`
 	}
-	if err := s.api.Call(ctx, how, at, nil, nil, &queued); err != nil {
-		return answer{}, err
+	if err := s.change(ctx, how, at, nil, &queued, "list_deployments"); err != nil {
+		return nil, err
 	}
-	return answer{facts: map[string]any{
-		"deployment": queued.Deployment.facts(s, at), "next": "follow_deployment waits for its end and says how it went.",
-	}}, nil
+	facts := queued.Deployment.facts(s, at)
+	facts.Release = queued.Release.facts()
+	return map[string]any{
+		"application": of.Name, "environment": at.Environment, "deployment": facts,
+		"next": "follow_deployment waits for its end and says how it went.",
+	}, nil
 }
 
 type rollBackInput struct {
 	Environment string `json:"environment,omitempty" jsonschema:"id of the environment, from list_environments; not needed when the token deploys to only one"`
 	Application string `json:"application" jsonschema:"name or id of the application"`
-	Deployment  string `json:"deployment,omitempty" jsonschema:"id of the deployment whose release comes back; the last good one before the current release when it is not given, unless that release is already a return"`
+	Deployment  string `json:"deployment" jsonschema:"id of the deployment whose release comes back, chosen in list_deployments: one that succeeded, or that a return replaced"`
 }
 
+// rollBack never chooses the release. Nothing in a list says which one is well: a return, a stop and a
+// new password of a database each repeat a release under another id, a bad one too.
 func (s *Server) rollBack(ctx context.Context, input rollBackInput) (answer, error) {
-	at, _, err := s.application(ctx, input.Environment, input.Application, runDeployments)
+	if !client.ResourceID.MatchString(input.Deployment) {
+		return answer{}, mistake("The id of the deployment is not valid. list_deployments gives them.")
+	}
+	at, found, err := s.application(ctx, input.Environment, input.Application, runDeployments)
 	if err != nil {
 		return answer{}, err
 	}
 	at.Deployment = input.Deployment
-	if input.Deployment == "" {
-		all, err := s.deployments(ctx, at)
-		if err != nil {
-			return answer{}, err
-		}
-		if at.Deployment, err = earlierGood(all); err != nil {
-			return answer{}, err
-		}
-	} else if !client.ResourceID.MatchString(input.Deployment) {
-		return answer{}, mistake("The id of the deployment is not valid. list_deployments gives them.")
+	facts, err := s.queue(ctx, routes.RollBack, at, found)
+	if err != nil {
+		return answer{}, err
 	}
-	return s.queue(ctx, routes.RollBack, at)
-}
-
-// earlierGood is the newest good deployment of another release than the one serving now. They come
-// newest first, so the first success is what serves. One that was rolled back was left for a reason:
-// only a person, or an assistant that names it, returns to it.
-func earlierGood(all []deployment) (string, error) {
-	serving := ""
-	for _, one := range all {
-		switch {
-		case one.State != "succeeded":
-		case serving == "" && one.Trigger == "rollback":
-			return "", mistake("What serves now is already a return to an earlier release. Choose another one with list_deployments, and give its id in `deployment`.")
-		case serving == "":
-			serving = one.ReleaseID
-		case one.ReleaseID != serving && !one.Stop && one.Maintenance == nil:
-			return one.ID, nil
-		}
-	}
-	return "", mistake("There is no earlier good deployment to return to.")
+	facts["returnsTo"] = input.Deployment
+	facts["after"] = "The configuration and the branch of the application stay as they are: its next deployment, or push, brings back what this leaves. Correct them first."
+	return answer{facts: facts}, nil
 }
 
 type deletionInput struct {
@@ -267,15 +265,15 @@ func (s *Server) databaseDeletion(ctx context.Context, input deletionInput) (ans
 		"page":           s.page(at) + "/databases/" + found.ID + "?section=danger",
 		"goes":           "Its container and its volume, with all its data.",
 		"lastGoodBackup": found.Backup.LastSucceededAt,
+		"first":          "It is refused while an application that runs uses it: that one is deployed without it, or stopped, first.",
 	}
 	if len(users) > 0 {
-		facts["usedBy"] = users
-		facts["first"] = "These applications have to stop using it first: it is refused until then."
+		facts["namedBy"] = users
 	}
 	return answer{facts: facts}, nil
 }
 
-// usersOf names the applications whose configuration refers to a database.
+// usersOf names the applications whose configuration refers to a database. What runs can differ from it.
 func (s *Server) usersOf(ctx context.Context, at routes.Place, database string) ([]string, error) {
 	all, err := s.applicationsOf(ctx, at)
 	if err != nil {

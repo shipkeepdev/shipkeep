@@ -178,6 +178,7 @@ describe('quotas and abuse limits', () => {
         await fixture.get(fixture.root).expect(429);
         await fixture.get(application).expect(200);
         await fixture.get(`${application}/deployments`).expect(200);
+        await fixture.get(`${application}/releases`).expect(200);
         await fixture.get(`${application}/deployments/${second.deployment.id}`).expect(200);
         await fixture
           .post(`${application}/deployments/${second.deployment.id}/rollback`, 'owner', {})

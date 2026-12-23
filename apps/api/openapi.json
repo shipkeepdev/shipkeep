@@ -14228,6 +14228,13 @@
           "configSha": {
             "type": "string"
           },
+          "commitSha": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The commit a Git application's configuration was read from; null for an image application."
+          },
           "createdBy": {
             "type": [
               "string",
@@ -14246,6 +14253,7 @@
           "imageDigest",
           "config",
           "configSha",
+          "commitSha",
           "createdBy",
           "createdAt"
         ]

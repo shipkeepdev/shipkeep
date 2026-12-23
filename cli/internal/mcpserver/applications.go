@@ -232,14 +232,28 @@ func (s *Server) getApplication(ctx context.Context, input applicationInput) (an
 	if len(facts.SecretsMissing) > 0 {
 		facts.GiveSecrets = secretHelp(s, at)
 	}
-	var configuration bytes.Buffer
-	if err := json.Indent(&configuration, found.Config, "", "  "); err != nil {
-		return answer{}, errors.New("the control plane sent a configuration that is not valid")
+	configuration, err := shownConfig(found.Config)
+	if err != nil {
+		return answer{}, err
 	}
 	return answer{
 		facts:  facts,
-		quoted: []string{quote("The application's configuration, as JSON", configuration.String(), firstLines)},
+		quoted: []string{quote("The application's configuration, as JSON", configuration, firstLines)},
 	}, nil
+}
+
+// shownConfig writes a configuration on several lines. What a person would not see in it is written as
+// its escape: an assistant sends it back whole, and what a quotation removes would be lost.
+func shownConfig(config json.RawMessage) (string, error) {
+	var compact, shown bytes.Buffer
+	err := json.Compact(&compact, config)
+	if err == nil {
+		err = json.Indent(&shown, []byte(escapeHidden(compact.String())), "", "  ")
+	}
+	if err != nil {
+		return "", errors.New("the control plane sent a configuration that is not valid")
+	}
+	return shown.String(), nil
 }
 
 // missingSecrets are the names that a configuration asks for and the environment does not hold: a

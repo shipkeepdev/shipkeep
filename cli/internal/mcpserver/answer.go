@@ -29,6 +29,17 @@ func mistakef(format string, values ...any) error {
 	return mistake(fmt.Sprintf(format, values...))
 }
 
+// unanswered is the error of a request that may have changed something all the same: its answer was
+// lost, or was an error of the control plane itself and not a refusal.
+type unanswered struct {
+	err error
+	// check is the tool that tells.
+	check string
+}
+
+func (u *unanswered) Error() string { return u.err.Error() }
+func (u *unanswered) Unwrap() error { return u.err }
+
 func (a answer) result() *mcp.CallToolResult {
 	result := &mcp.CallToolResult{}
 	if a.facts != nil {
@@ -82,6 +93,10 @@ func refusal(err error) *mcp.CallToolResult {
 	default:
 		said = append(said, client.Clean(err.Error()))
 	}
+	var perhaps *unanswered
+	if errors.As(err, &perhaps) {
+		said = append(said, "This may have been done all the same. Look with "+perhaps.check+" before you try again.")
+	}
 	result := &mcp.CallToolResult{IsError: true}
 	for _, text := range said {
 		result.Content = append(result.Content, &mcp.TextContent{Text: text})
@@ -95,6 +110,9 @@ func refused(problem *client.ProblemError) string {
 		code = "no code"
 	}
 	text := fmt.Sprintf("The control plane refused this: HTTP %d, %s.", problem.Status, code)
+	if problem.Status >= http.StatusInternalServerError {
+		text = fmt.Sprintf("The control plane did not answer this as it should: HTTP %d, %s.", problem.Status, code)
+	}
 	switch problem.Status {
 	case http.StatusUnauthorized:
 		text += " The API token may have expired or been revoked: a person has to give a new one."

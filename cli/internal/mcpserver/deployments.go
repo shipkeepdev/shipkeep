@@ -37,6 +37,62 @@ func (d deployment) finished() bool {
 	}
 }
 
+// succeededLast is the deployment whose release serves, as the API reads it: the last that succeeded,
+// unless it stopped the application or put its maintenance page there.
+func succeededLast(all []deployment) (deployment, bool) {
+	for _, one := range all {
+		if one.State == "succeeded" {
+			return one, !one.Stop && (one.Maintenance == nil || *one.Maintenance != "enter")
+		}
+	}
+	return deployment{}, false
+}
+
+// release is what a deployment runs. Its configuration, which others may have written, is left out.
+type release struct {
+	ID          string  `json:"id"`
+	Number      int     `json:"number"`
+	Image       string  `json:"image"`
+	ImageDigest *string `json:"imageDigest"`
+	ConfigSHA   string  `json:"configSha"`
+	CommitSHA   *string `json:"commitSha"`
+}
+
+// releaseFacts tell two releases apart. A return and a new password of a database each make a new one,
+// with a new number, of the same commit, image and configuration.
+type releaseFacts struct {
+	Number           int     `json:"number"`
+	Commit           *string `json:"commit,omitempty"`
+	Image            string  `json:"image"`
+	ImageDigest      *string `json:"imageDigest"`
+	ConfigurationSHA string  `json:"configurationSha"`
+}
+
+func (r release) facts() *releaseFacts {
+	return &releaseFacts{
+		Number: r.Number, Commit: r.CommitSHA, Image: r.Image, ImageDigest: r.ImageDigest, ConfigurationSHA: r.ConfigSHA,
+	}
+}
+
+const releasesTooLarge = "The configurations of the releases are too large to be read here: the page of each deployment shows its release."
+
+// releases are an application's latest ones, by their id. With large configurations, their list can
+// pass what the client reads: there are none then, and the note says it.
+func (s *Server) releases(ctx context.Context, at routes.Place) (found map[string]release, note string, err error) {
+	var all struct {
+		Items []release `json:"items"`
+	}
+	err = s.api.Call(ctx, routes.Releases, at, nil, nil, &all)
+	if errors.Is(err, client.ErrTooLarge) {
+		return nil, releasesTooLarge, nil
+	}
+	found = make(map[string]release, len(all.Items))
+	for _, one := range all.Items {
+		found[one.ID] = one
+	}
+	return found, "", err
+}
+
 type deploymentFacts struct {
 	ID    string `json:"id"`
 	State string `json:"state"`
@@ -46,7 +102,17 @@ type deploymentFacts struct {
 	StartedAt  string  `json:"startedAt"`
 	FinishedAt *string `json:"finishedAt"`
 	Error      *string `json:"error,omitempty"`
-	Page       string  `json:"page"`
+	// Release is there where a tool reads it, and when the API still lists it.
+	Release *releaseFacts `json:"release,omitempty"`
+	Page    string        `json:"page"`
+}
+
+// with adds the release that a deployment runs.
+func (f deploymentFacts) with(ran deployment, releases map[string]release) deploymentFacts {
+	if one, ok := releases[ran.ReleaseID]; ok {
+		f.Release = one.facts()
+	}
+	return f
 }
 
 func (d deployment) facts(s *Server, at routes.Place) deploymentFacts {
@@ -88,15 +154,26 @@ func (s *Server) listDeployments(ctx context.Context, input deploymentsInput) (a
 	if err != nil {
 		return answer{}, err
 	}
+	releases, note, err := s.releases(ctx, at)
+	if err != nil {
+		return answer{}, err
+	}
 	most := input.Limit
 	if most <= 0 {
 		most = 10
 	}
 	listed := make([]deploymentFacts, 0, min(most, len(all)))
 	for _, one := range all[:min(most, len(all))] {
-		listed = append(listed, one.facts(s, at))
+		listed = append(listed, one.facts(s, at).with(one, releases))
 	}
-	return answer{facts: map[string]any{"deployments": listed}}, nil
+	facts := map[string]any{"deployments": listed, "servingDeployment": nil}
+	if serving, serves := succeededLast(all); serves {
+		facts["servingDeployment"] = serving.ID
+	}
+	if note != "" {
+		facts["note"] = note
+	}
+	return answer{facts: facts}, nil
 }
 
 type deploymentInput struct {
@@ -155,10 +232,12 @@ type followFacts struct {
 	Ended      bool            `json:"ended"`
 	Steps      []stepFacts     `json:"steps"`
 	// Failures are what the servers could not do, in order.
-	Failures  []actionFacts  `json:"failures,omitempty"`
-	Note      string         `json:"note,omitempty"`
-	Addresses []addressFacts `json:"addresses,omitempty"`
-	Next      string         `json:"next,omitempty"`
+	Failures []actionFacts `json:"failures,omitempty"`
+	// Serving is the deployment whose release still serves after one that did not succeed.
+	Serving   *deploymentFacts `json:"serving,omitempty"`
+	Note      string           `json:"note,omitempty"`
+	Addresses []addressFacts   `json:"addresses,omitempty"`
+	Next      string           `json:"next,omitempty"`
 }
 
 func (s *Server) followDeployment(ctx context.Context, input deploymentInput) (answer, error) {
@@ -169,7 +248,11 @@ func (s *Server) followDeployment(ctx context.Context, input deploymentInput) (a
 	if found, err = s.ended(ctx, at, found); err != nil {
 		return answer{}, err
 	}
-	facts := followFacts{Deployment: found.facts(s, at), Ended: found.finished()}
+	releases, note, err := s.releases(ctx, at)
+	if err != nil {
+		return answer{}, err
+	}
+	facts := followFacts{Deployment: found.facts(s, at).with(found, releases), Ended: found.finished(), Note: note}
 	var timeline struct {
 		Steps []struct {
 			To     string  `json:"to"`
@@ -189,7 +272,10 @@ func (s *Server) followDeployment(ctx context.Context, input deploymentInput) (a
 	if err := s.api.Call(ctx, routes.Timeline, at, nil, nil, &timeline); err != nil {
 		return answer{}, err
 	}
+	// A stop, or a change of maintenance, starts nothing beside what serves.
+	touched := found.Stop || found.Maintenance != nil
 	for _, one := range timeline.Steps {
+		touched = touched || one.To == "draining"
 		facts.Steps = append(facts.Steps, stepFacts{State: one.To, At: one.At, Reason: one.Reason})
 	}
 	building := false
@@ -203,7 +289,7 @@ func (s *Server) followDeployment(ctx context.Context, input deploymentInput) (a
 		}
 	}
 	if timeline.Truncated {
-		facts.Note = "It took more actions than are listed: a later failure may be missing here. Its page shows its state."
+		facts.Note = strings.TrimSpace(facts.Note + " It took more actions than are listed: a later failure may be missing here. Its page shows its state.")
 	}
 	switch {
 	case !facts.Ended:
@@ -217,7 +303,34 @@ func (s *Server) followDeployment(ctx context.Context, input deploymentInput) (a
 	case found.State == "failed":
 		facts.Next = "read_logs gives the output of the application, or of its release command with `of` set to \"release\"."
 	}
+	if found.State == "failed" || found.State == "cancelled" {
+		serving, said, err := s.afterFailure(ctx, at, touched, releases)
+		if err != nil {
+			return answer{}, err
+		}
+		facts.Serving, facts.Next = serving, strings.TrimSpace(facts.Next+" "+said)
+	}
 	return answer{facts: facts}, nil
+}
+
+// afterFailure says what serves once a deployment did not succeed, so that nobody rolls back an
+// application that is well. One that had touched what serves leaves that to the replicas.
+func (s *Server) afterFailure(
+	ctx context.Context, at routes.Place, touched bool, releases map[string]release,
+) (*deploymentFacts, string, error) {
+	if touched {
+		return nil, "It ended once it had begun to change what serves: get_application gives the replicas that run now.", nil
+	}
+	all, err := s.deployments(ctx, at)
+	if err != nil {
+		return nil, "", err
+	}
+	last, serves := succeededLast(all)
+	if !serves {
+		return nil, "", nil
+	}
+	facts := last.facts(s, at).with(last, releases)
+	return &facts, "It replaced nothing: `serving` serves, or is being put back. Correct the cause, and do not roll back.", nil
 }
 
 // ended waits for a deployment to end, as long as one call may last. An answer that fails for a reason

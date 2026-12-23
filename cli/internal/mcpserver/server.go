@@ -33,7 +33,8 @@ const instructions = `Shipkeep deploys applications and databases to servers tha
 // deploying follows the instructions of a server that offers to deploy.
 const deploying = `
 - To deploy code from a connected repository: write shipkeep.yml in the user's own copy of the code (propose_config, config_schema and check_config help), let them review and push it, then create_application and deploy. An application that runs an image needs no repository: create_application takes its configuration.
-- After that, a push to the branch deploys by itself, except in a protected environment: follow_deployment finds it, and deploy would only do it again.
+- After that, a push to the branch deploys by itself, except in a protected environment: deploy would only do it again. That deployment takes a moment to come, so compare the commit that follow_deployment gives with the one that was pushed. Without a new deployment, repository.commitSha of get_application says the last commit that Shipkeep accepted: one whose shipkeep.yml it refuses deploys nothing.
+- A deployment that fails leaves what served before: correct the cause. roll_back is for a release that deployed well and behaves badly.
 - Say what you are about to deploy, and where, before you do it. An environment whose "protected" is true serves real users.
 - Nothing here deletes: request_deletion gives the page where the user does it.`
 

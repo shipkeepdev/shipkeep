@@ -318,7 +318,11 @@ describe('the shipkeep CLI against the API', () => {
     const created = await said('create_application', { config: file(80) });
     expect(created).toMatchObject({ name: 'assisted' });
     const application = { application: 'assisted' };
-    await said('deploy', application);
+    expect(await said('deploy', application)).toMatchObject({
+      application: 'assisted',
+      environment: fixture.environmentId,
+      deployment: { state: 'queued', release: { number: 1 } },
+    });
     const twice = await assistant.call('deploy', application);
     expect(twice).toMatchObject({ failed: true });
     expect(twice.texts[0]).toContain('HTTP 409, deployment_in_progress');
@@ -336,8 +340,19 @@ describe('the shipkeep CLI against the API', () => {
     expect(stale.failed).toBe(true);
     await said('deploy', application);
     await finishLatest();
-    expect(await said('roll_back', application)).toMatchObject({
-      deployment: { state: 'queued', trigger: 'rollback' },
+    const listed = await said('list_deployments', application);
+    const deployments = listed['deployments'] as { id: string }[];
+    expect(deployments).toMatchObject([
+      { release: { number: 2 } },
+      { release: { number: 1, configurationSha: created['configurationSha'] } },
+    ]);
+    expect(listed['servingDeployment']).toBe(deployments[0]?.id);
+    // It is never chosen for the person: without its id, nothing is sent.
+    expect((await assistant.call('roll_back', application)).failed).toBe(true);
+    const earlier = deployments[1]?.id;
+    expect(await said('roll_back', { ...application, deployment: earlier })).toMatchObject({
+      returnsTo: earlier,
+      deployment: { state: 'queued', trigger: 'rollback', release: { number: 3 } },
     });
     await finishLatest();
 

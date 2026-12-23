@@ -83,9 +83,13 @@ describe('deployments over HTTP', () => {
       .body as Queued;
     expect(second.release.number).toBe(2);
     const releases = await fixture.get(`${application}/releases`, 'environmentViewer').expect(200);
-    expect((releases.body as { items: { number: number }[] }).items.map((r) => r.number)).toEqual([
-      2, 1,
-    ]);
+    // An image application's release comes from no commit.
+    expect(releases.body).toMatchObject({
+      items: [
+        { number: 2, commitSha: null },
+        { number: 1, commitSha: null },
+      ],
+    });
     const listed = await fixture.get(`${application}/deployments`, 'environmentViewer').expect(200);
     expect(
       (listed.body as { items: { id: string; state: string }[] }).items.map((d) => d.state),

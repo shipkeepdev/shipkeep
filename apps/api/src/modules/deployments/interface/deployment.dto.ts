@@ -77,6 +77,13 @@ export class ReleaseDto {
   imageDigest!: string | null;
   @ApiProperty({ type: 'object', additionalProperties: true }) config!: object;
   @ApiProperty() configSha!: string;
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description:
+      "The commit a Git application's configuration was read from; null for an image application.",
+  })
+  commitSha!: string | null;
   @ApiProperty({ type: String, nullable: true }) createdBy!: string | null;
   @ApiProperty({ format: 'date-time' }) createdAt!: string;
 }
@@ -236,6 +243,7 @@ export function releaseDto(release: Release): ReleaseDto {
     imageDigest: release.imageDigest,
     config: release.config,
     configSha: release.configSha,
+    commitSha: release.commitSha,
     createdBy: release.createdBy,
     createdAt: release.createdAt.toISOString(),
   };

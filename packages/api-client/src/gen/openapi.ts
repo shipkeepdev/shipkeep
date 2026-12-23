@@ -4556,6 +4556,8 @@ export type components = {
             readonly token: string;
         };
         readonly ReleaseDto: {
+            /** @description The commit a Git application's configuration was read from; null for an image application. */
+            readonly commitSha: string | null;
             readonly config: {
                 readonly [key: string]: unknown;
             };

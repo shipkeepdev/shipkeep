@@ -541,6 +541,11 @@ describe('one-click deployment over HTTP', () => {
       repository: { configPath: 'api/shipkeep.yml', commitSha: repo.head, pendingFile: null },
     });
     expect(await deployments(answer.application.id)).toHaveLength(1);
+    const environment = `projects/${answer.projectId}/environments/${answer.environmentId}`;
+    const releases = await fixture
+      .get(`${fixture.root}/${environment}/applications/${answer.application.id}/releases`, 'owner')
+      .expect(200);
+    expect(releases.body).toMatchObject({ items: [{ number: 1, commitSha: repo.head }] });
     expect(repo.written).toBe(0);
     expect(await operationOf(answer.application.id)).toBeUndefined();
     // Without one, the file reviewed is needed.
