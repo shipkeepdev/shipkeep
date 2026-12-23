@@ -426,7 +426,13 @@ const READERS: Readonly<Record<ExportRecord, Reader>> = {
     (
       await client.domain.findMany({
         where: { organizationId, ...after },
-        select: { id: true, applicationId: true, hostname: true, createdAt: true },
+        select: {
+          id: true,
+          applicationId: true,
+          hostname: true,
+          automatic: true,
+          createdAt: true,
+        },
         orderBy: { id: 'asc' },
         take: limit,
       })

@@ -71,9 +71,11 @@ const URGENT_DAYS = 7;
 
 /**
  * The certificate the servers serve for a domain, as days left (PLAN M3.6b2): green while renewal
- * is on time, amber once it is late, red in the last week and after expiry.
+ * is on time, amber once it is late, red in the last week and after expiry. A test address is
+ * served in plain HTTP and never has one (ADR 0039).
  */
 export function certificateState(domain: DomainStatus, now: Date): CellInput {
+  if (!domain.https) return state('not encrypted', AMBER);
   const certificate = domain.certificate;
   // No reading in the last hour: none issued yet, or no server reported it recently.
   if (!certificate) return state('no recent reading', GREY);

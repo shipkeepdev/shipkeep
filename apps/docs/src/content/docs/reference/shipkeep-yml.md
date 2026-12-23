@@ -231,6 +231,12 @@ Explicit node names.
 
 > Each domain gets a certificate once its DNS record points to a server that runs the application. Wildcards are refused until DNS-01 exists.
 
+## `auto_domain`
+
+**Type:** boolean.
+
+Gives the application an address on each server that runs it, without a DNS record of its own (ADR 0039), false by default. HTTPS under the server's domain for applications. On a server without one, and without domains here, a test address in plain HTTP. The application's page shows it.
+
 ## `env`
 
 **Type:** map of names matching `^[A-Z_][A-Z0-9_]{0,127}$` to string, at most 200 entries.

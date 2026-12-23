@@ -15,6 +15,7 @@ import { RegistriesModule } from '../registries/registries.module';
 import { SecretsModule } from '../secrets/secrets.module';
 
 import { AllocationObservations } from './application/allocation-observations';
+import { ApplicationRoutes } from './application/application-routes';
 import { ApplicationVolumes } from './application/application-volumes';
 import { OrganizationVolumes } from './application/organization-volumes';
 import { VolumeCommands } from './application/volume-commands';
@@ -129,6 +130,7 @@ import { LegalModule } from '../legal/legal.module';
     DeploymentQueue,
     { provide: DEPLOYMENT_WAKER, useExisting: DeploymentQueue },
     { provide: VOLUME_STORE, useClass: PrismaVolumeStore },
+    ApplicationRoutes,
     ApplicationVolumes,
     DatabaseApplications,
     VolumeCommands,

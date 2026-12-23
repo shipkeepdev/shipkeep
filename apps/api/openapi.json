@@ -15966,6 +15966,14 @@
           "hostname": {
             "type": "string"
           },
+          "automatic": {
+            "type": "boolean",
+            "description": "An address that `auto_domain` gives the application on a server that runs it, and that its configuration does not list."
+          },
+          "https": {
+            "type": "boolean",
+            "description": "False for a test address, which is served in plain HTTP."
+          },
           "status": {
             "type": "string",
             "enum": [
@@ -16008,6 +16016,8 @@
         },
         "required": [
           "hostname",
+          "automatic",
+          "https",
           "status",
           "addresses",
           "match",

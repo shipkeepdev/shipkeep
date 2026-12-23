@@ -20,6 +20,7 @@ Today, a newcomer who has connected GitHub still has to create a project, then a
 **Facts checked.**
 
 - [sslip.io](https://sslip.io) answers `web.203-0-113-7.sslip.io` with `203.0.113.7`, and `web.2001-db8--1.sslip.io` with `2001:db8::1` (2026-12-23).
+- It answers with the first address that it can read anywhere in a name (2026-12-23): `web-10-0-0-1.203-0-113-7.sslip.io` is `10.0.0.1`, `web-7f000001.2001-db8--1.sslip.io` has the IPv4 address `127.0.0.1`, and so does `2001-db8-1-2-3-4-5-6`, with `1.2.3.4`. An IPv6 address written with all of its digits is read one way only.
 - sslip.io is not in the [Public Suffix List](https://publicsuffix.org/list/) (2026-12-23). For Let's Encrypt, all of its users are therefore one registered domain, and share [50 new certificates every 7 days](https://letsencrypt.org/docs/rate-limits/).
 - GitHub returns a repository's whole tree in one call, up to [100,000 entries and 7 MB](https://docs.github.com/en/rest/git/trees), and says when it cut it.
 
@@ -107,6 +108,8 @@ New environments are protected, so that a push waits for an administrator (SPEC 
 - `domains` cannot claim the automatic address of another application (`domain_taken`).
 - An automatic address never takes a hostname that another application claims. This can happen after the label is given, when the server's domain changes or the application moves to another server. The application is then deployed without that address, and its page says that the name is taken and how to free it.
 - It is freed like a domain that a configuration drops: once no release that is placed serves it.
+
+In a test address, no label and no IPv6 address may be read as another address: visitors would reach another machine, in plain HTTP. The IPv6 address is written with all of its digits. A label that could be read as an address loses its hyphens and gets `app` at its end.
 
 **Two kinds of address:**
 

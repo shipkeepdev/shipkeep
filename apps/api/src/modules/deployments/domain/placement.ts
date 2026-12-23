@@ -25,6 +25,10 @@ export interface NodeView {
   readonly wireguardPublicKey?: string | null;
   /** Why it cannot serve routed networks yet; empty when it can, null before it said. */
   readonly privateNetworkUnready?: string | null;
+  /** The domain it gives its applications an address under (ADR 0039). */
+  readonly applicationDomain?: string | null;
+  /** Its public addresses, as an administrator declared them. */
+  readonly publicAddresses?: readonly string[];
 }
 
 /** Placed, unstopped replicas on a node, summed for scheduling. */

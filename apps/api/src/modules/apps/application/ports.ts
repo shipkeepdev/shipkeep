@@ -318,14 +318,41 @@ export interface ApplicationStore {
     now: Date,
   ): Promise<DomainSync>;
   /**
-   * Frees the domains the configuration dropped that no placed release of the application lists
-   * any more (#302). Until then they stay reserved, so no other application can claim a domain
+   * Frees the domains the configuration dropped, and the automatic addresses given no more, that no
+   * placed release of the application lists and no route of its placed replicas has (#302). Until then they stay reserved, so no other application can claim a domain
    * that a running route may still serve. Returns the hostnames freed, sorted, which the caller
    * audits (`domainsReleased`).
    */
   releaseUnservedDomains(
     application: Pick<Application, 'id' | 'organizationId'>,
   ): Promise<string[]>;
+  /**
+   * The application's label in its automatic addresses (ADR 0039), given once: `choose` says it, from
+   * whether another application of the organization has the application's name as its label. The
+   * caller holds the placement lock, which every label is given under.
+   */
+  addressLabel(
+    application: Pick<Application, 'id' | 'organizationId' | 'name'>,
+    choose: (taken: boolean) => string,
+  ): Promise<string>;
+  /**
+   * Makes `hostnames` the automatic addresses of the application, and lets go of those it had: like
+   * a domain that the configuration drops, each stays reserved while something may serve it. `mine`
+   * leaves out a hostname that another application of the organization has; `claimed` lists the ones
+   * the application did not have before, which the caller audits.
+   */
+  claimAutomatic(
+    application: Pick<Application, 'id' | 'organizationId'>,
+    hostnames: readonly string[],
+    now: Date,
+  ): Promise<{ readonly mine: ReadonlySet<string>; readonly claimed: readonly string[] }>;
+  /**
+   * The automatic addresses its placed replicas are routed at: the hostnames of their routes that
+   * the configuration of their release does not list. Sorted.
+   */
+  automaticAddresses(
+    application: Pick<Application, 'id' | 'organizationId'>,
+  ): Promise<{ readonly hostname: string; readonly https: boolean }[]>;
   list(target: ApplicationTarget): Promise<Application[]>;
   /**
    * The organization's nodes, not removed, with a placed replica of the application that their

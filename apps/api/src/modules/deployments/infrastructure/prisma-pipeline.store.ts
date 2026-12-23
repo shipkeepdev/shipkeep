@@ -190,6 +190,8 @@ export class PrismaPipelineStore implements PipelineStore {
       wireguardIp: row.wireguardIp,
       wireguardPublicKey: row.wireguardPublicKey,
       privateNetworkUnready: row.privateNetworkUnready,
+      applicationDomain: row.applicationDomain,
+      publicAddresses: row.publicAddresses,
     }));
   }
 

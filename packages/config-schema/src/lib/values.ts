@@ -189,6 +189,7 @@ const TEXT_LIMITS = {
   probeBytes: 2048,
   minReleaseMs: 1_000,
   maxReleaseMs: 3_600_000,
+  routeHosts: 32,
 } as const;
 
 /** A part of a path inside the repository, as the agent takes it (ADR 0030). */
@@ -261,6 +262,8 @@ function textIssues(config: ShipkeepConfig): ConfigIssue[] {
   for (const [index, domain] of (config.domains ?? []).entries())
     if (!TOP_LEVEL.test(domain))
       say(`/domains/${String(index)}`, 'must end with letters only, as in example.com');
+  if (config.auto_domain && (config.domains?.length ?? 0) >= TEXT_LIMITS.routeHosts)
+    say('/domains', 'must have at most 31 domains with auto_domain, which adds one');
   return issues;
 }
 

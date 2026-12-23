@@ -307,6 +307,14 @@ export class DomainCertificateDto {
 export class DomainDto {
   @ApiProperty() hostname!: string;
   @ApiProperty({
+    description:
+      'An address that `auto_domain` gives the application on a server that runs it, and that ' +
+      'its configuration does not list.',
+  })
+  automatic!: boolean;
+  @ApiProperty({ description: 'False for a test address, which is served in plain HTTP.' })
+  https!: boolean;
+  @ApiProperty({
     enum: ['public', 'private', 'none', 'unknown'],
     description:
       'public: resolves to public addresses. private: only to non-public ones. none: no record. unknown: the lookup failed.',

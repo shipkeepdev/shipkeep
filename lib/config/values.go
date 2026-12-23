@@ -27,6 +27,7 @@ const (
 	maxVolumeBytes = 16 << 40
 	// What the agent takes of a container, a build and a probe (SPEC 3.3), texts in bytes.
 	maxVariables      = 256
+	maxRouteHosts     = 32
 	maxArgumentBytes  = 4096
 	maxEnvValueBytes  = 32 << 10
 	maxBuildArgBytes  = 4096
@@ -226,6 +227,9 @@ func textIssues(document any) []Issue {
 		if name, _ := domain.(string); !topLevel.MatchString(name) {
 			say("/domains/"+strconv.Itoa(index), "must end with letters only, as in example.com")
 		}
+	}
+	if automatic, _ := at(document, "auto_domain").(bool); automatic && len(domains) >= maxRouteHosts {
+		say("/domains", "must have at most 31 domains with auto_domain, which adds one")
 	}
 	return issues
 }

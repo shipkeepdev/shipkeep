@@ -1571,6 +1571,7 @@ export const FR: Readonly<Record<string, string>> = {
   'expires today': "expire aujourd'hui",
   'expires tomorrow': 'expire demain',
   'no recent reading': 'aucune lecture récente',
+  'not encrypted': 'non chiffrée',
   'renewal late, {n} days left': 'renouvellement en retard, {n} jours restants',
   Preview: 'Preview',
   Previous: 'Précédent',

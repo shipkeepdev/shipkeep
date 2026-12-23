@@ -54,6 +54,10 @@ import {
 
 /** What the domain list shows: where the name points, and the certificate nodes serve for it. */
 export interface DomainStatus extends DomainDns {
+  /** Given by `auto_domain` on a server that runs it, and not listed in the configuration. */
+  readonly automatic: boolean;
+  /** False for a test address, served in plain HTTP. */
+  readonly https: boolean;
   /** The recent reading that expires first, undefined while no node reported one. */
   readonly certificate: DomainCertificate | undefined;
 }
@@ -282,8 +286,8 @@ export class ApplicationCommands {
   }
 
   /**
-   * Where the application's domains point, and whether they reach a node running it (PLAN
-   * M3.6b1). The application and its hosts are read in one tenant transaction; the lookups run
+   * Where the application's domains and its automatic addresses (ADR 0039) point, and whether they
+   * reach a node running it (PLAN M3.6b1). The application and its hosts are read in one tenant transaction; the lookups run
    * outside it.
    */
   async domains(
@@ -292,7 +296,7 @@ export class ApplicationCommands {
     applicationId: string,
     now = new Date(),
   ): Promise<DomainStatus[]> {
-    const { application, hosts, readings } = await this.scoped(
+    const { application, automatic, hosts, readings } = await this.scoped(
       context,
       'environment.read',
       target,
@@ -301,6 +305,7 @@ export class ApplicationCommands {
         if (!found) throw new NotFoundError('application');
         return {
           application: found,
+          automatic: await this.store.automaticAddresses(found),
           hosts: await this.store.hosts(found),
           readings: await this.certificates.forApplication(
             found.organizationId,
@@ -310,17 +315,28 @@ export class ApplicationCommands {
         };
       },
     );
+    // One that the configuration has listed since is a domain like another.
+    const listed = (application.config.domains ?? []).map((hostname) => ({
+      hostname,
+      automatic: false,
+      https: true,
+    }));
+    const names = new Set(listed.map(({ hostname }) => hostname));
+    const given = automatic.filter(({ hostname }) => !names.has(hostname));
     return Promise.all(
-      (application.config.domains ?? []).map(async (hostname) => ({
-        ...domainDns(
-          hostname,
-          await this.resolver.addresses(hostname),
-          isPublicAddress,
-          hosts,
-          now,
-        ),
-        certificate: readings.get(hostname),
-      })),
+      [...listed, ...given.map((address) => ({ ...address, automatic: true }))].map(
+        async ({ hostname, ...served }) => ({
+          ...domainDns(
+            hostname,
+            await this.resolver.addresses(hostname),
+            isPublicAddress,
+            hosts,
+            now,
+          ),
+          ...served,
+          certificate: readings.get(hostname),
+        }),
+      ),
     );
   }
 

@@ -1,0 +1,5 @@
+version: 1
+name: analytics
+compose:
+  file: docker-compose.yml
+auto_domain: true

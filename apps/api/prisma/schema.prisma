@@ -684,6 +684,8 @@ model Application {
   commitSha      String?         @map("commit_sha") @db.Char(40)
   config         Json
   configSha      String          @map("config_sha") @db.Char(64)
+  /// Its label in every automatic address, given once (ADR 0039); null before the first one.
+  addressLabel   String?         @map("address_label") @db.VarChar(63)
   createdBy      String?         @map("created_by") @db.VarChar(128)
   createdAt      DateTime        @map("created_at") @db.Timestamptz(6)
   updatedAt      DateTime        @map("updated_at") @db.Timestamptz(6)
@@ -697,6 +699,7 @@ model Application {
   @@unique([environmentId, name])
   @@unique([organizationId, id])
   @@unique([organizationId, environmentId, id])
+  @@unique([organizationId, addressLabel])
   @@map("applications")
 }
 
@@ -1185,6 +1188,9 @@ model Domain {
   createdAt      DateTime            @map("created_at") @db.Timestamptz(6)
   /// Set when the configuration no longer lists the domain while a placed release still does.
   releasingAt    DateTime?           @map("releasing_at") @db.Timestamptz(6)
+  /// The last placement gave it to the application (`auto_domain`), whether the configuration lists
+  /// it or not.
+  automatic      Boolean             @default(false)
   application    Application         @relation(fields: [organizationId, applicationId], references: [organizationId, id], onDelete: Cascade, onUpdate: Restrict, map: "domains_application_fkey")
   certificates   DomainCertificate[]
 

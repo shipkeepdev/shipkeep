@@ -108,6 +108,8 @@ describe('certificate column', () => {
   const now = new Date('2026-11-20T12:00:00Z');
   const domain = (notAfter: string | null): DomainStatus => ({
     hostname: 'shop.example.com',
+    automatic: false,
+    https: true,
     status: 'public',
     addresses: ['203.0.113.10'],
     match: 'serving',
@@ -122,6 +124,11 @@ describe('certificate column', () => {
 
   it('says when no server reported a certificate for the name recently', () => {
     expect(cell(null).t).toBe('no recent reading');
+  });
+
+  it('says that a test address is not encrypted', () => {
+    const address = { ...domain(null), automatic: true, https: false };
+    expect(certificateState(address, now)).toMatchObject({ t: 'not encrypted' });
   });
 
   it('counts the days left, with the colour of how late renewal is', () => {

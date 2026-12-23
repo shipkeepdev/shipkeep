@@ -103,6 +103,10 @@ export interface ShipkeepConfig {
   resources?: Resources;
   scale?: Scale;
   domains?: Domains;
+  /**
+   * Gives the application an address on each server that runs it, without a DNS record of its own (ADR 0039), false by default. HTTPS under the server's domain for applications. On a server without one, and without domains here, a test address in plain HTTP. The application's page shows it.
+   */
+  auto_domain?: boolean;
   env?: Env;
   secrets?: Secrets;
   volumes?: Volumes;

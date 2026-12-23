@@ -500,6 +500,8 @@ describe('delivery screens', () => {
             items: [
               {
                 hostname: 'billing.example.com',
+                automatic: false,
+                https: true,
                 status: 'public',
                 addresses: ['203.0.113.4'],
                 match: 'serving',
@@ -657,6 +659,8 @@ describe('delivery screens', () => {
             items: [
               {
                 hostname: 'billing.example.com',
+                automatic: false,
+                https: true,
                 status: 'public',
                 addresses: ['203.0.113.4'],
                 match: 'serving',
@@ -848,6 +852,8 @@ describe('delivery screens', () => {
   it('shows where each domain points, and whether a server running the app answers', async () => {
     const domain = (hostname: string, status: string, match: string, addresses: string[] = []) => ({
       hostname,
+      automatic: false,
+      https: true,
       status,
       addresses,
       match,
@@ -884,6 +890,25 @@ describe('delivery screens', () => {
     expect(rowOf('d.example.com')).toContain('partly a server running it');
     expect(rowOf('e.example.com')).toContain('cannot tell: address not set');
     expect(rowOf('f.example.com')).toContain('cannot tell yet');
+  });
+
+  it('shows a test address as what it is, in plain HTTP', async () => {
+    const hostname = 'billing.203-0-113-4.sslip.io';
+    const address = { hostname, automatic: true, https: false, certificate: null };
+    const answers = { status: 'public', addresses: ['203.0.113.4'], match: 'serving' };
+    routes = {
+      [`GET ${BASE}/applications/${APP}`]: () => json(application),
+      [`GET ${BASE}/applications/${APP}/deployments`]: () => json({ items: [] }),
+      [`GET ${BASE}/applications/${APP}/domains`]: () =>
+        json({ items: [{ ...address, ...answers }] }),
+    };
+    await harness.navigateByUrl(
+      `/orgs/${ORG}/projects/${PROJECT}/environments/${ENV}/applications/${APP}?section=domains`,
+    );
+    await settle();
+    expect(element().textContent).toContain(`http://${hostname}`);
+    expect(element().textContent).not.toContain('https://');
+    expect(configText()).toContain('not encrypted');
   });
 
   it('reloads deployments when a live event names this application, and closes on leaving', async () => {

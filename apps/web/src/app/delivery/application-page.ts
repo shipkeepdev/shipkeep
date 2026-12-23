@@ -152,9 +152,13 @@ const IDLE_POLL_MS = 60_000;
           </div>
           <div class="mt-2 flex flex-wrap gap-4 text-[12.5px] text-mute2">
             @if (firstDomain(); as domain) {
-              <span class="flex items-center gap-[5px] font-mono text-fg2"
-                ><sk-icon name="lock" class="text-[13px]" />https://{{ domain }}</span
-              >
+              <span class="flex items-center gap-[5px] font-mono text-fg2">
+                @if (domain.https) {
+                  <sk-icon name="lock" class="text-[13px]" />https://{{ domain.hostname }}
+                } @else {
+                  http://{{ domain.hostname }}
+                }
+              </span>
             }
             @if (image(); as img) {
               <span class="flex min-w-0 items-center gap-[5px]"
@@ -735,7 +739,7 @@ export class ApplicationPage {
   });
   protected readonly environmentName = computed(() => this.environmentInfo()?.name ?? '…');
   protected readonly protectedEnvironment = computed(() => !!this.environmentInfo()?.protected);
-  protected readonly firstDomain = computed(() => this.domains.items().at(0)?.hostname ?? null);
+  protected readonly firstDomain = computed(() => this.domains.items().at(0) ?? null);
   protected readonly image = computed(() => {
     const build = (this.application()?.config as { build?: { image?: unknown } } | undefined)
       ?.build;
@@ -828,7 +832,11 @@ export class ApplicationPage {
     id: this.applicationId(),
     name: this.application()?.name ?? '',
     running: this.replicas.items().length > 0,
-    domains: this.domains.items().map(({ hostname }) => hostname),
+    // An automatic address is its server's: there is no record of the user's to point elsewhere.
+    domains: this.domains
+      .items()
+      .filter(({ automatic }) => !automatic)
+      .map(({ hostname }) => hostname),
   }));
   protected readonly declaredVolumes = computed(
     () =>

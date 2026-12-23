@@ -15,6 +15,7 @@ import type { DeploymentRecord, Release } from '../domain/release';
 
 import { dockerVolumeName, type StoredVolume } from '../domain/volumes';
 
+import { ApplicationRoutes } from './application-routes';
 import { ApplicationVolumes } from './application-volumes';
 import { VolumeRestoring } from './volume-restoring';
 import { DeploymentPipeline } from './deployment-pipeline';
@@ -367,6 +368,8 @@ function world(
       released.push(application.id);
       return Promise.resolve([...(options.freed ?? [])]);
     },
+    claimAutomatic: (_application: unknown, hostnames: readonly string[]) =>
+      Promise.resolve({ mine: new Set(hostnames), claimed: [] }),
   } as unknown as ApplicationStore;
   /** When the images nothing needs were asked to go (#217), and the deployment's state by then. */
   const cleanings: { organizationId: string; state: string }[] = [];
@@ -421,6 +424,7 @@ function world(
         return options.cleaning?.() ?? Promise.resolve();
       },
     },
+    new ApplicationRoutes(applications, bus, 'panel.example.com'),
   );
 
   /** Agents finish every queued action successfully. */

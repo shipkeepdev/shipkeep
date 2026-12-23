@@ -119,9 +119,15 @@ export class PrismaApplicationStore implements ApplicationStore {
   ): Promise<DomainSync> {
     const { id: applicationId, organizationId } = application;
     // A domain the configuration drops stays reserved while a placed release still serves it
-    // (#302); one it lists again is reserved as before.
+    // (#302); one it lists again is reserved as before. An automatic address is not the
+    // configuration's to drop: the next placement does (ADR 0039).
     await this.database.client.domain.updateMany({
-      where: { applicationId, hostname: { notIn: [...hostnames] }, releasingAt: null },
+      where: {
+        applicationId,
+        hostname: { notIn: [...hostnames] },
+        releasingAt: null,
+        automatic: false,
+      },
       data: { releasingAt: now },
     });
     await this.database.client.domain.updateMany({
@@ -154,7 +160,8 @@ export class PrismaApplicationStore implements ApplicationStore {
     // One statement, so one snapshot: a reservation is kept when a release of the application
     // lists the domain and has placed replicas (the pipeline stops replicas only once their route
     // no longer needs them), or belongs to a deployment not finished yet, which routes the
-    // domains of its snapshot. All of them are kept while a route change of the application is
+    // domains of its snapshot, or when the route recorded with a placed replica has it (an
+    // automatic address is in no configuration). All of them are kept while a route change of the application is
     // not settled on a node: one still under way (it can still apply, whatever happened since),
     // or one that ended without effect while the route there may still serve them, until a later
     // route change on that node succeeds. That is a failed change of either kind, and a route
@@ -196,6 +203,13 @@ export class PrismaApplicationStore implements ApplicationStore {
             )
         )
         AND NOT EXISTS (
+          SELECT 1 FROM allocations a
+          WHERE a.organization_id = d.organization_id
+            AND a.application_id = d.application_id
+            AND a.state = 'placed'
+            AND d.hostname = ANY (a.route_hosts)
+        )
+        AND NOT EXISTS (
           SELECT 1 FROM releases r
           WHERE r.organization_id = d.organization_id
             AND r.application_id = d.application_id
@@ -212,6 +226,92 @@ export class PrismaApplicationStore implements ApplicationStore {
         )
       RETURNING d.hostname`;
     return rows.map((row) => row.hostname).sort();
+  }
+
+  async addressLabel(
+    { id, organizationId, name }: Pick<Application, 'id' | 'organizationId' | 'name'>,
+    choose: (taken: boolean) => string,
+  ): Promise<string> {
+    const { client } = this.database;
+    const given = await client.application.findFirst({
+      where: { id, organizationId },
+      select: { addressLabel: true },
+    });
+    if (given?.addressLabel) return given.addressLabel;
+    const taken = await client.application.count({ where: { organizationId, addressLabel: name } });
+    const label = choose(taken > 0);
+    await client.application.updateMany({
+      where: { id, organizationId, addressLabel: null },
+      data: { addressLabel: label },
+    });
+    return label;
+  }
+
+  async claimAutomatic(
+    { id: applicationId, organizationId }: Pick<Application, 'id' | 'organizationId'>,
+    hostnames: readonly string[],
+    now: Date,
+  ): Promise<{ mine: ReadonlySet<string>; claimed: readonly string[] }> {
+    const { client } = this.database;
+    const claimed = await client.domain.createManyAndReturn({
+      data: hostnames.map((hostname) => ({
+        id: uuidv7(),
+        organizationId,
+        applicationId,
+        hostname,
+        automatic: true,
+        createdAt: now,
+      })),
+      skipDuplicates: true,
+      select: { hostname: true },
+    });
+    const wanted = { in: [...hostnames] };
+    await client.domain.updateMany({
+      where: { organizationId, applicationId, hostname: wanted },
+      data: { automatic: true, releasingAt: null },
+    });
+    // One given no more is the configuration's again when it lists it, and goes otherwise.
+    await client.$executeRaw`
+      UPDATE domains d
+      SET automatic = false,
+          releasing_at = CASE
+            WHEN jsonb_typeof(a.config -> 'domains') = 'array'
+              AND (a.config -> 'domains') ? d.hostname THEN NULL
+            ELSE ${now}::timestamptz
+          END
+      FROM applications a
+      WHERE a.organization_id = d.organization_id
+        AND a.id = d.application_id
+        AND d.organization_id = ${organizationId}::uuid
+        AND d.application_id = ${applicationId}::uuid
+        AND d.automatic
+        AND NOT (d.hostname = ANY (${[...hostnames]}::varchar[]))`;
+    const owned = await client.domain.findMany({
+      where: { organizationId, applicationId, hostname: wanted },
+      select: { hostname: true },
+    });
+    return {
+      mine: new Set(owned.map((row) => row.hostname)),
+      claimed: claimed.map((row) => row.hostname).sort(),
+    };
+  }
+
+  async automaticAddresses({
+    id,
+    organizationId,
+  }: Pick<Application, 'id' | 'organizationId'>): Promise<{ hostname: string; https: boolean }[]> {
+    return this.database.client.$queryRaw<{ hostname: string; https: boolean }[]>`
+      SELECT host.name AS hostname, bool_and(a.route_tls = 'auto') AS https
+      FROM allocations a
+      JOIN releases r ON r.organization_id = a.organization_id AND r.id = a.release_id
+      CROSS JOIN LATERAL unnest(a.route_hosts) AS host(name)
+      WHERE a.organization_id = ${organizationId}::uuid
+        AND a.application_id = ${id}::uuid
+        AND a.state = 'placed'
+        -- Null without domains.
+        AND ((r.config -> 'domains') ? host.name) IS NOT TRUE
+      GROUP BY host.name
+      ORDER BY host.name`;
   }
 
   async find(target: ApplicationTarget, applicationId: string): Promise<Application | undefined> {

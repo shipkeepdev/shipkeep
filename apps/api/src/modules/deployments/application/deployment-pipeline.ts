@@ -74,6 +74,7 @@ import {
   VOLUME_COPIES,
   type VolumeCopies,
 } from './ports';
+import { ApplicationRoutes } from './application-routes';
 import { ApplicationVolumes } from './application-volumes';
 import { placeRelease } from './release-placement';
 import { VolumeRestoring } from './volume-restoring';
@@ -142,6 +143,7 @@ export class DeploymentPipeline {
     @Inject(VOLUME_COPIES) private readonly copies: Pick<VolumeCopies, 'pausing'>,
     private readonly restoring: VolumeRestoring,
     @Inject(SERVER_IMAGE_CLEANING) private readonly images: ServerImageCleaning,
+    private readonly routes: ApplicationRoutes,
   ) {}
 
   /**
@@ -510,12 +512,13 @@ export class DeploymentPipeline {
         { nodes, load, now },
       );
       if ('failure' in placed) return this.failInTransaction(loaded, placed.failure, now);
-      const allocations = placed.nodes.map((node, index) => ({
+      const routed = await this.routes.on(application, config, placed.nodes, now);
+      const allocations = routed.map(({ node, route }, index) => ({
         index,
         nodeId: node.id,
         container: containerName(application, context.release.number, index),
         port: config.run?.port ?? 0,
-        route: { hosts: config.domains ?? [], tls: 'auto' as const },
+        route,
         // What placement reserved, which is also what the container plan enforces.
         ...placed.resources,
       }));

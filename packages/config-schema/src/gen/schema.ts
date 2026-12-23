@@ -41,6 +41,10 @@ export const shipkeepSchema = {
     "domains": {
       "$ref": "#/$defs/domains"
     },
+    "auto_domain": {
+      "description": "Gives the application an address on each server that runs it, without a DNS record of its own (ADR 0039), false by default. HTTPS under the server's domain for applications. On a server without one, and without domains here, a test address in plain HTTP. The application's page shows it.",
+      "type": "boolean"
+    },
     "env": {
       "$ref": "#/$defs/env"
     },
@@ -77,7 +81,7 @@ export const shipkeepSchema = {
       }
     },
     {
-      "description": "Compose application. Containers come from the Compose file; build, run, release, resources and scale do not apply.",
+      "description": "Compose application. Containers come from the Compose file; build, run, release, resources, scale and auto_domain do not apply.",
       "required": [
         "compose"
       ],
@@ -106,6 +110,11 @@ export const shipkeepSchema = {
           {
             "required": [
               "scale"
+            ]
+          },
+          {
+            "required": [
+              "auto_domain"
             ]
           }
         ]

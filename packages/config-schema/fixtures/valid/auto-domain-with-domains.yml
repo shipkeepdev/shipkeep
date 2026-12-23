@@ -1,0 +1,40 @@
+version: 1
+name: billing-api
+build:
+  type: image
+  image: ghcr.io/acme/billing:1.4.2
+run:
+  port: 3000
+domains:
+  - d0.example.com
+  - d1.example.com
+  - d2.example.com
+  - d3.example.com
+  - d4.example.com
+  - d5.example.com
+  - d6.example.com
+  - d7.example.com
+  - d8.example.com
+  - d9.example.com
+  - d10.example.com
+  - d11.example.com
+  - d12.example.com
+  - d13.example.com
+  - d14.example.com
+  - d15.example.com
+  - d16.example.com
+  - d17.example.com
+  - d18.example.com
+  - d19.example.com
+  - d20.example.com
+  - d21.example.com
+  - d22.example.com
+  - d23.example.com
+  - d24.example.com
+  - d25.example.com
+  - d26.example.com
+  - d27.example.com
+  - d28.example.com
+  - d29.example.com
+  - d30.example.com
+auto_domain: true

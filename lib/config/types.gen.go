@@ -220,6 +220,12 @@ type Secrets []EnvName
 // its repository (SPEC section 2). Unknown keys are errors. Secrets are referenced
 // by name only.
 type ShipkeepConfig struct {
+	// Gives the application an address on each server that runs it, without a DNS
+	// record of its own (ADR 0039), false by default. HTTPS under the server's domain
+	// for applications. On a server without one, and without domains here, a test
+	// address in plain HTTP. The application's page shows it.
+	AutoDomain *bool `json:"auto_domain,omitempty,omitzero" yaml:"auto_domain,omitempty" mapstructure:"auto_domain,omitempty"`
+
 	// Build corresponds to the JSON schema field "build".
 	Build *Build `json:"build,omitempty,omitzero" yaml:"build,omitempty" mapstructure:"build,omitempty"`
 
