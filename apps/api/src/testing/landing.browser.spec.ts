@@ -27,6 +27,8 @@ const TYPES: Readonly<Record<string, string>> = {
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.woff2': 'font/woff2',
   '.ico': 'image/x-icon',
   '.txt': 'text/plain; charset=utf-8',
   '.xml': 'application/xml',
@@ -41,6 +43,26 @@ const PAGES = [
 const RECORD_VIOLATIONS = `document.addEventListener('securitypolicyviolation', (event) => {
   (window.__csp = window.__csp || []).push(event.violatedDirective + ' ' + event.blockedURI);
 });`;
+
+/**
+ * Runs in the page: WebGL without a graphics chip, and a clock that moves only when a picture was
+ * drawn, by what `cost` says for a canvas that has that many pixels for one of the page.
+ */
+const drawingCosts = (cost: string): string => `{
+  const cost = ${cost};
+  const context = HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.getContext = function (kind, options) {
+    return context.call(this, kind, { ...options, failIfMajorPerformanceCaveat: false });
+  };
+  let clock = 1000;
+  performance.now = () => clock;
+  const read = WebGL2RenderingContext.prototype.readPixels;
+  WebGL2RenderingContext.prototype.readPixels = function (...pixels) {
+    const host = document.querySelector('#sk-scene');
+    if (host) clock += cost(this.canvas.width / host.getBoundingClientRect().width);
+    return read.apply(this, pixels);
+  };
+}`;
 
 async function headers(): Promise<Record<string, string>> {
   const config = JSON.parse(await readFile(join(ROOT, 'vercel.json'), 'utf8')) as {
@@ -197,4 +219,80 @@ describe('landing page in Chromium', () => {
       await page.context().close();
     });
   }
+
+  /** The canvas pixels of the hero for one of the page, or null while the plain picture shows. */
+  const density = (page: Page): Promise<number | null> =>
+    page.evaluate<number | null>(
+      `(() => { const host = document.querySelector('#sk-scene'), canvas = host.querySelector('canvas');
+        return canvas && Math.round((canvas.width / host.getBoundingClientRect().width) * 100) / 100; })()`,
+    );
+
+  /** A phone with three pixels for one of the page, whose drawing takes `cost` milliseconds. */
+  async function phone(
+    cost: string,
+    reducedMotion: 'reduce' | 'no-preference' = 'no-preference',
+  ): Promise<Page> {
+    if (!browser) throw new Error('Chromium did not start');
+    const context = await browser.newContext({
+      viewport: { width: 200, height: 1000 },
+      deviceScaleFactor: 3,
+      reducedMotion,
+    });
+    const page = await context.newPage();
+    await page.addInitScript(drawingCosts(cost));
+    await page.goto(origin + '/', { waitUntil: 'load' });
+    return page;
+  }
+
+  it('draws the grains at the definition of the screen where the graphics chip is quick', async () => {
+    const page = await phone('() => 5');
+    await expect.poll(() => density(page), { timeout: 20_000 }).toBeCloseTo(3, 1);
+    // Six pictures are timed; it stays as fine after them.
+    await page.waitForTimeout(1500);
+    expect(await density(page)).toBeCloseTo(3, 1);
+    await page.context().close();
+  });
+
+  it('draws coarser grains until a picture takes little enough time', async () => {
+    const page = await phone('(density) => (density > 1.6 ? 20 : 8)');
+    await expect.poll(() => density(page), { timeout: 40_000 }).toBeCloseTo(1.5, 1);
+    await page.context().close();
+  });
+
+  it('keeps the plain picture where even the coarsest grains take too long', async () => {
+    const page = await phone('() => 40');
+    await expect.poll(() => density(page), { timeout: 20_000 }).not.toBeNull();
+    await expect.poll(() => density(page), { timeout: 40_000 }).toBeNull();
+    await page.context().close();
+  });
+
+  it('leaves the solid ship to the page, and draws only what is around it', async () => {
+    // Without motion the deployment is finished and the whole ship is solid.
+    const page = await phone('() => 5', 'reduce');
+    await expect.poll(() => density(page), { timeout: 20_000 }).not.toBeNull();
+    // The words have their place once their fonts are there.
+    await page.evaluate('document.fonts.ready.then(() => true)');
+    const box = await page.locator('#sk-scene').boundingBox();
+    if (!box) throw new Error('no hero');
+    // Not the full page: that would resize the window, and the grains would be drawn again.
+    const at = (across: number, up: number): Promise<Buffer> =>
+      page.screenshot({
+        clip: {
+          x: box.x + box.width * across,
+          y: box.y + box.height * (1 - up),
+          width: 20,
+          height: 8,
+        },
+      });
+    const grains = (display: 'block' | 'none'): Promise<unknown> =>
+      page.evaluate(`document.querySelector('#sk-scene canvas').style.display = '${display}'`);
+    await grains('none');
+    const [ship, sea] = [await at(0.45, 0.22), await at(0.03, 0.17)];
+    await grains('block');
+    await expect
+      .poll(async () => (await at(0.03, 0.17)).equals(sea), { timeout: 10_000 })
+      .toBe(false);
+    expect((await at(0.45, 0.22)).equals(ship)).toBe(true);
+    await page.context().close();
+  });
 });
