@@ -197,6 +197,7 @@ describe('image retention with Distribution', () => {
       },
       deleteTag: (name, tag) => storage.deleteTag(name, tag),
       manifest: (name, reference) => storage.manifest(name, reference),
+      keepTag: (name, tag, digest) => storage.keepTag(name, tag, digest),
     };
     const retention = new ImageRetention(
       racing,
@@ -227,5 +228,33 @@ describe('image retention with Distribution', () => {
     ]);
     // A second run finds nothing more to remove.
     expect((await retention.run()).deleted).toBe(0);
+  });
+
+  // #888: a rollback asked between retention and the registry's garbage collection.
+  it('keeps the image of a rollback, named again, across the garbage collection', async () => {
+    const storage = registryStorage(
+      registry?.url ?? '',
+      fixture().app.get<RegistryTokenKeyProvider>(REGISTRY_TOKEN_KEY),
+      service,
+    );
+    const repository = `${fixture().organizationId}/${uuidv7()}`;
+    const seed = uuidv7();
+    const rolledBackTo = await push(repository, '1', `${seed}-1`);
+    const left = await push(repository, '2', `${seed}-2`);
+    await push(repository, '3', `${seed}-3`);
+    for (const tag of ['1', '2']) expect(await storage.deleteTag(repository, tag)).toBe(true);
+    // Both manifests are still there, without a tag.
+    expect(await storage.manifest(repository, rolledBackTo)).toBeDefined();
+    expect(await storage.manifest(repository, left)).toBeDefined();
+
+    expect(await storage.keepTag(repository, '1', rolledBackTo)).toBe(true);
+    expect(await named(repository, '1')).toBe(rolledBackTo);
+    await registry?.collect();
+
+    expect((await storage.tags(repository)).sort()).toEqual(['1', '3']);
+    expect(await storage.manifest(repository, rolledBackTo)).toBeDefined();
+    expect(await storage.manifest(repository, left)).toBeUndefined();
+    expect(await storage.keepTag(repository, '1', rolledBackTo)).toBe(true);
+    expect(await storage.keepTag(repository, '2', left)).toBe(false);
   });
 });

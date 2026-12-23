@@ -7,6 +7,7 @@
 - Amended: 2026-11-27, builds have a filesystem of their own (issue #548)
 - Amended: 2026-12-20, servers remove the images nothing needs (issue #217)
 - Amended: 2026-12-20, a rollback to an image the registry no longer holds is refused before it starts (issue #729)
+- Amended: 2026-12-23, a rollback names its image again when retention removed its tag (issue #888)
 
 ## Context
 
@@ -65,7 +66,7 @@ CNCF Distribution (Apache-2.0) runs as a service of the control plane's Compose 
 - **Images.**
   - Each application has its repository, `<control plane name>/<organization id>/<application id>`, tagged with its release number.
   - A release pins its image by digest, as any release does.
-  - An image is kept while a release that a rollback can reach names it: the current release of each environment and the 5 successful ones before it (ADR 0012). A build whose deployment failed does not count. Other tags are deleted, never a manifest directly: the registry's garbage collection removes the manifests no tag names.
+  - An image is kept while a release that a rollback can reach names it: the current release of each environment and the 5 successful ones before it (ADR 0012). A build whose deployment failed does not count. Other tags are deleted, never a manifest directly: the registry's garbage collection removes the manifests no tag names. A rollback asked between the two names its image again under its tag before it is queued, and retention keeps that tag from then on (issue #888).
   - Distribution's garbage collection only runs on a registry that does not write, so it runs at a quiet hour with the registry read-only. A push in that window fails, and so does the build that makes it; the next deployment builds again.
   - Rollback never depends on a registry outside the installation.
 - **Data.** Images live in a volume of the control plane. They are not in the instance backup (ADR 0026): an image can be built again from its commit, while the database cannot.

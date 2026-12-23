@@ -47,6 +47,9 @@ class FakeRegistry implements RegistryStorage {
   manifest(): Promise<unknown> {
     return Promise.resolve(undefined);
   }
+  keepTag(): Promise<boolean> {
+    return Promise.resolve(false);
+  }
 }
 
 /** VictoriaMetrics and VictoriaLogs, as the purge erases from them. */

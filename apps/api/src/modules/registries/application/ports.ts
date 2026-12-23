@@ -45,6 +45,13 @@ export interface RegistryStorage {
    * (ADR 0037: the measure of an organization's images). Read with a pull-only token.
    */
   manifest(repository: string, reference: string): Promise<unknown>;
+  /**
+   * Makes `tag` name the manifest `digest` names, so that the registry's garbage collection keeps
+   * it (#888): nothing is written when it does already, and the same manifest is put back under the
+   * tag otherwise. False when the registry no longer holds that manifest, or is read-only: its
+   * collection then runs, and removes what no tag names.
+   */
+  keepTag(repository: string, tag: string, digest: string): Promise<boolean>;
 }
 
 /** The most tags the retention reads of one repository. */

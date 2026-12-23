@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { AppConfig } from '../../../platform/config/app-config';
@@ -111,6 +113,94 @@ describe('the registry as retention reads it (ADR 0030)', () => {
     expect(calls[0]?.access).toEqual([{ type: 'repository', name: REPOSITORY, actions: ['pull'] }]);
     expect(accepts[0]).toContain('application/vnd.oci.image.index.v1+json');
     expect(accepts[0]).toContain('application/vnd.docker.distribution.manifest.v2+json');
+  });
+
+  /** A registry that holds one manifest by its digest, and `tags`, and takes a manifest put. */
+  function holding(tags: Record<string, string>, put = 201) {
+    const manifest = JSON.stringify({ schemaVersion: 2, layers: [{ size: 1 }] });
+    const digest = `sha256:${createHash('sha256').update(manifest).digest('hex')}`;
+    const type = 'application/vnd.oci.image.manifest.v1+json';
+    const puts: { path: string; body: unknown; type: string | undefined }[] = [];
+    const { storage, calls } = fake((url, init) => {
+      const reference = url.pathname.slice(url.pathname.lastIndexOf('/') + 1);
+      if (init.method === 'PUT') {
+        const headers = init.headers as Record<string, string>;
+        puts.push({ path: url.pathname, body: init.body, type: headers['content-type'] });
+        return new Response(null, { status: put });
+      }
+      const body = reference === digest ? manifest : tags[reference];
+      return body === undefined
+        ? new Response(null, { status: 404 })
+        : new Response(body, { headers: { 'content-type': type } });
+    });
+    return { storage, calls, puts, manifest, digest, type };
+  }
+
+  // #888: the registry's garbage collection deletes a manifest that no tag names.
+  it('leaves a tag that names its manifest, with a pull-only token', async () => {
+    const tags: Record<string, string> = {};
+    const { storage, calls, puts, manifest, digest } = holding(tags);
+    tags['7'] = manifest;
+    expect(await storage.keepTag(REPOSITORY, '7', digest)).toBe(true);
+    expect(puts).toEqual([]);
+    expect(calls.map((call) => call.access)).toEqual([
+      [{ type: 'repository', name: REPOSITORY, actions: ['pull'] }],
+    ]);
+  });
+
+  it('names a manifest again under a tag that is gone, byte for byte, or that names another', async () => {
+    const before: Record<string, string>[] = [{}, { '7': '{"schemaVersion":2,"layers":[]}' }];
+    for (const tags of before) {
+      const { storage, calls, puts, manifest, digest, type } = holding(tags);
+      expect(await storage.keepTag(REPOSITORY, '7', digest)).toBe(true);
+      expect(puts).toEqual([{ path: `/v2/${REPOSITORY}/manifests/7`, body: manifest, type }]);
+      expect(calls.at(-1)?.access).toEqual([
+        { type: 'repository', name: REPOSITORY, actions: ['pull', 'push'] },
+      ]);
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('cannot keep a manifest that is gone, or that a read-only registry is collecting', async () => {
+    const absent = `sha256:${'a'.repeat(64)}`;
+    const gone = holding({});
+    expect(await gone.storage.keepTag(REPOSITORY, '7', absent)).toBe(false);
+    expect(gone.puts).toEqual([]);
+    vi.restoreAllMocks();
+    const collecting = holding({}, 405);
+    expect(await collecting.storage.keepTag(REPOSITORY, '7', collecting.digest)).toBe(false);
+    vi.restoreAllMocks();
+    // Any other answer says nothing of the image.
+    const failing = holding({}, 503);
+    await expect(failing.storage.keepTag(REPOSITORY, '7', failing.digest)).rejects.toThrow(
+      'the registry answered 503',
+    );
+  });
+
+  it('puts back only the manifest the digest names, of a type it knows', async () => {
+    const digest = `sha256:${'b'.repeat(64)}`;
+    const { storage, calls } = fake((url) =>
+      url.pathname.endsWith('/manifests/7')
+        ? new Response(null, { status: 404 })
+        : json({ schemaVersion: 2 }),
+    );
+    await expect(storage.keepTag(REPOSITORY, '7', digest)).rejects.toThrow('another manifest');
+    expect(calls.every((call) => call.method === 'GET')).toBe(true);
+    vi.restoreAllMocks();
+    const checked = fake(() => json({}));
+    for (const [tag, named] of [
+      ['../7', digest],
+      ['', digest],
+      ['7', '7'],
+      ['7', 'sha256:../x'],
+    ] as const)
+      await expect(checked.storage.keepTag(REPOSITORY, tag, named)).rejects.toThrow(
+        'not a reference',
+      );
+    await expect(checked.storage.keepTag('../etc', '7', digest)).rejects.toThrow(
+      'not a repository',
+    );
+    expect(checked.calls).toEqual([]);
   });
 
   it('puts no unchecked repository or reference in a URL', async () => {

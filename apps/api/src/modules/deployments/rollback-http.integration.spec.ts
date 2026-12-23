@@ -16,17 +16,18 @@ interface Queued {
 /** PLAN M3.5a: rollback targets over HTTP, with the digest recorded by SQL. */
 describe('rollback over HTTP', () => {
   let fixture: Awaited<ReturnType<typeof tenantHttpFixture>>;
-  /** What the installation's registry answers for a manifest (#729), and what it was asked. */
+  /** Whether the installation's registry can keep an image (#729, #888), and what it was asked. */
   let held: 'present' | 'gone' | 'unanswered' = 'present';
-  const asked: { repository: string; reference: string }[] = [];
+  const asked: { repository: string; tag: string; digest: string }[] = [];
   const registry: RegistryStorage = {
     repositories: () => Promise.resolve([]),
     tags: () => Promise.resolve([]),
     deleteTag: () => Promise.resolve(false),
-    manifest: (repository, reference) => {
-      asked.push({ repository, reference });
+    manifest: () => Promise.resolve(undefined),
+    keepTag: (repository, tag, digest) => {
+      asked.push({ repository, tag, digest });
       if (held === 'unanswered') return Promise.reject(new Error('the registry answered 503'));
-      return Promise.resolve(held === 'present' ? { schemaVersion: 2 } : undefined);
+      return Promise.resolve(held === 'present');
     },
   };
 
@@ -186,7 +187,7 @@ describe('rollback over HTTP', () => {
           });
           expect((response.body as { detail: string }).detail).toContain('next deployment');
         });
-      expect(asked).toEqual([{ repository, reference: digest }]);
+      expect(asked).toEqual([{ repository, tag: '2', digest }]);
       expect([await count('releases'), await count('deployments')]).toEqual([3, 3]);
 
       held = 'present';

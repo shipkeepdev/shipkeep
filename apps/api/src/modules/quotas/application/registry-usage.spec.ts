@@ -31,6 +31,7 @@ function registry(
         ? Promise.reject(new Error('registry detail'))
         : Promise.resolve(tags[repository] ?? []),
     deleteTag: () => Promise.reject(new Error('a measure deleted a tag')),
+    keepTag: () => Promise.reject(new Error('a measure wrote a tag')),
     manifest: (repository, reference) => {
       reads.push(`${repository}@${reference}`);
       return Promise.resolve(manifests[`${repository}@${reference}`]);
