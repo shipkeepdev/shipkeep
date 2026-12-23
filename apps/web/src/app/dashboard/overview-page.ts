@@ -146,11 +146,11 @@ export class OverviewPage {
         delta: median === null ? '' : 'median {s} s',
         deltaValues: { s: median ?? 0 },
         deltaColor: '#8B8B93',
-        sub: '{live} live · {failed} failed · {cancelled} cancelled',
+        sub: '{live} live · {failed} failed · {cancelled}',
         subValues: {
           live: today.filter((d) => leftLive(d)).length,
           failed: count('failed'),
-          cancelled: count('cancelled'),
+          cancelled: this.i18n.count(count('cancelled'), '1 cancelled', '{n} cancelled'),
         },
       },
       this.backups(),

@@ -221,7 +221,7 @@ function filterForm() {
       </div>
       <div
         id="audit-events"
-        class="card overflow-x-auto"
+        class="card @container overflow-x-auto"
         role="region"
         [attr.aria-label]="'Audit events' | t"
         tabindex="0"
@@ -275,9 +275,12 @@ function filterForm() {
                   }}</span>
                 </button>
                 @if (open() === event.id) {
-                  <div class="border-b border-line2 bg-[#0a0a0b] px-5 py-3">
+                  <!-- As wide as what is shown: on a phone the row scrolls, its details do not. -->
+                  <div
+                    class="sticky left-0 w-[100cqi] border-b border-line2 bg-[#0a0a0b] px-5 py-3"
+                  >
                     <dl
-                      class="m-0 grid grid-cols-[120px_minmax(0,1fr)] gap-x-3 gap-y-1 text-[12px]"
+                      class="m-0 grid grid-cols-[72px_minmax(0,1fr)] gap-x-3 gap-y-1 text-[12px] sm:grid-cols-[120px_minmax(0,1fr)]"
                     >
                       <dt class="text-dim">{{ 'Actor' | t }}</dt>
                       <dd class="m-0 font-mono break-all text-fg2">

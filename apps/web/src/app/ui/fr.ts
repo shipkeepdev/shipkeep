@@ -2266,8 +2266,10 @@ export const FR: Readonly<Record<string, string>> = {
   'with a build': 'avec un build',
   'you@company.com': 'vous@entreprise.fr',
   '{date} · version {n}': '{date} · version {n}',
-  '{live} live · {failed} failed · {cancelled} cancelled':
-    '{live} en ligne · {failed} échecs · {cancelled} annulés',
+  '{live} live · {failed} failed · {cancelled}':
+    '{live} en ligne · {failed} en échec · {cancelled}',
+  '1 cancelled': '{n} annulé',
+  '{n} cancelled': '{n} annulés',
   '{name} down': '{name} hors service',
   '{name} no heartbeat for {s} s': '{name} sans heartbeat depuis {s} s',
   '{name} stops working immediately.': '{name} cesse de fonctionner immédiatement.',
@@ -2981,8 +2983,13 @@ export const FR: Readonly<Record<string, string>> = {
   'Remove it from their configuration and deploy them, or stop them, then delete it.':
     'Retirez-la de leur configuration et déployez-les, ou arrêtez-les, puis supprimez-la.',
   'last deployment: {state}': 'dernier déploiement : {state}',
-  'A token works at one level. Other levels offer:':
-    'Un jeton agit à un seul niveau. Les autres niveaux offrent :',
+  'A token changes things at one level. Other levels offer:':
+    "Un jeton ne modifie qu'à un seul niveau. Les autres niveaux offrent :",
+  'To deploy from a connected repository, or for an AI assistant, add:':
+    'Pour déployer un dépôt connecté, ou pour un assistant IA, ajoutez :',
+  'Read its project': 'Lire son projet',
+  'Read the organization, with the repositories it connected':
+    "Lire l'organisation, avec les dépôts qu'elle a connectés",
   'With All projects:': 'Avec « Tous les projets » :',
   'With a project and All environments:': 'Avec un projet et « Tous les environnements » :',
   'With an environment:': 'Avec un environnement :',

@@ -473,33 +473,39 @@ describe('organizations and roles in Chromium', () => {
     expect(problems).toEqual([]);
   });
 
-  it('creates scoped tokens the API accepts, and revokes a project token', async () => {
-    const bearer = async (path: string, token: string): Promise<number> => {
-      const context = await fixture.newContext();
-      try {
-        const response = await context.request.get(path, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        return response.status();
-      } finally {
-        await context.close();
-      }
-    };
-    const createToken = async (name: string, choose: () => Promise<void>): Promise<string> => {
-      await owner.goto('/account?section=tokens');
-      await owner.getByRole('button', { name: 'Create API token', exact: true }).click();
-      await owner.getByLabel('Token name').fill(name);
-      await choose();
-      await fillPrivate(owner.getByLabel('Current password'), FIXTURE_PASSWORD);
-      await submit(owner, 'Create API token', '/api/v1/api-tokens', 201);
-      await owner.locator('#new-token').waitFor();
-      const token = await owner.locator('#new-token').inputValue();
-      await owner.getByRole('button', { name: 'I have saved this token' }).click();
-      return token;
-    };
+  /** What the API answers to a token alone, without the cookies of any page. */
+  const bearer = async (path: string, token: string): Promise<number> => {
+    const context = await fixture.newContext();
+    try {
+      const response = await context.request.get(path, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      return response.status();
+    } finally {
+      await context.close();
+    }
+  };
 
+  const createToken = async (
+    page: Page,
+    name: string,
+    choose: () => Promise<void>,
+  ): Promise<string> => {
+    await page.goto('/account?section=tokens');
+    await page.getByRole('button', { name: 'Create API token', exact: true }).click();
+    await page.getByLabel('Token name').fill(name);
+    await choose();
+    await fillPrivate(page.getByLabel('Current password'), FIXTURE_PASSWORD);
+    await submit(page, 'Create API token', '/api/v1/api-tokens', 201);
+    await page.locator('#new-token').waitFor();
+    const token = await page.locator('#new-token').inputValue();
+    await page.getByRole('button', { name: 'I have saved this token' }).click();
+    return token;
+  };
+
+  it('creates scoped tokens the API accepts, and revokes a project token', async () => {
     const organization = `${API}/${organizationId}`;
-    const audit = await createToken('Audit reader', async () => {
+    const audit = await createToken(owner, 'Audit reader', async () => {
       await choose(owner.locator('#token-organization'), { value: organizationId });
       await owner.getByLabel('Read and export the audit log').check();
     });
@@ -508,7 +514,7 @@ describe('organizations and roles in Chromium', () => {
 
     const project = `${organization}/projects/${projectId}`;
     const environment = `${project}/environments/${environmentId}`;
-    const reader = await createToken('Environment reader', async () => {
+    const reader = await createToken(owner, 'Environment reader', async () => {
       await choose(owner.locator('#token-organization'), { value: organizationId });
       await choose(owner.locator('#token-project'), { value: projectId });
       await choose(owner.locator('#token-environment'), { value: environmentId });
@@ -518,7 +524,7 @@ describe('organizations and roles in Chromium', () => {
     expect(await bearer(`${environment}/applications`, reader)).toBe(200);
     expect(await bearer(project, reader)).toBe(403);
 
-    const bound = await createToken('Project reader', async () => {
+    const bound = await createToken(owner, 'Project reader', async () => {
       await choose(owner.locator('#token-organization'), { value: organizationId });
       await choose(owner.locator('#token-project'), { value: projectId });
       await owner.getByLabel('Read projects').check();
@@ -540,6 +546,35 @@ describe('organizations and roles in Chromium', () => {
     await submit(owner, 'Revoke token', `${project}/api-tokens/${tokenId}/revoke`, 204);
     await owner.getByRole('status').getByText('The token has been revoked.').waitFor();
     expect(await bearer(project, bound)).toBe(401);
+  });
+
+  // What deploying a repository needs above the environment, by itself or with an assistant (ADR
+  // 0040). With an account of its own: ten proofs of a password in 15 minutes is the limit, and the
+  // owner above is close to it.
+  it('creates one token that deploys to an environment and reads what is above it', async () => {
+    const page = await (await fixture.newContext()).newPage();
+    watchProblems(page);
+    await createAccount(page, fixture.messages, 'tenant-assistant@example.com');
+    const id = await createOrganization(page, 'Assisted', 'assisted');
+    const organization = `${API}/${id}`;
+    const projectId = await createProject(page, id);
+    const project = `${organization}/projects/${projectId}`;
+    const environmentId = await createEnvironment(page, id, projectId);
+    const environment = `${project}/environments/${environmentId}`;
+    const assistant = await createToken(page, 'Assistant', async () => {
+      await choose(page.locator('#token-organization'), { value: id });
+      await choose(page.locator('#token-project'), { value: projectId });
+      await choose(page.locator('#token-environment'), { value: environmentId });
+      await page.getByLabel('Read environments, applications and deployments').check();
+      await page.getByLabel('Change applications and deploy them').check();
+      await page.getByLabel('Read its project').check();
+      await page.getByLabel('Read the organization, with the repositories').check();
+    });
+    for (const path of [organization, project, environment, `${environment}/applications`])
+      expect(await bearer(path, assistant)).toBe(200);
+    expect(await bearer(`${organization}/audit-events`, assistant)).toBe(403);
+    expect(problems).toEqual([]);
+    await page.context().close();
   });
 
   it('saves settings and keeps a corrected slug working after a refusal', async () => {

@@ -115,7 +115,12 @@ describe('token scope picker', () => {
       'audit.read',
     ]);
     await choose('token-project', PROJECT);
-    expect(offered()).toEqual(['project.read', 'project.update', 'environment.create']);
+    expect(offered()).toEqual([
+      'project.read',
+      'project.update',
+      'environment.create',
+      'organization.read',
+    ]);
     await choose('token-environment', ENV);
     expect(offered()).toEqual([
       'environment.read',
@@ -124,6 +129,7 @@ describe('token scope picker', () => {
       'secret.write',
       'volume.delete',
       'database.delete',
+      ...['project.read', 'organization.read'],
     ]);
   });
 
@@ -139,7 +145,9 @@ describe('token scope picker', () => {
     expect(elsewhere()).toContain('With All projects:');
     await choose('token-environment', ENV);
     expect(elsewhere()).not.toContain('With an environment:');
-    expect(elsewhere()).toContain('With a project and All environments: Read projects');
+    // What it can read above it is offered, and not said to be elsewhere.
+    expect(elsewhere()).toContain('With a project and All environments: Change project settings');
+    expect(elsewhere()).toContain('With All projects: Change organization settings');
   });
 
   it('never keeps a permission the chosen level does not offer', async () => {
@@ -155,6 +163,34 @@ describe('token scope picker', () => {
         { permission: 'deploy.run', organizationId: ORG, projectId: PROJECT, environmentId: ENV },
       ],
     });
+  });
+
+  it('lets a token read above its environment, each level by its own name (ADR 0040)', async () => {
+    await create();
+    await choose('token-organization', ORG);
+    await choose('token-project', PROJECT);
+    await choose('token-environment', ENV);
+    for (const permission of ['deploy.run', 'project.read', 'organization.read'])
+      await tick(`token-permission-${permission}`);
+    expect(grant()).toEqual({
+      scopes: [
+        { permission: 'deploy.run', organizationId: ORG, projectId: PROJECT, environmentId: ENV },
+        { permission: 'project.read', organizationId: ORG, projectId: PROJECT },
+        { permission: 'organization.read', organizationId: ORG },
+      ],
+    });
+    // Tied to its project, it stays inside: the API would refuse the whole token.
+    await tick('token-bound');
+    expect(offered()).not.toContain('organization.read');
+    expect(grant()?.scopes.map((scope) => scope.permission)).toEqual([
+      'deploy.run',
+      'project.read',
+    ]);
+    // Back on the whole project, nothing of the environment is left.
+    await choose('token-environment', '');
+    expect(grant()?.scopes).toEqual([
+      { permission: 'project.read', organizationId: ORG, projectId: PROJECT },
+    ]);
   });
 
   it('ties the token to a project only on request, and forgets that with the project', async () => {
@@ -209,7 +245,12 @@ describe('token scope picker', () => {
     await create({ organizationId: ORG, projectId: PROJECT, environmentId: missing });
     expect(shown('token-environment')).toBe('All environments');
     expect(element().textContent).toContain('The linked environment is no longer available.');
-    expect(offered()).toEqual(['project.read', 'project.update', 'environment.create']);
+    expect(offered()).toEqual([
+      'project.read',
+      'project.update',
+      'environment.create',
+      'organization.read',
+    ]);
     await tick('token-permission-project.read');
     expect(grant()).toEqual({
       scopes: [{ permission: 'project.read', organizationId: ORG, projectId: PROJECT }],
@@ -242,6 +283,7 @@ describe('token scope picker', () => {
       'secret.write',
       'volume.delete',
       'database.delete',
+      ...['project.read', 'organization.read'],
     ]);
   });
 });
