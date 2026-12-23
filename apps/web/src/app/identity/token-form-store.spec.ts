@@ -203,6 +203,22 @@ describe('API-token forms', () => {
     store.setGrant({ scopes: [scope], project });
     await store.submit();
     expect(api.createToken.mock.calls.at(-1)?.[0]).toMatchObject({ scopes: [scope], project });
-    expect(store.scopeLabel(scope)).toBe('project.read, one project');
+    expect(store.scopeLabel(scope)).toEqual({ does: 'Read projects', reach: 'one project' });
+    // A permission that no form grants keeps its own name rather than none.
+    expect(store.scopeLabel({ permission: 'container.exec' })).toEqual({
+      does: 'container.exec',
+      reach: 'whole organization',
+    });
+    expect(store.scopeLabel({ permission: 'audit.read' })).toMatchObject({
+      reach: 'whole organization',
+    });
+    expect(store.scopeLabel({ permission: 'organization.read' })).toEqual({
+      does: 'Read the organization',
+      reach: null,
+    });
+    expect(store.scopeLabel({ permission: 'profile.read' })).toEqual({
+      does: 'Read account profile',
+      reach: null,
+    });
   });
 });

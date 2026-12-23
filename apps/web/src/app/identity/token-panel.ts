@@ -109,12 +109,12 @@ export class TokenPanel {
       });
     });
   }
-  /** The store's English scope line in the interface language; the permission name stays as is. */
+  /** The store's words for a scope, in the interface's language. */
   protected scopeLabel(scope: Parameters<TokenFormStore['scopeLabel']>[0]): string {
-    const label = this.store.scopeLabel(scope);
-    const comma = label.lastIndexOf(', ');
-    if (comma < 0) return this.i18n.t(label);
-    return `${label.slice(0, comma)}, ${this.i18n.t(label.slice(comma + 2))}`;
+    const { does, reach } = this.store.scopeLabel(scope);
+    if (!reach) return this.i18n.t(does);
+    // The reach stays in one piece at the end of a line.
+    return `${this.i18n.t(does)} · ${this.i18n.t(reach).replaceAll(' ', '\u00a0')}`;
   }
   protected create(): void {
     if (this.store.beginCreate()) this.focusAfterRender('firstField');

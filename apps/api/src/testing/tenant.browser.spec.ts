@@ -565,11 +565,11 @@ describe('organizations and roles in Chromium', () => {
       await choose(page.locator('#token-organization'), { value: id });
       await choose(page.locator('#token-project'), { value: projectId });
       await choose(page.locator('#token-environment'), { value: environmentId });
-      await page.getByLabel('Read environments, applications and deployments').check();
-      await page.getByLabel('Change applications and deploy them').check();
-      await page.getByLabel('Read its project').check();
-      await page.getByLabel('Read the organization, with the repositories').check();
+      await page.getByRole('button', { name: 'Select what an AI assistant needs' }).click();
+      await page.getByText('Selected. For an assistant that only reads').waitFor();
+      expect(await page.getByRole('checkbox', { checked: true }).count()).toBe(4);
     });
+    await page.getByText('Change applications and deploy them · one environment').waitFor();
     for (const path of [organization, project, environment, `${environment}/applications`])
       expect(await bearer(path, assistant)).toBe(200);
     expect(await bearer(`${organization}/audit-events`, assistant)).toBe(403);

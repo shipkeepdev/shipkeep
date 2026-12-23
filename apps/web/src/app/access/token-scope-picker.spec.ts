@@ -193,6 +193,36 @@ describe('token scope picker', () => {
     ]);
   });
 
+  it('selects in one click what an assistant needs, and nothing more', async () => {
+    const preset = () => element().querySelector<HTMLButtonElement>('#token-assistant');
+    const said = () => element().querySelector('#token-assistant-selected')?.textContent.trim();
+    await create();
+    await choose('token-organization', ORG);
+    await choose('token-project', PROJECT);
+    // An assistant works in one environment: there is nothing to select before it is chosen.
+    expect(preset()).toBeNull();
+    await choose('token-environment', ENV);
+    expect(grant()).toEqual({ scopes: [] });
+    await tick('token-permission-secret.write');
+    preset()?.click();
+    await settle();
+    expect(grant()?.scopes.map((scope) => scope.permission)).toEqual([
+      'environment.read',
+      'deploy.run',
+      'project.read',
+      'organization.read',
+    ]);
+    expect(said()).toContain('Selected.');
+    // One that only reads: the choice stays the person's, and the sentence goes with the preset.
+    await tick('token-permission-deploy.run');
+    expect(grant()?.scopes.map((scope) => scope.permission)).toEqual([
+      'environment.read',
+      'project.read',
+      'organization.read',
+    ]);
+    expect(said()).toBe('');
+  });
+
   it('ties the token to a project only on request, and forgets that with the project', async () => {
     await create();
     await choose('token-organization', ORG);

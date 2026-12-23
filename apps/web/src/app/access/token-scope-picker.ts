@@ -38,8 +38,8 @@ export interface TokenGrant {
 }
 export const PROFILE_ONLY: TokenGrant = { scopes: [{ permission: 'profile.read' }] };
 
-/** The picker's words for each permission a token can be granted (BEARER_GRANTS, #208). */
-const LABELS: Readonly<Record<BearerPermission, string>> = {
+/** The words for each permission a token can be granted (BEARER_GRANTS, #208). */
+export const PERMISSION_LABELS: Readonly<Record<BearerPermission, string>> = {
   'organization.read': 'Read the organization',
   'organization.update': 'Change organization settings',
   'project.create': 'Create projects',
@@ -61,7 +61,7 @@ const LABELS: Readonly<Record<BearerPermission, string>> = {
  * API's route matrix test ties it to the bearer routes.
  */
 const PERMISSIONS: readonly { permission: Permission; level: Level; label: string }[] =
-  BEARER_GRANTS.map((grant) => ({ ...grant, label: LABELS[grant.permission] }));
+  BEARER_GRANTS.map((grant) => ({ ...grant, label: PERMISSION_LABELS[grant.permission] }));
 
 /**
  * What a token of a level may read above it, since its work needs it: deploying a repository starts
@@ -76,6 +76,14 @@ const ABOVE: readonly { permission: Permission; level: Level; label: string }[] 
     label: 'Read the organization, with the repositories it connected',
   },
 ];
+
+/** What the tools of `shipkeep mcp` use (ADR 0040): none sets a secret or deletes anything. */
+const ASSISTANT: ReadonlySet<Permission> = new Set<Permission>([
+  'environment.read',
+  'deploy.run',
+  'project.read',
+  'organization.read',
+]);
 
 /** Chooses what a new API token may do. Nothing is granted until it is ticked. */
 @Component({
@@ -141,6 +149,28 @@ const ABOVE: readonly { permission: Permission; level: Level; label: string }[] 
               | t
           }}
         </p>
+        @if (environmentId()) {
+          <div class="mb-3">
+            <button
+              id="token-assistant"
+              class="btn btn-sm"
+              type="button"
+              aria-describedby="token-assistant-selected"
+              (click)="selectForAssistant()"
+            >
+              {{ 'Select what an AI assistant needs' | t }}
+            </button>
+            <!-- Always there, so that a screen reader hears it change. -->
+            <p id="token-assistant-selected" class="hint" role="status">
+              @if (forAssistant()) {
+                {{
+                  'Selected. For an assistant that only reads, clear “Change applications and deploy them”.'
+                    | t
+                }}
+              }
+            </p>
+          </div>
+        }
         @for (item of available(); track item.permission) {
           <!-- 24 px from one box to the next: each is its own target. -->
           <div class="flex items-start gap-2.5 py-[3px]">
@@ -272,6 +302,13 @@ export class TokenScopePicker {
       ),
     })),
   );
+  /** Whether the token would hold exactly what an assistant needs; tied to its project, it cannot. */
+  protected readonly forAssistant = computed(
+    () =>
+      !this.bound() &&
+      this.ticked().size === ASSISTANT.size &&
+      [...this.ticked()].every((permission) => ASSISTANT.has(permission)),
+  );
   private readonly grant = computed((): TokenGrant => {
     const organizationId = this.organizationId();
     if (!organizationId) return PROFILE_ONLY;
@@ -359,6 +396,11 @@ export class TokenScopePicker {
       if (!next.delete(permission)) next.add(permission);
       return next;
     });
+  }
+
+  /** In place of what was ticked: a token made for an assistant holds nothing it does not use. */
+  protected selectForAssistant(): void {
+    this.ticked.set(new Set(ASSISTANT));
   }
 
   private clearProject(): void {

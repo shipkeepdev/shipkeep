@@ -410,6 +410,9 @@ export const FR: Readonly<Record<string, string>> = {
     "La base telle qu'elle était n'est pas revenue non plus",
   'What its restore in place replaced stays on a detached volume. The page of its environment lists it until someone deletes it.':
     "Ce que sa restauration en place a remplacé reste sur un volume détaché. La page de son environnement le liste jusqu'à ce que quelqu'un le supprime.",
+  'Select what an AI assistant needs': "Cocher ce qu'il faut à un assistant IA",
+  'Selected. For an assistant that only reads, clear “Change applications and deploy them”.':
+    "C'est coché. Pour un assistant qui ne fait que lire, décochez « Modifier les applications et les déployer ».",
   'See it there': "L'y voir",
   'The backup is restored on another server, then the database starts there.':
     'La sauvegarde est restaurée sur un autre serveur, puis la base y démarre.',
