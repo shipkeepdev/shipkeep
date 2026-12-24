@@ -288,6 +288,35 @@ describe('access screens', () => {
       expect(element().querySelector('[role="alert"]')).toBeNull();
     });
 
+    it('names what each token of the account may do, once per permission', async () => {
+      routes[`GET /api/v1/api-tokens`] = () =>
+        page([
+          {
+            id: M1,
+            name: 'laptop',
+            status: 'active',
+            scopes: [
+              { permission: 'profile.read' },
+              { permission: 'deploy.run', organizationId: ORG, projectId: PROJECT },
+              { permission: 'deploy.run', organizationId: ORG },
+            ],
+            project: null,
+            createdAt: stamp.createdAt,
+            expiresAt: '2026-12-07T12:00:00Z',
+            revokedAt: null,
+            lastUsedAt: null,
+          },
+        ]);
+      await harness.navigateByUrl(`/orgs/${ORG}/members`);
+      await settle();
+      const text = element().textContent.replace(/\s+/g, ' ');
+      expect(text).toContain('laptop');
+      expect(text).not.toContain('[object');
+      expect(text).toContain(
+        'Read account profile, Change applications and deploy them · expires 2026-12-07',
+      );
+    });
+
     it('lists project tokens and revokes an active one', async () => {
       const token = (id: string, name: string, status: string) => ({
         id,

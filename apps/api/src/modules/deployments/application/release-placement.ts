@@ -81,7 +81,8 @@ export async function placeRelease(
     moved?.addresses ?? new Map(),
   );
   const byName = new Map(nodes.map((node) => [node.name, node]));
-  // Without the private network, the databases it refers to decide the server (ADR 0038).
+  // Without the private network, the databases it refers to decide the server; with it, a server
+  // that runs them comes first (ADR 0038).
   const databases = (await stored.of(application, config)).map((database) =>
     database.name === moved?.database.name ? moved.database : database,
   );
@@ -99,7 +100,11 @@ export async function placeRelease(
     const network = networks.get(node.id);
     const held = named.filter((volume) => volume.nodeId === node.id).map(({ id }) => id);
     const databasesUnreachable = !reachesDatabases(node, network, databases, routed);
-    return onNetwork({ ...schedulable, volumes: held, databasesUnreachable }, network);
+    const near = databases.filter((database) => database.nodeId === node.id).length;
+    return onNetwork(
+      { ...schedulable, volumes: held, databasesUnreachable, databases: near },
+      network,
+    );
   });
   try {
     assertDatabasesRun(config, databases);
