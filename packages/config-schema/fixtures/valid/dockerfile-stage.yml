@@ -1,0 +1,9 @@
+version: 1
+name: shop-api
+build:
+  type: dockerfile
+  target: node-app
+  args:
+    APP: api
+run:
+  port: 3001

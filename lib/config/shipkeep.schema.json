@@ -151,6 +151,12 @@
           "description": "Path of the Dockerfile inside build.context, with the same characters as build.context. No parent directory segments.",
           "$ref": "#/$defs/relativePath"
         },
+        "target": {
+          "description": "Stage of the Dockerfile to build, by its name after `AS`. Its last stage by default.",
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[A-Za-z][A-Za-z0-9._-]*$"
+        },
         "args": {
           "description": "Build arguments. Non-secret values only.",
           "type": "object",
@@ -171,6 +177,7 @@
               "anyOf": [
                 { "required": ["context"] },
                 { "required": ["dockerfile"] },
+                { "required": ["target"] },
                 { "required": ["args"] }
               ]
             }
@@ -179,7 +186,9 @@
         },
         {
           "if": { "properties": { "type": { "enum": ["railpack", "nixpacks"] } } },
-          "then": { "not": { "required": ["dockerfile"] } }
+          "then": {
+            "not": { "anyOf": [{ "required": ["dockerfile"] }, { "required": ["target"] }] }
+          }
         }
       ]
     },

@@ -1,0 +1,7 @@
+version: 1
+name: api
+build:
+  type: dockerfile
+  target: '0'
+run:
+  port: 3000
