@@ -45,10 +45,10 @@ const POLL_MS = 2500;
         <h2 id="pairing-title" #title tabindex="-1" class="text-[15px] font-medium outline-none">
           {{ said(heading()) }}
         </h2>
-        <div class="flex items-center gap-4">
+        <div class="flex items-center gap-4 max-sm:contents">
           @if (at() !== null) {
             <ol
-              class="m-0 flex list-none items-center gap-2 p-0 text-[12px]"
+              class="m-0 flex list-none items-center gap-2 p-0 text-[12px] max-sm:order-1 max-sm:w-full"
               [attr.aria-label]="'Steps' | t"
             >
               @for (name of stages; track name; let i = $index; let last = $last) {

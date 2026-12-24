@@ -10,6 +10,7 @@ import { VOLUME_BACKUP } from '../data/volume-backup-view.spec-helpers';
 import { DEFAULT_VOLUME } from '../delivery/volume-view.spec-helpers';
 import { IDENTITY_FETCH } from '../identity/identity-api';
 import { PRIVATE_CLIPBOARD } from '../identity/private-clipboard';
+import { ShellContext } from '../shell/shell-context';
 import { I18n } from '../ui/i18n';
 import { choose } from '../ui/select-testing';
 
@@ -387,7 +388,10 @@ describe('servers page', () => {
     expect(confirm()?.disabled).toBe(true);
     fill('confirm-name', 'edge-1');
     expect(confirm()?.disabled).toBe(false);
+    const frame = vi.spyOn(TestBed.inject(ShellContext), 'refresh');
     await submit('#confirm-name');
+    // The frame counts the connected agents too.
+    expect(frame).toHaveBeenCalledOnce();
     expect(requests.filter((r) => r.method === 'POST')).toEqual([
       {
         method: 'POST',

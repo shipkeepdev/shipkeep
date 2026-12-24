@@ -16,6 +16,7 @@ import { Router, RouterLink } from '@angular/router';
 
 import { ageSeconds, bytes, nodeStatus, percent } from '../dashboard/format';
 import { MutationRunner } from '../identity/mutation-runner';
+import { ShellContext } from '../shell/shell-context';
 import { I18n, T } from '../ui/i18n';
 import { Collection } from '../workspace/collection';
 
@@ -80,7 +81,7 @@ const COLUMNS =
           [organizationId]="organizationId()"
           [pairingId]="pairing()"
           (opened)="follow($event)"
-          (joined)="nodes.refresh(true)"
+          (joined)="counted(true)"
           (manual)="useToken()"
           (closed)="stopAdding()"
         />
@@ -280,6 +281,7 @@ export class ServersPage {
   private readonly api = inject(FleetApi);
   protected readonly i18n = inject(I18n);
   protected readonly runner = inject(MutationRunner);
+  private readonly shell = inject(ShellContext);
   protected readonly columns = COLUMNS;
   readonly organizationId = input.required<string>();
   /** The server being added, in the address: a reload comes back to it. */
@@ -407,6 +409,11 @@ export class ServersPage {
 
   protected async removed(): Promise<void> {
     this.removing.set(null);
-    await this.nodes.refresh();
+    await this.counted();
+  }
+
+  /** A server came or went: the frame counts the connected agents too. */
+  protected async counted(quiet = false): Promise<void> {
+    await Promise.all([this.nodes.refresh(quiet), this.shell.refresh()]);
   }
 }
