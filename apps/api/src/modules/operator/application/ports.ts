@@ -1,5 +1,7 @@
 import type { AccountStatus, OrganizationSuspension, SuspensionReason } from '@shipkeep/domain';
 
+import type { Journey } from '../domain/journey';
+
 /** An account as the operator's commands read it, locked for the change. */
 export interface OperatorAccount {
   readonly id: string;
@@ -70,7 +72,12 @@ export const OPERATOR_REPORT_STORE = Symbol('OperatorReportStore');
 export interface OperatorReportStore {
   /** Every organization, read across organizations, in id order. */
   organizations(): Promise<
-    { readonly id: string; readonly slug: string; readonly suspension: OrganizationSuspension }[]
+    {
+      readonly id: string;
+      readonly slug: string;
+      readonly createdAt: Date;
+      readonly suspension: OrganizationSuspension;
+    }[]
   >;
   /**
    * In the organization's own scope: its servers, and its deployments started from `since` to
@@ -81,6 +88,8 @@ export interface OperatorReportStore {
     since: Date,
     until: Date,
   ): Promise<{ servers: number; deployments: number }>;
+  /** In the organization's own scope: the steps its audit log holds, and its failures on the way. */
+  journey(organizationId: string): Promise<Pick<Journey, 'reached' | 'failedDeployments'>>;
   /**
    * Events of no organization from `since`, oldest first by time then id, after the `after`
    * cursor: the time and id of the last event read.

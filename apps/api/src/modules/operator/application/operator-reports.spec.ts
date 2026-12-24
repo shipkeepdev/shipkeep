@@ -41,6 +41,27 @@ const reports = (store: OperatorReportStore, quota = quotas()) =>
   new OperatorReports(store, quota.store, quota.defaults, quota.transaction);
 
 describe("the operator's reports (ADR 0037, section 5)", () => {
+  it('follows the organizations created since a time, the newest first (#975)', async () => {
+    const day = (date: number) => new Date(Date.UTC(2026, 11, date));
+    const read: string[] = [];
+    const store = {
+      organizations: () =>
+        Promise.resolve(
+          [1, 20, 24].map((date) => ({ id: `o${String(date)}`, slug: 's', createdAt: day(date) })),
+        ),
+      journey: (id: string) => {
+        read.push(id);
+        return Promise.resolve({ reached: {}, failedDeployments: 2 });
+      },
+    } as unknown as OperatorReportStore;
+    const journeys = await reports(store).journeys(day(20));
+    expect(journeys.map(({ id }) => id)).toEqual(['o24', 'o20']);
+    expect(journeys[0]).toMatchObject({ slug: 's', createdAt: day(24), failedDeployments: 2 });
+    // The log of an organization that is not asked for is not read.
+    expect(read).toEqual(['o20', 'o24']);
+    expect(await reports(store).journeys()).toHaveLength(3);
+  });
+
   it('counts every organization in the same 24 hours, ending when the report started', async () => {
     const windows: [string, Date, Date][] = [];
     const store = {

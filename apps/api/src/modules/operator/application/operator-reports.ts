@@ -10,6 +10,7 @@ import {
   type QuotaTransaction,
 } from '../../quotas/application/ports';
 import { effectiveLimits } from '../../quotas/domain/quota';
+import type { Journey } from '../domain/journey';
 import {
   heaviestFirst,
   logBytesOn,
@@ -26,7 +27,8 @@ export const SYSTEM_EVENTS_PAGE = 500;
 
 /**
  * The operator's reports (ADR 0037, section 5): the usage of each organization, to find an
- * outlier, and the audit events of no organization, which no role of the API can read (SPEC 4).
+ * outlier, the way of each to its first application online, and the audit events of no
+ * organization, which no role of the API can read (SPEC 4).
  * They read and change nothing else, and are not audited.
  */
 @Injectable()
@@ -66,6 +68,18 @@ export class OperatorReports {
     }
     rows.sort(heaviestFirst);
     return top === undefined ? rows : rows.slice(0, top);
+  }
+
+  /**
+   * The steps of each organization to its first application online, the newest organization first;
+   * only those created from `since` when given.
+   */
+  async journeys(since?: Date): Promise<Journey[]> {
+    const journeys: Journey[] = [];
+    for (const { id, slug, createdAt } of await this.store.organizations())
+      if (!since || createdAt >= since)
+        journeys.push({ id, slug, createdAt, ...(await this.store.journey(id)) });
+    return journeys.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
   }
 
   /**

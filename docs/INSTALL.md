@@ -213,12 +213,15 @@ run organization unsuspend --id <organization id>
 - A suspended organization can still be read by its members, and exported or deleted by its owners, and nothing else: no deployment, build, server, token or change. Its queued deployments are cancelled; what runs keeps running.
 - Each command is audited with the actor `operator`: an organization's in its audit log, an account's as an event of no organization.
 
-Two more commands read and change nothing:
+Three more commands read and change nothing:
 
 ```sh
 run usage report --top 20            # the heaviest organizations first: images, logs, servers, deployments, quotas
+run journey report                   # how long each organization took to its first application online
 run audit system --since 2026-12-01  # the events of no organization, as JSON Lines
 ```
+
+`journey report` tells where people stop. For each organization, the newest first, it gives the minutes between its creation and the first time a server was asked for, a server was ready, an application was created, a deployment started and one succeeded, then how many deployments failed before that. A `-` is a step nobody reached. It reads the audit log of the installation: nothing is recorded for it, and nothing is sent anywhere.
 
 ## Delete, export and limit
 

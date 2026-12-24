@@ -424,6 +424,51 @@ describe('the operator suspends and reports, against PostgreSQL', () => {
     }
   });
 
+  it('reports how far each organization went, from its audit log alone (#975)', async () => {
+    const id = fixture.foreignId;
+    const at = (minute: number) => new Date(Date.UTC(2031, 0, 1, 10, minute));
+    const [{ created_at: createdAt } = { created_at: new Date() }] = await rows<{
+      created_at: Date;
+    }>('SELECT created_at FROM organizations WHERE id = $1', [id]);
+    const created = (time: Date) =>
+      admin.query('UPDATE organizations SET created_at = $2 WHERE id = $1', [id, time]);
+    await created(at(0));
+    try {
+      const events: [number, string, object][] = [
+        [3, 'fleet.join_token.issued', {}],
+        [2, 'fleet.server_pairing.opened', {}],
+        [34, 'fleet.node.ready', { from: 'enrolling' }],
+        // A second server changes nothing: only the first of each step counts.
+        [50, 'fleet.node.ready', { from: 'enrolling' }],
+        [35, 'application.created', {}],
+        [36, 'deployment.queued', {}],
+        [37, 'deployment.advanced', { from: 'scheduling', to: 'starting' }],
+        [38, 'deployment.failed', { from: 'starting' }],
+        [39, 'deployment.queued', {}],
+        [42, 'deployment.advanced', { from: 'draining', to: 'succeeded' }],
+        [45, 'deployment.advanced', { from: 'draining', to: 'succeeded' }],
+        [48, 'deployment.failed', { from: 'starting' }],
+      ];
+      for (const [minute, action, metadata] of events)
+        await admin.query(
+          `INSERT INTO audit_events
+             (id, organization_id, actor_kind, action, target_type, target_id, metadata, created_at)
+           VALUES ($1, $2, 'system', $3, 'test', 'x', $4, $5)`,
+          [uuidv7(), id, action, JSON.stringify(metadata), at(minute)],
+        );
+      const lines = (await run({ action: 'journey-report' })).trim().split('\n');
+      // The newest first; the organizations of the other tests come after, each on its line.
+      expect(lines[1]).toBe(`${id}\tforeign\t2031-01-01T10:00:00.000Z\t2\t34\t35\t36\t42\t1`);
+      expect(lines.length).toBeGreaterThan(2);
+      const since = (await run({ action: 'journey-report', since: at(0) })).trim().split('\n');
+      expect(since).toEqual(lines.slice(0, 2));
+      expect(await run({ action: 'journey-report', since: at(1) })).toBe(`${lines[0] ?? ''}\n`);
+    } finally {
+      await admin.query("DELETE FROM audit_events WHERE target_type = 'test'");
+      await created(createdAt);
+    }
+  });
+
   it('lets the owners of a suspended organization export it and ask for its deletion (ADR 0037)', async () => {
     const root = `/api/v1/organizations/${fixture.foreignId}`;
     await run({ action: 'organization-suspend', id: fixture.foreignId, reason: 'request' });

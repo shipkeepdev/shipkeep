@@ -58,6 +58,7 @@ import {
 import { OperatorPrivacy } from './modules/operator/application/operator-privacy';
 import { OperatorReports, systemEventLine } from './modules/operator/application/operator-reports';
 import { OperatorSuspensions } from './modules/operator/application/operator-suspensions';
+import { JOURNEY_HEADER, journeyLine } from './modules/operator/domain/journey';
 import { USAGE_HEADER, usageLine } from './modules/operator/domain/usage';
 import { OperatorOrganizationCommands } from './modules/organizations/application/operator-organization-commands';
 import { BackupRecords } from './modules/privacy/application/backup-records';
@@ -122,6 +123,7 @@ export type OperatorCommand =
   | { readonly action: 'join-token'; readonly organizationId: string }
   | { readonly action: 'ca-fingerprint' }
   | { readonly action: 'usage-report'; readonly top?: number }
+  | { readonly action: 'journey-report'; readonly since?: Date }
   | { readonly action: 'audit-system'; readonly since?: Date }
   | { readonly action: 'backup-started' }
   | { readonly action: 'backup-succeeded'; readonly run: string };
@@ -224,6 +226,17 @@ function timeOf(value: string): Date | undefined {
     new Date(Date.UTC(Number(year), Number(month) - 1, Number(day))).getUTCDate() !== Number(day)
     ? undefined
     : time;
+}
+
+const SINCE: Flag = { name: 'since', placeholder: '<time>', max: 35, optional: true };
+
+/** The optional `--since` of a report. */
+function readSince(action: 'journey-report' | 'audit-system'): CommandSyntax['read'] {
+  return ({ since }) => {
+    if (since === undefined) return { action };
+    const time = timeOf(since);
+    return time ? { action, since: time } : undefined;
+  };
 }
 
 /**
@@ -359,15 +372,8 @@ const COMMANDS: readonly CommandSyntax[] = [
       return count >= 1 && count <= MAX_TOP ? { action: 'usage-report', top: count } : undefined;
     },
   },
-  {
-    words: ['audit', 'system'],
-    flags: [{ name: 'since', placeholder: '<time>', max: 35, optional: true }],
-    read: ({ since }) => {
-      if (since === undefined) return { action: 'audit-system' };
-      const time = timeOf(since);
-      return time ? { action: 'audit-system', since: time } : undefined;
-    },
-  },
+  { words: ['journey', 'report'], flags: [SINCE], read: readSince('journey-report') },
+  { words: ['audit', 'system'], flags: [SINCE], read: readSince('audit-system') },
   // backup.sh runs these around each recorded backup (ADR 0037, section 8): a purge waits for a
   // backup that began after its request and succeeded. A success names its own run, which its
   // start answered: never another's.
@@ -854,6 +860,11 @@ const RUNNERS: { readonly [A in OperatorCommand['action']]: Runner<A> } = {
     const rows = await app.get(OperatorReports).usage(command.top);
     await writeLine(io.output, USAGE_HEADER);
     for (const row of rows) await writeLine(io.output, usageLine(row));
+  },
+  'journey-report': async (app, command, io) => {
+    const journeys = await app.get(OperatorReports).journeys(command.since);
+    await writeLine(io.output, JOURNEY_HEADER);
+    for (const journey of journeys) await writeLine(io.output, journeyLine(journey));
   },
   'audit-system': async (app, command, io) => {
     for await (const event of app.get(OperatorReports).systemEvents(command.since))

@@ -43,6 +43,11 @@ describe('the operator commands of ADR 0037, section 5', () => {
       [['organization', 'unsuspend', '--id', ORG], { action: 'organization-unsuspend', id: ORG }],
       [['usage', 'report'], { action: 'usage-report' }],
       [['usage', 'report', '--top', '20'], { action: 'usage-report', top: 20 }],
+      [['journey', 'report'], { action: 'journey-report' }],
+      [
+        ['journey', 'report', '--since', '2026-12-01'],
+        { action: 'journey-report', since: new Date('2026-12-01T00:00:00Z') },
+      ],
       [['audit', 'system'], { action: 'audit-system' }],
       [
         ['audit', 'system', '--since', '2026-12-01'],
@@ -82,6 +87,7 @@ describe('the operator commands of ADR 0037, section 5', () => {
       '  node main.js organization suspend --id <id> --reason <code>',
       '  node main.js organization unsuspend --id <id>',
       '  node main.js usage report [--top <n>]',
+      '  node main.js journey report [--since <time>]',
       '  node main.js audit system [--since <time>]',
       // The commands that were there keep their words.
       '  node main.js account create --email <address>',
@@ -144,6 +150,10 @@ describe('the operator commands of ADR 0037, section 5', () => {
       ['usage', 'report', '--top', '100001'],
       ['usage', 'report', '--top', '9999999'],
       ['usage', 'report', '--all'],
+      ['journey', 'report', '--since'],
+      ['journey', 'report', '--since', 'yesterday'],
+      ['journey', 'report', '--since', '2026-02-30'],
+      ['journey', 'report', '--top', '5'],
       ['usage', 'report', '--top', '5', '--top', '6'],
       ['usage', hostile],
       ['audit', 'system', '--since'],
@@ -308,6 +318,25 @@ describe('what they say', () => {
         `${ORG}\tatelier\t-\t2\t-\t-\t9\t-\n`,
     );
     expect(usage).toHaveBeenCalledWith(5);
+  });
+
+  it('prints the journey of each organization, a header first', async () => {
+    const createdAt = new Date('2026-12-24T10:00:00Z');
+    const journeys = vi.fn().mockResolvedValue([
+      {
+        id: ORG,
+        slug: 'atelier',
+        createdAt,
+        reached: { server_asked: new Date('2026-12-24T10:03:00Z') },
+        failedDeployments: 0,
+      },
+    ]);
+    const services = new Map<unknown, unknown>([[OperatorReports, { journeys }]]);
+    expect((await run(services, { action: 'journey-report', since: createdAt })).said).toBe(
+      'id\tslug\tcreated\tserver_asked\tserver_ready\tapplication\tdeployment\tonline\tfailed_deployments\n' +
+        `${ORG}\tatelier\t2026-12-24T10:00:00.000Z\t3\t-\t-\t-\t-\t0\n`,
+    );
+    expect(journeys).toHaveBeenCalledWith(createdAt);
   });
 
   it('prints the system audit as JSON Lines, a line end in a value kept inside its line', async () => {

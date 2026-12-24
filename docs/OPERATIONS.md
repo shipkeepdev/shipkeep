@@ -155,6 +155,7 @@ After a change, `sudo docker compose -f compose.yml up -d`. A malformed value st
 ## Limits and outliers
 
 - **Once a week**, `usage report --top 20` ([Suspend an account or an organization](INSTALL.md#suspend-an-account-or-an-organization)) lists the heaviest organizations: servers, images, logs of the day, deployments and their limits. An organization near a limit is normal use; one far above its peers is worth a look, as an abuse report would be.
+- **Once a month**, `journey report --since <the last one>` says how long new organizations took to their first application online, and at which step the others stopped.
 - **A request for more** (more servers, a larger registry) is answered with `organization quota` or `account limit` ([Delete, export and limit](INSTALL.md#delete-export-and-limit)), while there are no plans. Write down who asked, what was given and why: the command's audit event records the change, not the reason.
 - **`default`** gives an organization or an account the installation's limit back.
 

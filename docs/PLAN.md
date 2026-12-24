@@ -493,7 +493,7 @@ In v0.1.0 since 2026-12-19 (the maintainer's decision). [ADR 0038](adr/0038-volu
     - [ ] **M8.3c2** A server presents itself and an administrator confirms it, and an installation that stopped goes on (#975, [ADR 0043](adr/0043-a-server-presents-itself.md)).
     - [ ] **M8.3c3** The same command as a first-boot script, for any provider that takes one.
     - [ ] **M8.3c4** Creating a server at a provider, Hetzner first (#267). Needs an ADR: a provider key can spend money.
-    - [ ] **M8.3c5** The journey to the first deployment, measured from the audit log of an installation and sent nowhere.
+    - [x] **M8.3c5** The journey to the first deployment, measured from the audit log of an installation and sent nowhere: `journey report`.
   - Acceptance: upgrade from previous release to current on a VM, then forced failure triggers automatic rollback.
 
 ## M9. Migration
