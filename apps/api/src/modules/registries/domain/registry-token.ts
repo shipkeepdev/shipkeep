@@ -48,6 +48,11 @@ export function measureAccess(repository: string): RegistryAccess[] {
   return [{ type: 'repository', name: repository, actions: ['pull'] }];
 }
 
+/** What naming an image again before a rollback may do (#888): read and push to one repository. */
+export function keepAccess(repository: string): RegistryAccess[] {
+  return [{ type: 'repository', name: repository, actions: ['pull', 'push'] }];
+}
+
 /** What a grant allows: its application's repository, and pushing to it or not. */
 export interface GrantedRepository {
   readonly organizationId: string;

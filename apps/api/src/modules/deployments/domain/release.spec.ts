@@ -154,6 +154,7 @@ describe('rollback', () => {
     const built = release({ image: 'cp.example.com/o1/a1:7' });
     expect(imageInRegistry(built, 'cp.example.com', 'o1/a1')).toEqual({
       repository: 'o1/a1',
+      tag: '7',
       digest,
     });
     // A registry on another port, as the control plane's name may carry one.
@@ -163,7 +164,7 @@ describe('rollback', () => {
         'cp.example.com:8443',
         'o1/a1',
       ),
-    ).toEqual({ repository: 'o1/a1', digest });
+    ).toEqual({ repository: 'o1/a1', tag: '7', digest });
   });
 
   it('leaves alone an image anywhere else, and one never resolved', () => {
@@ -176,6 +177,8 @@ describe('rollback', () => {
       'docker.io/cp.example.com/o1/a1:7',
       'cp.example.com:5000/o1/a1:7',
       'o1/a1:7',
+      // A build always names its image by a tag, the release's number.
+      `cp.example.com/o1/a1@sha256:${'a'.repeat(64)}`,
       'not a reference',
     ])
       expect(imageInRegistry(release({ image }), 'cp.example.com', 'o1/a1')).toBeUndefined();

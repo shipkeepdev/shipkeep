@@ -16,7 +16,7 @@ export const DISTRIBUTION_TEST_IMAGE =
 export async function distribution(
   jwksFile: string,
   service: string,
-): Promise<{ url: string; stop: () => Promise<void> }> {
+): Promise<{ url: string; collect: () => Promise<void>; stop: () => Promise<void> }> {
   const config = [
     'version: 0.1',
     'storage:',
@@ -42,6 +42,16 @@ export async function distribution(
     .start();
   return {
     url: `http://${container.getHost()}:${String(container.getMappedPort(5000))}`,
+    // As deploy/control-plane/registry-gc.sh does, while no test pushes.
+    collect: async () => {
+      const { exitCode, output } = await container.exec([
+        'registry',
+        'garbage-collect',
+        '--delete-untagged',
+        '/etc/distribution/config.yml',
+      ]);
+      if (exitCode !== 0) throw new Error(`the garbage collection failed: ${output}`);
+    },
     stop: async () => {
       await container.stop();
     },

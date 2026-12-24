@@ -9,10 +9,15 @@ import { REGISTRY_USAGE_QUEUE } from '../application/ports';
 import { RegistryUsage } from '../application/registry-usage';
 
 /**
- * What changes an organization's images in the registry: a build pushed, or image retention
- * removing tags (ADR 0030). The daily retention run asks for every organization as well.
+ * What changes an organization's images in the registry: a build pushed, image retention removing
+ * tags (ADR 0030), or a rollback that names an image again (#888). The daily retention run asks for
+ * every organization as well.
  */
-export const REGISTRY_CHANGES = new Set(['release.image_built', 'application.images_pruned']);
+export const REGISTRY_CHANGES = new Set([
+  'release.image_built',
+  'release.image_restored',
+  'application.images_pruned',
+]);
 
 /**
  * pg-boss queue of registry measures (ADR 0037, section 6), one organization at a time: `stately`

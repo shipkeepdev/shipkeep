@@ -117,6 +117,7 @@ function world(
     },
     // Retention never reads a manifest: it deletes tags only.
     manifest: () => Promise.reject(new Error('retention read a manifest')),
+    keepTag: () => Promise.reject(new Error('retention wrote a tag')),
   };
   /** Releases deployed since the run read them: a rollback that now needs tag 3. */
   let rolledBackTo3 = false;

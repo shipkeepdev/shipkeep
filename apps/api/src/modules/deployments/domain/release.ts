@@ -193,8 +193,9 @@ export function rollbackDraft(source: Release): ReleaseDraft {
 
 /**
  * Where the installation's registry holds a release's image (ADR 0030): in the application's own
- * `repository` there, under the registry's name `registry`, at the digest the release pinned. A
- * rollback runs that digest, so the registry must still hold it (#729). Undefined for an image
+ * `repository` there, under the registry's name `registry`, at the digest the release pinned, named
+ * by the tag its build pushed. A rollback runs that digest, so the registry must still hold it
+ * (#729), and under its tag, or its garbage collection removes it (#888). Undefined for an image
  * anywhere else, an image application's, which its own registry serves, and for a release that
  * never resolved its image.
  */
@@ -202,7 +203,7 @@ export function imageInRegistry(
   release: Pick<Release, 'image' | 'imageDigest'>,
   registry: string,
   repository: string,
-): { readonly repository: string; readonly digest: string } | undefined {
+): { readonly repository: string; readonly tag: string; readonly digest: string } | undefined {
   if (!release.imageDigest) return undefined;
   let image: ImageReference;
   try {
@@ -210,8 +211,8 @@ export function imageInRegistry(
   } catch {
     return undefined;
   }
-  return image.registry === registry && image.repository === repository
-    ? { repository, digest: release.imageDigest }
+  return image.registry === registry && image.repository === repository && image.tag
+    ? { repository, tag: image.tag, digest: release.imageDigest }
     : undefined;
 }
 
