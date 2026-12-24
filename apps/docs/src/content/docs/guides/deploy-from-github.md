@@ -82,7 +82,7 @@ An application deployed this way asks for an address (`auto_domain` in its `ship
 - **HTTPS, under your own domain.** On the server's page, **Domain for applications**, then **Set**. Type a domain such as `apps.example.com`, create the one wildcard record it shows at your DNS provider, and select **Check and save**. Each application of that server then answers at its own name under it, and Caddy obtains the certificate.
 - **Plain HTTP, to try it.** Without that domain, it answers on a test address made from the server's public address, through the public service [sslip.io](https://sslip.io). Nothing is encrypted there: use it for tests only.
 
-Both need the server's **Public address**, which its page suggests and an administrator confirms. To use a name of your own for one application, see [Give it a domain](/start/first-deployment/#4-give-it-a-domain).
+Both need the server's **Public address**, which its page suggests and an administrator confirms, and ports 80 and 443 open in [its two firewalls](/start/install/#open-ports-80-and-443). When a firewall drops visitors, the application's page says so. To use a name of your own for one application, see [Give it a domain](/start/first-deployment/#4-give-it-a-domain).
 
 ## A `shipkeep.yml` of your own
 

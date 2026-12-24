@@ -40,6 +40,7 @@ import { AgentActionsPanel } from './agent-actions-panel';
 import { LogsPanel } from './logs-panel';
 import { TerminalPanel } from './terminal-panel';
 import { ApplicationDanger } from './application-danger';
+import { ApplicationReach } from './application-reach';
 import { ApplicationVolumes } from '../data/application-volumes';
 import { type DeclaredVolume } from '../data/volume-backup-view';
 import { ConfigForms } from './config-forms';
@@ -54,6 +55,7 @@ import {
   type ApplicationMetrics,
   DeliveryApi,
   type Deployment,
+  type DomainReach,
   type DomainStatus,
   type EnvironmentRef,
   type MetricsRange,
@@ -119,6 +121,7 @@ const IDLE_POLL_MS = 60_000;
     LogsPanel,
     TerminalPanel,
     ApplicationDanger,
+    ApplicationReach,
     Brand,
     ConfigForms,
     ConfigurationEditor,
@@ -236,6 +239,14 @@ const IDLE_POLL_MS = 60_000;
           [environment]="environment()"
           [application]="current"
           (changed)="settled($event)"
+        />
+      }
+      @if (current) {
+        <sk-application-reach
+          [environment]="environment()"
+          [applicationId]="applicationId()"
+          [question]="reachQuestion()"
+          (answered)="reach.set($event)"
         />
       }
       @if (maintained()) {
@@ -742,6 +753,7 @@ export class ApplicationPage {
         release: this.releases().at(0),
         secrets: this.secrets(),
         domains: this.domains.items(),
+        reach: this.reach(),
         replicas: this.replicas.items(),
         now: this.drawnAt(),
       }) ?? { title: key, desc: '', blocks: [] }
@@ -749,6 +761,17 @@ export class ApplicationPage {
   });
   protected readonly environmentName = computed(() => this.environmentInfo()?.name ?? '…');
   protected readonly protectedEnvironment = computed(() => !!this.environmentInfo()?.protected);
+  /** What the last check from the internet said of its addresses (#973). */
+  protected readonly reach = signal<readonly DomainReach[]>([]);
+  /**
+   * Asked once for each deployment that ends with a replica running behind an address that leads
+   * to its server. Null meanwhile: nothing would answer, or the DNS is what to look at first.
+   */
+  protected readonly reachQuestion = computed(() => {
+    const led = this.domains.items().filter(({ match }) => ['serving', 'partial'].includes(match));
+    if (this.active() || !this.running() || !led.length) return null;
+    return [this.deployments.items().at(0)?.id, ...led.map(({ hostname }) => hostname)].join(' ');
+  });
   protected readonly firstDomain = computed(() => this.domains.items().at(0) ?? null);
   protected readonly image = computed(() => {
     const build = (this.application()?.config as { build?: { image?: unknown } } | undefined)

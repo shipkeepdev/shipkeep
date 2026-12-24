@@ -64,7 +64,7 @@ The status turns **live** once it succeeded. If a step fails, the deployment say
 
 For an address without a DNS record for each application, set the server's **Domain for applications** once, and add `auto_domain: true` to the file: [Its address](/guides/deploy-from-github/#its-address) says how. For a name of its own:
 
-1. On a public DNS server, point the domain at the server's public address, with an `A` or `AAAA` record. The server must answer on ports 80 and 443.
+1. On a public DNS server, point the domain at the server's public address, with an `A` or `AAAA` record. The server must answer on ports 80 and 443: [two firewalls](/start/install/#open-ports-80-and-443) can close them.
 2. On **Servers**, an administrator records that address under **Public address**, with **Set**, then **Save addresses**. The **Domains** section of the application's **Configuration** tab then tells whether the domain points at a server that runs it.
 3. On the application's **Configuration** tab, open **Domains**, then **Edit settings**, and **Add a domain**. Select **Review changes**, **Save configuration**, then **Deploy**. Saving alone does not apply a change. In the file, it reads:
 
@@ -74,6 +74,8 @@ For an address without a DNS record for each application, set the server's **Dom
    ```
 
 [Change an application](/guides/change-an-application/) says how the other settings work.
+
+If the application is **live** but its page never loads, look at the top of the application's page: it says when nothing answers from the internet, and which ports to open.
 
 Caddy obtains the certificate from Let's Encrypt once the domain answers, and renews it about 30 days before it expires. Wildcard domains are not supported yet.
 

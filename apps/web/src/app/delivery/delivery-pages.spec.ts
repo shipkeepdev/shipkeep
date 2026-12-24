@@ -358,7 +358,11 @@ describe('delivery screens', () => {
       Array.from(element().querySelectorAll('#panel-config button')).find(
         (b) => b.textContent.trim() === label,
       ) as HTMLButtonElement | undefined;
-    const posts = () => requests.filter((r) => r.method === 'POST').map((r) => r.path);
+    // What changes the application: the page also asks by itself whether it is reached (#973).
+    const posts = () =>
+      requests
+        .filter((r) => r.method === 'POST' && !r.path.endsWith('/reachability'))
+        .map((r) => r.path);
     const stopAction = (id: string, kind: string, outcome: string) => ({
       id,
       kind,
@@ -645,6 +649,39 @@ describe('delivery screens', () => {
       await settle();
       expect(element().textContent).not.toContain('has grown');
       expect(table()).toContain('3.4 GiB of 5 GiB');
+    });
+
+    it('says that nobody reaches it, once its deployment ended well behind a firewall (#973)', async () => {
+      let deployments: unknown[] = [{ ...deployment('starting'), id: 'd-new', stop: false }];
+      const hostname = 'billing.example.com';
+      const domain = {
+        hostname,
+        automatic: false,
+        https: true,
+        status: 'public',
+        match: 'serving',
+      };
+      routes = {
+        [`GET ${BASE}/applications/${APP}`]: () => json(application),
+        [`GET ${BASE}/applications/${APP}/deployments`]: () => json({ items: deployments }),
+        [`GET ${BASE}/applications/${APP}/replicas`]: () => json({ items: [replica] }),
+        [`GET ${BASE}/applications/${APP}/domains`]: () =>
+          json({ items: [{ ...domain, addresses: ['203.0.113.4'], certificate: null }] }),
+        [`POST ${BASE}/applications/${APP}/reachability`]: () =>
+          json({ items: [{ hostname, state: 'closed', closedPorts: [80, 443] }] }),
+      };
+      const checks = () => requests.filter((r) => r.path.endsWith('/reachability')).length;
+      await harness.navigateByUrl(danger.replace('danger', 'domains'));
+      await settle();
+      expect(checks()).toBe(0);
+      deployments = [{ ...deployment('succeeded'), id: 'd-new', stop: false }];
+      sources[0]?.emit({ applicationId: APP });
+      await settle();
+      expect(checks()).toBe(1);
+      expect(element().textContent).toContain('Nothing answers from the internet on ports 80 and');
+      expect(element().querySelector('#panel-config')?.textContent).toContain(
+        'a server closed to the internet',
+      );
     });
 
     it('keeps the second click of maintenance and stop disabled once a deployment has started', async () => {

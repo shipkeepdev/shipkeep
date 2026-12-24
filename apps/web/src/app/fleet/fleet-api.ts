@@ -16,6 +16,7 @@ export type ControlPlane = Schema<'ControlPlaneDto'>;
 export type ControlPlaneUpgrade = Schema<'ControlPlaneUpgradeDto'>;
 export type DomainRecordCheck = Schema<'DomainRecordCheckDto'>;
 export type SuggestedAddresses = Schema<'SuggestedAddressesDto'>;
+export type NodeReachability = Schema<'NodeReachabilityDto'>;
 export type UntrackedContainer = Schema<'UntrackedContainerDto'>;
 export type NodeReadoption = Schema<'NodeReadoptionDto'>;
 
@@ -199,6 +200,14 @@ export class FleetApi extends WorkspaceApi {
   suggestedAddresses(organizationId: string, nodeId: string): Promise<SuggestedAddresses> {
     return this.required(() =>
       this.client.GET('/api/v1/organizations/{organizationId}/nodes/{nodeId}/suggested-addresses', {
+        params: { path: { organizationId, nodeId } },
+      }),
+    );
+  }
+  /** Whether it answers from the internet on ports 80 and 443, asked by the control plane (#973). */
+  checkReachability(organizationId: string, nodeId: string): Promise<NodeReachability> {
+    return this.required(() =>
+      this.client.POST('/api/v1/organizations/{organizationId}/nodes/{nodeId}/reachability', {
         params: { path: { organizationId, nodeId } },
       }),
     );

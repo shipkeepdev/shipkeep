@@ -68,7 +68,10 @@ export async function browserApp(
       await import('../modules/identity/application/identity-throttle.js');
     const { BrowserSuiteThrottle } = await import('./browser-suite-throttle.js');
     const throttle = { token: IDENTITY_THROTTLE, useClass: BrowserSuiteThrottle };
-    const backend = await integrationApp([throttle, ...overrides], {
+    // The pages ask whether a server is reached: no test connects to the address it made up.
+    const { WEB_PORT_PROBE } = await import('../modules/fleet/application/web-reach.js');
+    const reached = { token: WEB_PORT_PROBE, value: { probe: () => Promise.resolve('open') } };
+    const backend = await integrationApp([throttle, reached, ...overrides], {
       // Never reset an inherited developer DATABASE_URL, including one loaded by Nx.
       isolatedDatabase: true,
       // The production role: tenant commands refuse one that could bypass row security.

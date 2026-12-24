@@ -172,6 +172,21 @@ describe('certificate column', () => {
     expect(cell(new Date(now.getTime() - 60_000).toISOString()).t).toBe('expired');
   });
 
+  it('says of a domain that its server is closed to the internet, before anything else', () => {
+    const domains = [domain(at(60)), { ...domain(at(60)), hostname: 'other.example.com' }];
+    const reach = [
+      { hostname: domains[0]?.hostname ?? '', state: 'closed', closedPorts: [80, 443] },
+      { hostname: 'other.example.com', state: 'answers', closedPorts: [] },
+    ] as const;
+    const table = configSection('domains', { ...data(), domains, reach })?.blocks[0];
+    const pointsAt = table?.type === 'table' ? table.rows.map((row) => row[1]) : [];
+    expect(pointsAt).toEqual([
+      expect.objectContaining({ t: 'a server closed to the internet' }),
+      expect.objectContaining({ t: 'a server running it' }),
+    ]);
+    expect(FR['a server closed to the internet']).toBeDefined();
+  });
+
   it('shows the column in the domains section, translated', () => {
     const section = configSection('domains', { ...data(), domains: [domain(at(60))] });
     const table = section?.blocks[0];

@@ -32,6 +32,7 @@ import {
 } from './fleet-api';
 import { NodeMetricsPanel } from './node-metrics';
 import { PublicAddressesEditor } from './public-addresses-editor';
+import { ServerReach } from './server-reach';
 import { ServerVolumes } from './server-volumes';
 import { UntrackedContainers } from './untracked-containers';
 import { serverView, type Text } from './server-view';
@@ -68,6 +69,7 @@ const COLUMNS =
     NgTemplateOutlet,
     NodeMetricsPanel,
     PublicAddressesEditor,
+    ServerReach,
     RouterLink,
     ServerVolumes,
     T,
@@ -325,6 +327,10 @@ const COLUMNS =
                             }
                           </div>
                         </div>
+                        <!-- An address that nobody reaches is said beside it (#973). -->
+                        @if (f.label === 'Public addresses' && node(); as n) {
+                          <sk-server-reach [organizationId]="organizationId()" [node]="n" />
+                        }
                       }
                       <div class="field-row">
                         <div class="field-label">{{ 'Enrolled' | t }}</div>

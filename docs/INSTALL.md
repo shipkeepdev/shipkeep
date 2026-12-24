@@ -261,7 +261,16 @@ A new server that serves nothing else is the simplest. On any other, the install
 
 Every answer is no unless you type `y`. Nothing is ever removed. Without a terminal, in a script for example, the installer asks nothing: it prints the list and stops.
 
-It cannot see a firewall in front of the server, at your provider: open TCP ports 80 and 443 there too.
+It cannot see a firewall in front of the server, at your provider: open the two ports there yourself, as below.
+
+### Open ports 80 and 443
+
+Visitors reach your applications on TCP ports 80 and 443. Two firewalls can close them, and an application then runs perfectly while its page never loads:
+
+- **The server's own**, often `ufw`. `sudo ufw status` shows it, and `sudo ufw allow 80,443/tcp` opens the two ports.
+- **Your provider's**, set in its web console: the "firewall", "security group" or "network rules" of the server. Allow incoming TCP 80 and 443 from everywhere. Nothing on the server shows that this one exists.
+
+New after `v0.1.0-beta.12`: once the server has its **Public address**, its page says under **From the internet** whether the two ports answer, and the page of an application says when it runs behind a closed one. The control plane asks, by opening a connection from where it runs. It does not ask its own machine, since that connection would cross no firewall.
 
 ### What it sets up
 

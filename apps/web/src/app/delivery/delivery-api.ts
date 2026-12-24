@@ -6,6 +6,7 @@ export type Application = Schema<'ApplicationDto'>;
 export type Deployment = Schema<'DeploymentDto'>;
 export type SecretMetadata = Schema<'SecretDto'>;
 export type DomainStatus = Schema<'DomainDto'>;
+export type DomainReach = Schema<'DomainReachDto'>;
 export type EnvironmentVolume = Schema<'OrganizationVolumeDto'>;
 export type Replica = Schema<'ReplicaDto'>;
 export type Release = Schema<'ReleaseDto'>;
@@ -328,6 +329,20 @@ export class DeliveryApi extends WorkspaceApi {
       await this.required(() =>
         this.client.GET(
           '/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/applications/{applicationId}/domains',
+          { params: { path: { ...environment, applicationId } } },
+        ),
+      )
+    ).items;
+  }
+  /** Whether each address answers from the internet, asked by the control plane (#973). */
+  async checkReachability(
+    environment: EnvironmentRef,
+    applicationId: string,
+  ): Promise<readonly DomainReach[]> {
+    return (
+      await this.required(() =>
+        this.client.POST(
+          '/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/applications/{applicationId}/reachability',
           { params: { path: { ...environment, applicationId } } },
         ),
       )

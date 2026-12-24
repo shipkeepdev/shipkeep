@@ -3,7 +3,13 @@ import { type ShipkeepConfig } from '@shipkeep/config-schema';
 import { type Block, type Cell, type CellInput, type FieldItem } from '../dashboard/screen-model';
 import { AMBER, GREEN, GREY, RED, replicaStatus } from '../dashboard/format';
 import { type SectionCopy } from './application-design';
-import { type DomainStatus, type Release, type Replica, type SecretMetadata } from './delivery-api';
+import {
+  type DomainReach,
+  type DomainStatus,
+  type Release,
+  type Replica,
+  type SecretMetadata,
+} from './delivery-api';
 
 export interface SectionData {
   readonly config: Partial<ShipkeepConfig>;
@@ -11,6 +17,8 @@ export interface SectionData {
   readonly release: Release | undefined;
   readonly secrets: readonly SecretMetadata[];
   readonly domains: readonly DomainStatus[];
+  /** What the last check from the internet said of them, empty before one. */
+  readonly reach?: readonly DomainReach[];
   readonly replicas: readonly Replica[];
   /** When the page reads the data, to count the days a certificate has left. */
   readonly now: Date;
@@ -45,8 +53,11 @@ const note = (text: string): Block => ({ type: 'note', text });
 /**
  * Whether a domain reaches a server running the application, in words (PLAN M3.6b1). A failed
  * lookup and servers without declared addresses are both "cannot tell", with the reason.
+ * A server that nobody reaches from the internet says so first (#973).
  */
-export function domainMatch(domain: DomainStatus): CellInput {
+export function domainMatch(domain: DomainStatus, reach: readonly DomainReach[] = []): CellInput {
+  if (reach.some(({ hostname, state }) => hostname === domain.hostname && state === 'closed'))
+    return state('a server closed to the internet', AMBER);
   switch (domain.match) {
     case 'serving':
       return state('a server running it', GREEN);
@@ -155,7 +166,7 @@ export function configSection(key: string, data: SectionData): SectionCopy | nul
                 heads: ['Domain', 'Points at', 'Certificate', 'DNS', 'Addresses'],
                 rows: data.domains.map((domain) => [
                   mono(domain.hostname, '#EDEDEF'),
-                  domainMatch(domain),
+                  domainMatch(domain, data.reach),
                   certificateState(domain, data.now),
                   domain.status === 'public'
                     ? state('public', GREEN)

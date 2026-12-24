@@ -2036,6 +2036,29 @@ export const FR: Readonly<Record<string, string>> = {
   'Your session could not be checked. Try again when the service is available.':
     "Votre session n'a pas pu être vérifiée. Réessayez quand le service sera disponible.",
   'a server running it': "un serveur qui l'exécute",
+  'a server closed to the internet': 'un serveur fermé à internet',
+  'From the internet': 'Depuis internet',
+  'Check again': 'Vérifier à nouveau',
+  'Nothing answers from the internet on ports 80 and 443':
+    'Rien ne répond depuis internet sur les ports 80 et 443',
+  'Nothing answers from the internet on port 80': 'Rien ne répond depuis internet sur le port 80',
+  'Nothing answers from the internet on port 443': 'Rien ne répond depuis internet sur le port 443',
+  'A firewall is the likely cause, most often the provider’s. Open TCP ports 80 and 443 there, then check again. Until then your applications run, but nobody reaches them.':
+    'C’est sans doute un pare-feu, le plus souvent celui de votre hébergeur. Ouvrez-y les ports TCP 80 et 443, puis vérifiez à nouveau. D’ici là, vos applications tournent mais personne ne les atteint.',
+  'A firewall is the likely cause, most often the provider’s. Open TCP ports 80 and 443 there, then check again. Until then the application runs, but nobody reaches it.':
+    'C’est sans doute un pare-feu, le plus souvent celui de votre hébergeur. Ouvrez-y les ports TCP 80 et 443, puis vérifiez à nouveau. D’ici là, l’application tourne mais personne ne l’atteint.',
+  'It answers from the internet now: visitors reach the application.':
+    'Elle répond maintenant depuis internet : les visiteurs atteignent l’application.',
+  'It answers on ports 80 and 443': 'Il répond sur les ports 80 et 443',
+  'It is reached; nothing listens on ports 80 and 443 yet':
+    'Il est atteint ; rien n’écoute encore sur les ports 80 et 443',
+  'Set its public address first': 'Indiquez d’abord son adresse publique',
+  'Not checked: the control plane runs on this server':
+    'Non vérifié : le plan de contrôle tourne sur ce serveur',
+  'Cannot tell: the control plane could not ask':
+    'Impossible à dire : le plan de contrôle n’a pas pu demander',
+  'The check did not finish; try again in a moment':
+    'La vérification n’a pas abouti ; réessayez dans un instant',
   active: 'actif',
   admin: 'admin',
   agent: 'agent',
