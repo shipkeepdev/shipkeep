@@ -65,6 +65,8 @@ type Request struct {
 	Context string
 	// Dockerfile is the Dockerfile's path, relative to Context. Dockerfile builds only.
 	Dockerfile string
+	// Stage is the Dockerfile's stage to build; empty for its last one. Dockerfile builds only.
+	Stage string
 	// Args are the build arguments. Railpack serves them as build secrets, as Railway does;
 	// Nixpacks declares them in its Dockerfile, which also sets them in the image's environment.
 	Args map[string]string
@@ -199,6 +201,9 @@ func pushTo(target string) []client.ExportEntry {
 func SolveOptions(request Request, tokenName, headerName string) client.SolveOpt {
 	source := gitSource(request, tokenName, headerName)
 	attrs := map[string]string{"filename": request.Dockerfile}
+	if request.Stage != "" {
+		attrs["target"] = request.Stage
+	}
 	for name, value := range request.Args {
 		attrs["build-arg:"+name] = value
 	}
