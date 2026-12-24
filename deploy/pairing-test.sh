@@ -2,7 +2,9 @@
 # Adding a server from the panel (ADR 0043): the functions of deploy/install.sh, sourced by
 # install_test.sh, against a panel that a stub of curl plays from files.
 
-# shellcheck disable=SC2034,SC2154,SC2329 # read and called by the functions of deploy/install.sh
+# The functions of deploy/install.sh read these variables and call these functions. Each run has its
+# own, in a subshell on purpose.
+# shellcheck disable=SC2030,SC2031,SC2034,SC2154,SC2329
 check_pairing() (
   local dir=$1 pin_a pin_b digest reference=RRRRRRRRRRRRRRRRRRRRRR secret_seen first code_seen
   mkdir -p -- "$dir"
