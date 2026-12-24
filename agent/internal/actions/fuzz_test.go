@@ -86,6 +86,7 @@ func FuzzRouteValidation(f *testing.F) {
 func FuzzHealthSpec(f *testing.F) {
 	f.Add("/health", uint32(0), int64(5_000), int64(2_000), int64(0), int64(60_000), uint32(2), uint32(3))
 	f.Add("", uint32(5432), int64(1_000), int64(100), int64(30_000), int64(1_000), uint32(1), uint32(1))
+	f.Add("", uint32(5509), int64(1_092), int64(135), int64(30_000), int64(1_000), uint32(1), uint32(0))
 	f.Add("//evil", uint32(0), int64(-1), int64(0), int64(0), int64(0), uint32(11), uint32(0))
 	f.Add("/a b#c\\", uint32(70_000), int64(1), int64(2), int64(3), int64(4), uint32(0), uint32(99))
 	f.Fuzz(func(t *testing.T, path string, port uint32, intervalMs, timeoutMs, startMs, deadlineMs int64, healthy, unhealthy uint32) {
@@ -111,7 +112,9 @@ func FuzzHealthSpec(f *testing.F) {
 			policy.start < 0 || policy.start > 10*time.Minute || policy.limit < time.Second || policy.limit > 30*time.Minute {
 			t.Fatalf("accepted timings %+v", policy)
 		}
-		if policy.healthy < 1 || policy.healthy > 10 || policy.unhealthy < 1 || policy.unhealthy > 10 {
+		// None, for a port alone, is a check that waits for it until its deadline (ADR 0039).
+		waits := path == "" && unhealthy == 0 && policy.unhealthy == 0
+		if policy.healthy < 1 || policy.healthy > 10 || !waits && policy.unhealthy < 1 || policy.unhealthy > 10 {
 			t.Fatalf("accepted thresholds %+v", policy)
 		}
 	})
