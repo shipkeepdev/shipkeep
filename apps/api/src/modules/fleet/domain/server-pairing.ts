@@ -18,6 +18,10 @@ const SIX_LETTERS = new RegExp(`^[${CODE_LETTERS}]{6}$`);
 const REFERENCE = /^[A-Za-z0-9_-]{22}$/;
 const LONGEST_TYPED_CODE = 32;
 
+/** What the installer puts in place once the server is accepted, in its order. */
+export const PAIRING_STEPS = ['docker', 'caddy', 'builds', 'agent'] as const;
+export type PairingStep = (typeof PAIRING_STEPS)[number];
+
 export type PairingState = 'open' | 'confirmed' | 'ended';
 export type CandidateState = 'waiting' | 'confirmed' | 'refused';
 
@@ -59,6 +63,14 @@ export interface PairingCandidate {
   readonly name: string | null;
   readonly publicAddress: string | null;
   readonly presentedAt: Date;
+  /** Where its installation is, as its installer says; null before it began. */
+  readonly step: PairingStep | null;
+  /** The installer stopped at that step. The same command, run again, goes on. */
+  readonly stopped: boolean;
+  /** The join token it was given against its secret. */
+  readonly joinTokenId: string | null;
+  /** The node it became, once its agent used that token. */
+  readonly nodeId: string | null;
 }
 
 export function generatePairingReference(): string {
@@ -101,6 +113,20 @@ export function closedToServers(
 ): 'unavailable' | 'full' | undefined {
   if (!pairing || !pairingOpen(pairing, now)) return 'unavailable';
   return servers >= MAX_CANDIDATES ? 'full' : undefined;
+}
+
+/** Whether a server may install and ask for its join token: accepted, and within its hour. */
+export function installs(
+  pairing: ServerPairing | undefined,
+  candidate: PairingCandidate | undefined,
+  now: Date,
+): boolean {
+  return (
+    pairing?.state === 'confirmed' &&
+    candidate?.state === 'confirmed' &&
+    candidate.nodeId === null &&
+    pairing.expiresAt.getTime() > now.getTime()
+  );
 }
 
 export type CodeVerdict =

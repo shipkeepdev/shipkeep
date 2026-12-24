@@ -13,11 +13,15 @@ import type {
   CandidateState,
   PairingCandidate,
   PairingState,
+  PairingStep,
   ServerPairing,
 } from '../domain/server-pairing';
 
 /** Arbitrary key of the transaction lock on the names of an organization's accepted servers. */
 const PAIRING_NAMES_LOCK = 7_315_334;
+
+/** The node that used the join token of a server, which says that the server joined. */
+const NODE = { select: { usedByNodeId: true } } as const;
 
 @Injectable()
 export class PrismaServerPairingStore implements ServerPairingStore {
@@ -29,8 +33,9 @@ export class PrismaServerPairingStore implements ServerPairingStore {
   }
 
   async findCandidateBySecret(secretHash: string): Promise<PairingCandidate | undefined> {
+    // Outside a tenant, the join token of the row stays hidden: only `candidates` says the node.
     const row = await this.database.client.pairingCandidate.findUnique({ where: { secretHash } });
-    return row ? candidate(row) : undefined;
+    return row ? candidate({ ...row, joinToken: null }) : undefined;
   }
 
   async insert(record: ServerPairing): Promise<void> {
@@ -55,11 +60,12 @@ export class PrismaServerPairingStore implements ServerPairingStore {
     const rows = await this.database.client.pairingCandidate.findMany({
       where: { organizationId, pairingId },
       orderBy: [{ presentedAt: 'asc' }, { id: 'asc' }],
+      include: { joinToken: NODE },
     });
     return rows.map(candidate);
   }
 
-  async addCandidate(record: PairingCandidate): Promise<void> {
+  async addCandidate(record: Omit<PairingCandidate, 'nodeId'>): Promise<void> {
     try {
       await this.database.client.pairingCandidate.create({
         data: { ...record, facts: { ...record.facts } },
@@ -103,7 +109,7 @@ export class PrismaServerPairingStore implements ServerPairingStore {
   async end(organizationId: string, id: string): Promise<void> {
     await this.database.client.pairingCandidate.updateMany({
       where: { organizationId, pairingId: id },
-      data: { state: 'refused', name: null, publicAddress: null },
+      data: { state: 'refused', name: null, publicAddress: null, joinTokenId: null },
     });
     await this.database.client.serverPairing.updateMany({
       where: { organizationId, id },
@@ -116,9 +122,40 @@ export class PrismaServerPairingStore implements ServerPairingStore {
       .$executeRaw`SELECT pg_advisory_xact_lock(${PAIRING_NAMES_LOCK}::int, hashtext(${organizationId}))`;
   }
 
+  async progress(server: PairingCandidate, step: PairingStep, stopped: boolean): Promise<void> {
+    await this.database.client.pairingCandidate.updateMany({
+      where: { organizationId: server.organizationId, id: server.id },
+      data: { step, stopped },
+    });
+  }
+
+  async giveToken(server: PairingCandidate, joinTokenId: string): Promise<void> {
+    await this.database.client.pairingCandidate.updateMany({
+      where: { organizationId: server.organizationId, id: server.id, state: 'confirmed' },
+      data: { joinTokenId },
+    });
+  }
+
+  async byToken(
+    organizationId: string,
+    joinTokenId: string,
+  ): Promise<PairingCandidate | undefined> {
+    const row = await this.database.client.pairingCandidate.findFirst({
+      where: { organizationId, joinTokenId },
+      include: { joinToken: NODE },
+    });
+    return row ? candidate(row) : undefined;
+  }
+
   async nameAwaited(organizationId: string, name: string, now: Date): Promise<boolean> {
     const awaited = await this.database.client.pairingCandidate.count({
-      where: { organizationId, name, state: 'confirmed', pairing: { expiresAt: { gt: now } } },
+      where: {
+        organizationId,
+        name,
+        state: 'confirmed',
+        pairing: { expiresAt: { gt: now } },
+        OR: [{ joinTokenId: null }, { joinToken: { usedByNodeId: null } }],
+      },
     });
     return awaited > 0;
   }
@@ -134,9 +171,14 @@ export class PrismaServerPairingStore implements ServerPairingStore {
 function pairing(row: PairingRow): ServerPairing {
   return { ...row, state: row.state as PairingState };
 }
-function candidate(row: CandidateRow): PairingCandidate {
+function candidate({
+  joinToken,
+  ...row
+}: CandidateRow & { joinToken: { usedByNodeId: string | null } | null }): PairingCandidate {
   return {
     ...row,
+    step: row.step as PairingStep | null,
+    nodeId: joinToken?.usedByNodeId ?? null,
     state: row.state as CandidateState,
     facts: row.facts as unknown as CandidateFacts,
   };

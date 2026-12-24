@@ -191,7 +191,9 @@ domain policy. Do not edit by hand: run the API unit tests with `-u` and review 
 | GET | `/ready` | anonymous | - |  |  |  |  |  |  |  |  |  |  |  |
 | GET | `/registry/token` | anonymous | - |  |  |  |  |  |  |  |  |  |  |  |
 | POST | `/server-pairings/answer` | anonymous | - |  |  |  |  |  |  |  |  |  |  |  |
+| POST | `/server-pairings/join-token` | anonymous | - |  |  |  |  |  |  |  |  |  |  |  |
 | POST | `/server-pairings/present` | anonymous | - |  |  |  |  |  |  |  |  |  |  |  |
+| POST | `/server-pairings/progress` | anonymous | - |  |  |  |  |  |  |  |  |  |  |  |
 | POST | `/webhooks/github/:organizationId` | anonymous | - |  |  |  |  |  |  |  |  |  |  |  |
 
 ## Asked by the command itself

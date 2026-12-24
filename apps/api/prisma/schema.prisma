@@ -352,6 +352,8 @@ model JoinToken {
   usedAt         DateTime?    @map("used_at") @db.Timestamptz(6)
   usedByNodeId   String?      @map("used_by_node_id") @db.Uuid
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  /// The server that was given it against its secret (ADR 0043); none for one an administrator took.
+  candidate      PairingCandidate?
 
   @@index([organizationId, expiresAt])
   @@map("join_tokens")
@@ -390,6 +392,11 @@ model PairingCandidate {
   name           String?       @db.VarChar(40)
   publicAddress  String?       @map("public_address") @db.VarChar(45)
   presentedAt    DateTime      @map("presented_at") @db.Timestamptz(6)
+  /// Where its installation is: docker, caddy, builds or agent.
+  step           String?       @db.VarChar(16)
+  stopped        Boolean       @default(false)
+  joinTokenId    String?       @unique @map("join_token_id") @db.Uuid
+  joinToken      JoinToken?    @relation(fields: [joinTokenId], references: [id], onDelete: SetNull, onUpdate: Restrict)
   organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: Restrict)
   pairing        ServerPairing @relation(fields: [organizationId, pairingId], references: [organizationId, id], onDelete: Cascade, onUpdate: Restrict)
 

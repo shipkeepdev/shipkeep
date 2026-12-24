@@ -20,7 +20,7 @@ import type { NodeCredential, NodeIdentity } from '../domain/node-identity';
 import type { HeldImage } from '../domain/node-images';
 import type { ReadoptionRequest } from '../domain/node-readoption';
 import type { NodeVolume } from '../domain/node-volumes';
-import type { PairingCandidate, ServerPairing } from '../domain/server-pairing';
+import type { PairingCandidate, PairingStep, ServerPairing } from '../domain/server-pairing';
 
 export interface NodeCredentialStore {
   /** Looks the serial up inside `organizationId` only (the organization of the TLS identity). */
@@ -75,6 +75,11 @@ export interface JoinTokenStore {
    * enrollments with the same token cannot both succeed.
    */
   consume(id: string, nodeId: string, usedAt: Date): Promise<boolean>;
+  /**
+   * Deletes a token that no node used, and returns false when one did. An enrollment under way
+   * with it goes first: the answer is then false, or the enrollment finds nothing to consume.
+   */
+  revoke(organizationId: string, id: string): Promise<boolean>;
 }
 
 export const SERVER_PAIRING_STORE = Symbol('ServerPairingStore');
@@ -92,7 +97,7 @@ export interface ServerPairingStore {
   lock(organizationId: string, pairingId: string): Promise<ServerPairing | undefined>;
   /** In the order they presented themselves. */
   candidates(organizationId: string, pairingId: string): Promise<PairingCandidate[]>;
-  addCandidate(candidate: PairingCandidate): Promise<void>;
+  addCandidate(candidate: Omit<PairingCandidate, 'nodeId'>): Promise<void>;
   countWrongCode(organizationId: string, pairingId: string): Promise<void>;
   /** Accepts one server until `expiresAt`, and refuses the others of its pairing. */
   confirm(
@@ -105,6 +110,12 @@ export interface ServerPairingStore {
   end(organizationId: string, pairingId: string): Promise<void>;
   /** Holds the organization's server names until the transaction ends, for one acceptance at a time. */
   lockNames(organizationId: string): Promise<void>;
+  /** Where the installer of a server is. */
+  progress(server: PairingCandidate, step: PairingStep, stopped: boolean): Promise<void>;
+  /** The join token an accepted server was given, in place of an earlier one. */
+  giveToken(server: PairingCandidate, joinTokenId: string): Promise<void>;
+  /** The server that was given this join token, if one was. */
+  byToken(organizationId: string, joinTokenId: string): Promise<PairingCandidate | undefined>;
   /** Whether a server accepted under this name is still to enroll. */
   nameAwaited(organizationId: string, name: string, now: Date): Promise<boolean>;
   /** Deletes the pairings of the organization that were over by `before`, and their servers. */

@@ -18,7 +18,7 @@ import {
   serverPairingEnded,
   serverPairingOpened,
 } from '../domain/events';
-import { hashJoinToken as hashOf } from '../domain/join-token';
+import { hashJoinToken as hashOf, JOIN_TOKEN_TTL_MS } from '../domain/join-token';
 import { assertNodeName } from '../domain/node';
 import { nodePublicAddresses } from '../domain/node-address';
 import {
@@ -35,6 +35,8 @@ import {
   type CertificateAuthority,
   FLEET_TRANSACTION,
   type FleetTransaction,
+  JOIN_TOKEN_STORE,
+  type JoinTokenStore,
   NODE_STORE,
   type NodeStore,
   SERVER_PAIRING_STORE,
@@ -87,6 +89,7 @@ const closed = (): ConflictError =>
 export class ServerPairings {
   constructor(
     @Inject(SERVER_PAIRING_STORE) private readonly pairings: ServerPairingStore,
+    @Inject(JOIN_TOKEN_STORE) private readonly tokens: JoinTokenStore,
     @Inject(NODE_STORE) private readonly nodes: NodeStore,
     @Inject(CERTIFICATE_AUTHORITY) private readonly ca: CertificateAuthority,
     @Inject(FLEET_TRANSACTION) private readonly transaction: FleetTransaction,
@@ -107,7 +110,9 @@ export class ServerPairings {
     const expiresAt = new Date(now.getTime() + PAIRING_TTL_MS);
     await this.managed(context, organizationId, async () => {
       await this.quotas.assertServer(organizationId, false);
-      await this.pairings.deleteOver(organizationId, now);
+      // One accepted at the last minute still enrolls with the name it was given: its token
+      // outlives its hour.
+      await this.pairings.deleteOver(organizationId, new Date(now.getTime() - JOIN_TOKEN_TTL_MS));
       await this.pairings.insert({
         id,
         organizationId,
@@ -224,7 +229,10 @@ export class ServerPairings {
     return { outcome: 'found', ...accepted };
   }
 
-  /** Refuses every server of a pairing, one accepted by mistake included, and ends it. */
+  /**
+   * Refuses every server of a pairing and ends it. One accepted by mistake is refused too, until it
+   * joins: its join token ends with it.
+   */
   refuse(
     context: SecurityContext,
     organizationId: string,
@@ -234,6 +242,15 @@ export class ServerPairings {
     return this.managed(context, organizationId, async () => {
       const pairing = await this.pairings.lock(organizationId, pairingId);
       if (!pairing) throw new NotFoundError('resource');
+      for (const server of await this.pairings.candidates(organizationId, pairingId)) {
+        const { joinTokenId, name } = server;
+        // The token it was given would still let it in for its fifteen minutes.
+        if (joinTokenId && !(await this.tokens.revoke(organizationId, joinTokenId)))
+          throw new ConflictError(
+            'pairing_joined',
+            `${name ?? 'This server'} has already joined. Remove it from its own page.`,
+          );
+      }
       if (pairing.state === 'ended' || pairing.expiresAt.getTime() <= now.getTime()) return;
       await this.pairings.end(organizationId, pairingId);
       const actor = resourceActor(context);

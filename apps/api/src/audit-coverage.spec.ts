@@ -74,6 +74,8 @@ const AUDITED: Readonly<Record<string, readonly string[]>> = {
     'fleet.server_pairing.ended',
   ],
   'POST /server-pairings/present': ['fleet.server_pairing.presented'],
+  'POST /server-pairings/progress': ['fleet.server_pairing.progressed'],
+  'POST /server-pairings/join-token': ['fleet.join_token.issued'],
   'POST /organizations/:organizationId/members': ['membership.added'],
   'POST /organizations/:organizationId/members/:membershipId/remove': ['membership.removed'],
   'POST /organizations/:organizationId/members/:membershipId/role': ['membership.role_changed'],

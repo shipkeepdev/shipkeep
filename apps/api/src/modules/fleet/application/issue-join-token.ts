@@ -24,6 +24,8 @@ import {
 export interface IssueJoinTokenCommand {
   organizationId: string;
   actor: Actor;
+  /** The pairing whose accepted server asks for it (ADR 0043). */
+  pairingId?: string;
 }
 
 export interface IssueJoinTokenResult extends IssuedJoinToken {
@@ -68,6 +70,7 @@ export class IssueJoinToken {
           tokenId: id,
           expiresAt,
           actor: command.actor,
+          ...(command.pairingId ? { pairingId: command.pairingId } : {}),
         }),
       ]);
     });

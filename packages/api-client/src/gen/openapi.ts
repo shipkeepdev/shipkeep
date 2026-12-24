@@ -2648,6 +2648,22 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/v1/server-pairings/join-token": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        readonly post: operations["exchangePairingSecret"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/v1/server-pairings/present": {
         readonly parameters: {
             readonly query?: never;
@@ -2658,6 +2674,22 @@ export type paths = {
         readonly get?: never;
         readonly put?: never;
         readonly post: operations["presentServer"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/server-pairings/progress": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        readonly post: operations["reportPairingProgress"];
         readonly delete?: never;
         readonly options?: never;
         readonly head?: never;
@@ -4629,8 +4661,11 @@ export type components = {
         readonly PairingAnswerDto: {
             /** @description The name it was accepted under. */
             readonly name: string | null;
-            /** @enum {string} */
-            readonly state: "waiting" | "confirmed" | "refused" | "expired";
+            /**
+             * @description joined: its agent enrolled, and the installer has nothing left to ask.
+             * @enum {string}
+             */
+            readonly state: "waiting" | "confirmed" | "refused" | "joined" | "expired";
         };
         readonly PairingCodeDto: {
             /**
@@ -4650,6 +4685,23 @@ export type components = {
             /** Format: uuid */
             readonly serverId: string | null;
         };
+        readonly PairingJoinTokenDto: {
+            /** Format: date-time */
+            readonly expiresAt: string;
+            /** @description Single-use enrollment secret. */
+            readonly token: string;
+        };
+        readonly PairingProgressDto: {
+            /** @description The secret whose hash the server presented. */
+            readonly secret: string;
+            /** @enum {string} */
+            readonly step: "docker" | "caddy" | "builds" | "agent";
+            /**
+             * @description The installer stops at this step.
+             * @default false
+             */
+            readonly stopped: boolean;
+        };
         readonly PairingSecretDto: {
             /** @description The secret whose hash the server presented. */
             readonly secret: string;
@@ -4660,6 +4712,11 @@ export type components = {
             readonly id: string;
             /** @description The name it was accepted under. */
             readonly name: string | null;
+            /**
+             * Format: uuid
+             * @description The server it became, once its agent joined.
+             */
+            readonly nodeId: string | null;
             /** Format: date-time */
             readonly presentedAt: string;
             readonly publicAddress: string | null;
@@ -4667,6 +4724,13 @@ export type components = {
             readonly sourceAddress: string | null;
             /** @enum {string} */
             readonly state: "waiting" | "confirmed" | "refused";
+            /**
+             * @description What its installer puts in place now, in that order; null before it began.
+             * @enum {string|null}
+             */
+            readonly step: "docker" | "caddy" | "builds" | "agent" | null;
+            /** @description The installer stopped at that step, and its terminal says why. The same command, run again, goes on from there. */
+            readonly stopped: boolean;
             /** @description A name taken from its host name, when that makes a valid one. */
             readonly suggestedName: string | null;
             /** @description The address its request came from, when it is a public one. */
@@ -5308,8 +5372,12 @@ export type components = {
             readonly reference: string;
         };
         readonly ServerPresentedDto: {
+            /** @description Installation CA fingerprint. The installer compares it, and the next field, with what its command pins. */
+            readonly caFingerprint: string;
             /** @description For the server's terminal alone. */
             readonly code: string;
+            /** @description host:port of the agent gateway. */
+            readonly gatewayAddress: string;
         };
         readonly SessionDto: {
             /** @description The name the account shows instead of its address; null when it has none. */
@@ -10399,6 +10467,29 @@ export interface operations {
             };
         };
     };
+    readonly exchangePairingSecret: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["PairingSecretDto"];
+            };
+        };
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["PairingJoinTokenDto"];
+                };
+            };
+        };
+    };
     readonly presentServer: {
         readonly parameters: {
             readonly query?: never;
@@ -10419,6 +10510,27 @@ export interface operations {
                 content: {
                     readonly "application/json": components["schemas"]["ServerPresentedDto"];
                 };
+            };
+        };
+    };
+    readonly reportPairingProgress: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["PairingProgressDto"];
+            };
+        };
+        readonly responses: {
+            readonly 204: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

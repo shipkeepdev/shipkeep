@@ -35,6 +35,8 @@ import {
   type JoinTokenStore,
   NODE_STORE,
   type NodeStore,
+  SERVER_PAIRING_STORE,
+  type ServerPairingStore,
 } from './ports';
 import { WireGuardAddresses } from './wireguard-addresses';
 
@@ -90,6 +92,7 @@ export class EnrollNode {
     private readonly quotas: OrganizationQuotas,
     private readonly refusals: QuotaRefusals,
     private readonly legal: LegalAcceptances,
+    @Inject(SERVER_PAIRING_STORE) private readonly pairings: Pick<ServerPairingStore, 'byToken'>,
   ) {}
 
   async execute(command: EnrollNodeCommand, now = new Date()): Promise<EnrollNodeResult> {
@@ -157,7 +160,10 @@ export class EnrollNode {
     await this.legal.requireOrganization(organizationId);
 
     const facts = sanitizeFacts(command.facts);
-    const name = this.resolveName(command.name, facts);
+    // A server an administrator accepted has the name and the address they gave it (ADR 0043).
+    const accepted = await this.pairings.byToken(organizationId, token.id);
+    const name = accepted?.name ?? this.resolveName(command.name, facts);
+    const publicAddress = accepted?.publicAddress ?? null;
     if (await this.nodes.findByName(organizationId, name)) {
       throw new ConflictError('node_name_taken', `a node named ${name} already exists`, { name });
     }
@@ -174,7 +180,7 @@ export class EnrollNode {
       status: 'enrolling',
       labels: {},
       facts: { ...facts, agent_version: command.agentVersion.slice(0, 64) },
-      publicAddresses: [],
+      publicAddresses: publicAddress === null ? [] : [publicAddress],
       leaseEpoch: INITIAL_LEASE_EPOCH,
       createdAt: now,
       lastHeartbeatAt: null,
@@ -205,6 +211,7 @@ export class EnrollNode {
         certificateNotAfter: issued.notAfter,
         ...(command.ip ? { ip: command.ip } : {}),
         wireguardIp,
+        ...(accepted ? { accepted: { pairingId: accepted.pairingId, publicAddress } } : {}),
       }),
     ]);
 
