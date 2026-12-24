@@ -254,7 +254,7 @@ New after `v0.1.0-beta.12`: before it, the installer stopped at the first thing 
 
 A new server that serves nothing else is the simplest. On any other, the installer first lists everything in its way, before it installs anything. At the terminal, it then asks:
 
-- **A port in use** (80, 443, 7480, or UDP 443 and 51820). When a service of the system holds it, the installer names it and offers to stop it, now and when the server starts. What that service serves goes offline. Its files stay, and the installer prints the command that brings it back. It never offers to stop Docker, whose containers hold ports too, nor SSH.
+- **A port in use** (80, 443, 7480, or UDP 443 and 51820). The list gives the command that shows what uses it. When a service of the system holds it, the installer names it and offers to stop it, now and when the server starts. What that service serves goes offline. Its files stay, and the installer prints the command that brings it back. It never offers to stop Docker, whose containers hold ports too, nor SSH.
 - **A package source that changed its name.** Ubuntu refuses to refresh its package lists until someone accepts it. The installer shows the change and offers to. When the source changed its release instead, it only shows it.
 - **The server's own firewall** (`ufw`), when it keeps visitors out of ports 80 and 443: the installer offers to open them.
 - **The rest**, such as a Caddy already there, a disk too small or an old Docker, it explains. Fix it from another terminal, then press Enter: it checks again.

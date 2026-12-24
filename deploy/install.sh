@@ -969,6 +969,11 @@ caddy_present() {
   return 1
 }
 docker_api() { curl --fail --silent --max-time 10 --unix-socket /var/run/docker.sock http://localhost/v1.47/info -o /dev/null; }
+# True when this Docker knows the private network's mark (ADR 0034). It answers while stopped too, and
+# docker_config_with_mark asks again with the server's own daemon.json.
+docker_knows_mark() {
+  dockerd --validate --config-file <(printf '{"bridge-accept-fwmark":"%s"}\n' "$accept_mark") >/dev/null 2>&1
+}
 # Sets found to what stands in the way, one entry each: its kind, then its subject. It only reads,
 # but for the package lists it refreshes, as the installation is about to.
 check_server() {
@@ -984,7 +989,11 @@ check_server() {
     message=$( (build_disk_check "$build_disk") 2>&1) || found+=("disk ${message#shipkeep-install: }")
   fi
   if command -v docker >/dev/null; then
-    ! systemctl is-active --quiet docker || docker_api || found+=(docker)
+    if systemctl is-active --quiet docker && ! docker_api; then
+      found+=(docker)
+    elif [[ -z $control_plane_only ]] && ! docker_knows_mark; then
+      found+=(docker)
+    fi
   else
     for package in docker.io podman-docker containerd runc; do
       message=$(dpkg-query -W -f='${Status}' "$package" 2>/dev/null) || continue
@@ -995,19 +1004,20 @@ check_server() {
 }
 # Says the entry $1 of found: what it is, and what settles it.
 describe() {
-  local kind subject protocol port
+  local kind subject protocol port sockets=-ltnp label
   read -r kind subject <<<"$1"
   case $kind in
     port)
       read -r protocol port <<<"$subject"
-      [[ $protocol == tcp ]] || port="$port (UDP)"
-      printf '  - Port %s is in use.' "$port"
+      label=$port
+      [[ $protocol == tcp ]] || { label="$port (UDP)" sockets=-uanp; }
+      printf '  - Port %s is in use.' "$label"
       case $subject in
         'tcp 7480') printf ' Docker pulls its images through it.' ;;
         "udp $mesh_port") printf ' The private network between servers needs it.' ;;
         *) printf ' Visitors reach the applications through it.' ;;
       esac
-      printf ' Stop what uses it, or take a server that serves nothing else.\n'
+      printf ' Stop what uses it, or take a server that serves nothing else. To see what it is: sudo ss %s "sport = :%s"\n' "$sockets" "$port"
       ;;
     caddy) printf '  - Caddy is already installed, and Shipkeep brings its own. Remove it if nothing uses it, or take another server.\n' ;;
     disk) printf '  - %s\n' "$subject" ;;
@@ -1037,7 +1047,8 @@ free_port() {
     undo=start
     systemctl stop -- "$service" || return 1
   fi
-  printf 'Stopped. To bring it back: sudo systemctl %s %s\n' "$undo" "$service" >&2
+  # Quoted for the shell it is pasted into: a unit's name can hold a backslash.
+  printf 'Stopped. To bring it back: sudo systemctl %s %q\n' "$undo" "$service" >&2
 }
 # Settles the entry $1 of found with the person, or fails when they said no or it has no question.
 settle() {
@@ -1079,18 +1090,31 @@ prepare_server() {
   done
   printf 'This server is ready.\n' >&2
 }
-# Prints which of ports 80 and 443 an active ufw keeps closed, from $1, what `ufw status verbose` says.
+# True when port $2 is among $1, the ports of a ufw rule: Anywhere, or numbers and ranges.
+rule_covers() {
+  local piece
+  for piece in ${1//,/ }; do
+    [[ $piece != Anywhere ]] || return 0
+    ((10#${piece%%:*} > $2 || 10#${piece##*:} < $2)) || return 0
+  done
+  return 1
+}
+# Prints which of ports 80 and 443 an active ufw closes to any IPv4 address, from $1, what `ufw status
+# verbose` says. The first rule that covers a port decides, as in ufw, and the default policy when none
+# does. An IPv6 rule, marked (v6), says nothing of IPv4; a rule for some addresses only is left out.
 closed_web_ports() {
-  local wanted line part open
-  grep -qx 'Status: active' <<<"$1" && ! grep -q '^Default: allow (incoming)' <<<"$1" || return 0
+  local wanted line verdict default=closed
+  grep -qx 'Status: active' <<<"$1" || return 0
+  ! grep -q '^Default: allow (incoming)' <<<"$1" || default=open
   for wanted in 80 443; do
-    open=''
+    verdict=$default
     while IFS= read -r line; do
-      [[ $line =~ ^(Anywhere|[0-9:,]+(/tcp)?)([[:space:]]+\([^\)]*\))?[[:space:]]+(ALLOW|LIMIT)\ IN[[:space:]]+Anywhere([[:space:]]|$) ]] || continue
-      part=${BASH_REMATCH[1]%/tcp}
-      [[ $part != Anywhere && ,$part, != *",$wanted,"* ]] || open=yes
+      [[ $line =~ ^(Anywhere|[0-9:,]+(/tcp)?)([[:space:]]+\([^\)]*\))?[[:space:]]+(ALLOW|LIMIT|DENY|REJECT)\ IN[[:space:]]+Anywhere[[:space:]]*($|#|\(log) ]] || continue
+      rule_covers "${BASH_REMATCH[1]%/tcp}" "$wanted" || continue
+      case ${BASH_REMATCH[4]} in ALLOW | LIMIT) verdict=open ;; *) verdict=closed ;; esac
+      break
     done <<<"$1"
-    [[ -n $open ]] || printf '%s\n' "$wanted"
+    [[ $verdict == open ]] || printf '%s\n' "$wanted"
   done
 }
 # Opens ports 80 and 443 in the server's own firewall, if the person agrees. A no does not stop the
@@ -1106,6 +1130,9 @@ open_web_ports() {
   [[ -z ${closed[1]:-} ]] || names='ports 80 and 443'
   if at_terminal && confirm "The firewall of this server (ufw) keeps visitors out: $names closed. Let them in?"; then
     for port in "${closed[@]}"; do ufw allow "$port/tcp" >/dev/null || fail "ufw did not open port $port. $nothing_done"; done
+    # A rule above the new one can still close the port, and it is not ours to change.
+    status=$(LC_ALL=C ufw status verbose 2>/dev/null) || return 0
+    for port in $(closed_web_ports "$status"); do printf 'Another rule of ufw still closes port %s. To see it: sudo ufw status numbered\n' "$port" >&2; done
     return 0
   fi
   for port in "${closed[@]}"; do printf 'Visitors cannot reach this server yet. To let them in: sudo ufw allow %s/tcp\n' "$port" >&2; done

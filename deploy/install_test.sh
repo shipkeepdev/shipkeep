@@ -305,12 +305,13 @@ grep -q '^for path in /etc/shipkeep .* "$caddy_sysctl_file" "$build_disk_image" 
 # A server that is not ready (#972): the list of what is in the way, then a question for each entry
 # that has one, with ss, systemctl, apt-get, ufw, Docker and Caddy replaced. $1 is what the person
 # types, or - without a terminal. The rest are what the server has: port=<protocol>:<port>:<pid>,
-# label or suite for a package source that changed, caddy, disk. What it was asked to do is in calls.
+# label or suite for a package source that changed, caddy, disk, docker=<the state of its service>:
+# <whether its API answers>:<whether it knows the mark>. What it was asked to do is in calls.
 # shellcheck disable=SC2329,SC2034 # the replacements and settings that the installer's functions use
 not_ready() (
   typed=$1
   shift
-  calls=$work/calls proc_dir=$work/proc control_plane_only='' build_disk='' has=" $* "
+  calls=$work/calls proc_dir=$work/proc control_plane_only=${alone_machine:-} build_disk='' has=" $* "
   : >"$calls"
   rm -f -- "$work/freed" "$work/accepted"
   mkdir -p "$proc_dir"/{7,8,9,10,11}
@@ -329,7 +330,7 @@ not_ready() (
   }
   systemctl() {
     printf 'systemctl %s\n' "$*" >>"$calls"
-    case $1 in is-enabled) [[ $has == *' enabled '* ]] && echo enabled ;; is-active) return 1 ;; disable | stop) : >"$work/freed" ;; esac
+    case $1 in is-enabled) [[ $has == *' enabled '* ]] && echo enabled ;; is-active) [[ $has == *' docker=active:'* ]] ;; disable | stop) : >"$work/freed" ;; esac
   }
   apt-get() {
     printf 'apt-get %s\n' "$*" >>"$calls"
@@ -345,7 +346,12 @@ not_ready() (
   caddy_present() { [[ $has == *' caddy '* ]]; }
   build_disk_check() { [[ $has != *' disk '* ]] || fail 'The builds need 92 GiB of their own.'; }
   dpkg-query() { return 1; }
-  command() { [[ $2 != docker ]] && builtin command "$@"; }
+  command() { if [[ $2 == docker ]]; then [[ $has == *' docker='* ]]; else builtin command "$@"; fi; }
+  docker_api() { [[ $has == *' docker='*:api:* ]]; }
+  dockerd() {
+    [[ $1 == --validate && $2 == --config-file && $(<"$3") == '{"bridge-accept-fwmark":"0x1000000/0x1000000"}' ]] || die "dockerd $*"
+    [[ $has == *' docker='*:mark' '* ]]
+  }
   if [[ $typed == - ]]; then
     at_terminal() { false; }
     typed=''
@@ -364,6 +370,9 @@ refused not_ready - port=tcp:80:7 port=udp:443:7 label caddy disk || die 'a serv
 for line in 'Port 80 is in use.' 'Port 443 (UDP) is in use.' 'package lists cannot be refreshed' "changed its 'Label' value" 'Caddy is already installed' 'The builds need 92 GiB' 'Nothing was installed.'; do says "$line"; done
 ! grep -q '\[y/N\]' "$work/said" || die 'a question was asked without a terminal'
 ! changed || die 'something changed without a terminal'
+# The command that shows what holds a port is there to copy.
+says 'sudo ss -ltnp "sport = :80"'
+says 'sudo ss -uanp "sport = :443"'
 # What a repository says of itself never moves the cursor nor changes a color of the terminal.
 ! grep -q $'\033' "$work/said" || die 'a control character of a package source reached the terminal'
 # A yes stops the service that holds the port, now and at startup, and says how to bring it back.
@@ -380,6 +389,23 @@ for answer in '' n no Y3 nginx; do
   ! changed || die "the answer \"$answer\" stopped a service"
 done
 says 'then press Enter to check again'
+# The command that brings a service back survives the shell it is pasted into.
+mkdir -p "$work/proc/13"
+printf '%s\n' '0::/system.slice/my\x20site.service' >"$work/proc/13/cgroup"
+not_ready 'y\n' port=tcp:80:13 || die 'a service with an escaped name was not stopped'
+asked 'systemctl stop -- my\x20site.service' || die 'the escaped name of a service was changed'
+says 'sudo systemctl start my\\x20site.service'
+# A Docker that is there has to be recent enough, also while it is stopped. A control plane machine
+# has no private network: its Docker only has to answer.
+for docker in active:api:mark inactive:none:mark; do
+  not_ready '' "docker=$docker" || die "a server with the Docker $docker was refused"
+done
+for docker in active:api:none active:none:none active:none:mark inactive:none:none; do
+  refused not_ready - "docker=$docker" || die "a server with the Docker $docker was accepted"
+  says 'Shipkeep needs Docker Engine 29 or later'
+done
+alone_machine=yes not_ready '' docker=active:api:none || die 'a control plane machine was refused for the private network'
+alone_machine=yes refused not_ready - docker=active:none:none || die 'a control plane machine was accepted without an answer of Docker'
 # Docker, SSH, a program of a session and two programs at once are never offered to be stopped.
 for holders in port=tcp:80:8 port=tcp:80:9 port=tcp:80:10 port=tcp:80:12 'port=tcp:80:7 port=tcp:80:11'; do
   # shellcheck disable=SC2086 # the entries are words on purpose
@@ -418,19 +444,44 @@ Anywhere                   ALLOW IN    Anywhere|
 8080,4430/tcp              ALLOW IN    Anywhere|80 443
 443/udp                    ALLOW IN    Anywhere|80 443
 Anywhere                   ALLOW IN    203.0.113.7|80 443
+80/tcp                     ALLOW IN    Anywhere                   (log)|443
+80,443/tcp (v6)            ALLOW IN    Anywhere (v6)|80 443
+Anywhere (v6)              ALLOW IN    Anywhere (v6)|80 443
+1:442/tcp                  ALLOW IN    Anywhere|443
 RULES
+# The first rule that covers a port decides, and the default policy only when none does.
+ruled() { [[ $(closed_web_ports "$(ufw_said "$1" "$2")" | paste -sd' ') == "$3" ]]; }
+allow='80,443/tcp                 ALLOW IN    Anywhere' deny='80/tcp                     DENY IN     Anywhere'
+ruled "$allow"$'\n'"$deny" deny '' || die 'a later rule closed an open port'
+ruled "$deny"$'\n'"$allow" deny 80 || die 'a later rule opened a closed port'
+ruled "$deny" allow 80 || die 'an open default hides a rule that closes a port'
+ruled "${deny/DENY IN  /REJECT IN}" allow 80 || die 'an open default hides a rule that rejects'
+ruled '80/tcp (v6)                DENY IN     Anywhere (v6)' allow '' || die 'an IPv6 rule closed a port over IPv4'
+ruled '80/tcp                     DENY IN     203.0.113.7' allow '' || die 'a rule for one address closed a port'
 [[ -z $(closed_web_ports 'Status: inactive') && -z $(closed_web_ports "$(ufw_said '' allow)") ]] || die 'a firewall that closes nothing was reported'
 # Its ports open after a yes alone, and a no goes on.
 # shellcheck disable=SC2329 # used by open_web_ports
 web_ports() (
   : >"$work/calls"
-  ufw() { if [[ $1 == status ]]; then ufw_said '22/tcp                     ALLOW IN    Anywhere'; else printf 'ufw %s\n' "$*" >>"$work/calls"; fi; }
+  ufw() {
+    if [[ $1 != status ]]; then
+      printf 'ufw %s\n' "$*" >>"$work/calls"
+    elif [[ -s $work/calls ]]; then
+      ufw_said "${above:-}"$'\n80/tcp                     ALLOW IN    Anywhere\n443/tcp                    ALLOW IN    Anywhere'
+    else
+      ufw_said '22/tcp                     ALLOW IN    Anywhere'
+    fi
+  }
   if [[ $1 == - ]]; then at_terminal() { false; }; else at_terminal() { true; }; fi
   # Without a terminal, even a yes that is there to read opens nothing.
   open_web_ports 2>"$work/said" <<<"${1/-/y}"
 )
 web_ports y || die 'opening the ports stopped the installation'
 [[ $(<"$work/calls") == $'ufw allow 80/tcp\nufw allow 443/tcp' ]] || die "ufw was asked for $(<"$work/calls")"
+! grep -q 'still closes' "$work/said" || die 'an open port was called closed'
+above='80                         DENY IN     Anywhere' web_ports y || die 'a rule above the new one stopped the installation'
+says 'Another rule of ufw still closes port 80.'
+! grep -q 'closes port 443' "$work/said" || die 'an open port was called closed'
 for answer in n '' -; do
   web_ports "$answer" || die 'a closed firewall stopped the installation'
   [[ ! -s $work/calls ]] || die "the answer \"$answer\" opened a port"
