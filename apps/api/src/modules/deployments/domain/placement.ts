@@ -36,6 +36,8 @@ export interface NodeLoad {
   readonly cpuMillis: number;
   readonly memoryBytes: number;
   readonly applications: readonly string[];
+  /** The application being deployed is stopped, and this node served it last. */
+  readonly servedLast?: boolean;
   /**
    * Replicas the deployment replaces, which `cpuMillis` and `memoryBytes` leave out. Present only
    * when there are some; they count again on a node with a control plane reservation (ADR 0021).
@@ -112,6 +114,7 @@ export function schedulableNodes(
         // Replicas expose ports on Docker networks only; nothing binds host ports.
         usedPorts: [],
         apps: used?.applications ?? [],
+        ...(used?.servedLast ? { servedLast: true } : {}),
         volumes: [],
         // A node that reported no free disk is not checked (ADR 0022).
         ...withDiskFree(diskFree(node.facts['disk_free_bytes'])),
@@ -150,9 +153,9 @@ export interface ReplacingRelease {
  * `replacing` replaces reserve nothing: they stop when it succeeds, and its own replicas are
  * removed when it fails, so only one of the two releases keeps its reservation. Counting both
  * would refuse every new release of an application on a node that the application fills. They
- * still count in `applications`, which only ranks nodes for spread, and in `replaced`, which
- * `schedulableNodes` counts on a node that hosts the control plane (ADR 0021), except for a
- * `recreate` deployment, which stops them first.
+ * still count in `applications`, since the new release prefers the nodes that run the one it
+ * replaces, and in `replaced`, which `schedulableNodes` counts on a node that hosts the control
+ * plane (ADR 0021), except for a `recreate` deployment, which stops them first.
  *
  * `replicas` must come from one read: taking the replaced replicas from an earlier read could
  * free the room of replicas that were stopped in between, and so free it twice.
@@ -188,6 +191,20 @@ export function nodeLoads(
     });
   }
   return loads;
+}
+
+/** Marks the nodes that served the application being deployed last, when it is stopped. */
+export function withLastServers(
+  loads: ReadonlyMap<string, NodeLoad>,
+  nodeIds: readonly string[],
+): Map<string, NodeLoad> {
+  const all = new Map(loads);
+  for (const nodeId of nodeIds)
+    all.set(nodeId, {
+      ...(all.get(nodeId) ?? { cpuMillis: 0, memoryBytes: 0, applications: [] }),
+      servedLast: true,
+    });
+  return all;
 }
 
 /** A stored volume, as the load of its node needs it. */

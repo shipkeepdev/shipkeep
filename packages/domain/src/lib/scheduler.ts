@@ -22,8 +22,10 @@ export interface SchedulableNode {
    */
   readonly surge?: Resources;
   readonly usedPorts: readonly number[];
-  /** Apps with at least one replica on the node. */
+  /** Apps with at least one replica on the node, those that the deployment replaces included. */
   readonly apps: readonly string[];
+  /** The workload is stopped, and this node served it last. */
+  readonly servedLast?: boolean;
   /** Ids of the volumes stored on the node. */
   readonly volumes: readonly string[];
   /**
@@ -161,6 +163,10 @@ export type PlacementDecision =
 /**
  * SPEC 6 placement of one replica. Pure and deterministic: the result depends only on the
  * values given, never on the order of `nodes`.
+ *
+ * A node that runs the workload, or ran it until it was stopped, comes before any other: its
+ * domains point there, and a server routes to its own replicas only. A deployment that moved it
+ * would take them down.
  */
 export function placeReplica(
   request: PlacementRequest,
@@ -178,6 +184,8 @@ function decide(
   request: PlacementRequest,
   nodes: readonly SchedulableNode[],
   ran: ReadonlySet<string>,
+  /** The nodes that this placement already gave a replica. */
+  taken: ReadonlySet<string> = new Set(),
 ): PlacementDecision {
   assertRequest(request);
   for (const node of nodes) assertNode(node);
@@ -193,14 +201,20 @@ function decide(
     if (rejection) rejections[node.name] = rejection;
     else eligible.push(node);
   }
-  const best = eligible.sort((a, b) => compare(request, a, b)).at(0);
+  const rank = ({ name, servedLast }: SchedulableNode): number => {
+    if (taken.has(name)) return request.spread === 'node' ? 2 : 1;
+    return ran.has(name) || servedLast === true ? 0 : 1;
+  };
+  const best = eligible.sort((a, b) => rank(a) - rank(b) || compare(a, b)).at(0);
   return best ? { placed: true, node: best.name } : { placed: false, rejections };
 }
 
 /**
  * Places `replicas` replicas one after another, each seeing the reservations, ports and spread of
- * the previous ones. Stops at the first replica that cannot be placed, and says why each node
- * refused it, in the state the previous replicas left: not the state before them.
+ * the previous ones. Each node that runs the workload keeps one first, as in `placeReplica`; the
+ * others are spread, or go where there is most room. Stops at the first replica that cannot be
+ * placed, and says why each node refused it, in the state the previous replicas left: not the
+ * state before them.
  */
 export function placeReplicas(
   request: PlacementRequest,
@@ -218,7 +232,7 @@ export function placeReplicas(
   let state = [...nodes];
   const placed: string[] = [];
   for (let index = 0; index < replicas; index++) {
-    const decision = decide(request, state, ran);
+    const decision = decide(request, state, ran, new Set(placed));
     if (!decision.placed)
       return { nodes: placed, unplaced: replicas - index, rejections: decision.rejections };
     placed.push(decision.node);
@@ -231,7 +245,6 @@ export function placeReplicas(
               memoryBytes: node.reserved.memoryBytes + request.resources.memoryBytes,
             },
             usedPorts: [...node.usedPorts, ...request.ports],
-            apps: node.apps.includes(request.app) ? node.apps : [...node.apps, request.app],
             diskPlannedBytes:
               (node.diskPlannedBytes ?? 0) + (request.diskBytes ?? 0) + (request.volumeBytes ?? 0),
             ...(node.freeAddresses === undefined ? {} : { freeAddresses: node.freeAddresses - 1 }),
@@ -310,11 +323,8 @@ function reject(
   return undefined;
 }
 
-function compare(request: PlacementRequest, a: SchedulableNode, b: SchedulableNode): number {
-  if (request.spread === 'node') {
-    const spread = Number(a.apps.includes(request.app)) - Number(b.apps.includes(request.app));
-    if (spread !== 0) return spread;
-  }
+/** The node with the most room first, then by name. */
+function compare(a: SchedulableNode, b: SchedulableNode): number {
   return (
     ratio(
       a.reserved.memoryBytes,

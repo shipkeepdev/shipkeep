@@ -24,6 +24,7 @@ import {
   type NodeView,
   type ReplacingRelease,
   unrecordedVolumes,
+  withLastServers,
   withVolumes,
 } from '../domain/placement';
 import type { Release } from '../domain/release';
@@ -415,12 +416,19 @@ export class PrismaPipelineStore implements PipelineStore {
       volumes,
       replacing?.applicationId,
     );
+    const stopped =
+      replacing !== undefined &&
+      !rows.some(({ applicationId }) => applicationId === replacing.applicationId);
     return withVolumes(
-      nodeLoads(
-        [...rows, ...tests.map((test) => ({ ...test, applicationId: null, releaseId: null }))].map(
-          (row) => ({ ...row, memoryBytes: Number(row.memoryBytes) }),
+      withLastServers(
+        nodeLoads(
+          [
+            ...rows,
+            ...tests.map((test) => ({ ...test, applicationId: null, releaseId: null })),
+          ].map((row) => ({ ...row, memoryBytes: Number(row.memoryBytes) })),
+          replacing,
         ),
-        replacing,
+        stopped ? await this.lastServers(replacing.applicationId) : [],
       ),
       [
         ...volumes.map(({ id, sizeBytes, usedBytes, ...volume }) => ({
@@ -439,6 +447,22 @@ export class PrismaPipelineStore implements PipelineStore {
         })),
       ],
     );
+  }
+
+  /** The nodes of the release that served last: none for an application that never did. */
+  private async lastServers(applicationId: string): Promise<string[]> {
+    const last = await this.database.client.deployment.findFirst({
+      where: { applicationId, state: 'succeeded' },
+      orderBy: [{ finishedAt: 'desc' }, { id: 'desc' }],
+      select: { releaseId: true },
+    });
+    if (!last) return [];
+    const placed = await this.database.client.allocation.findMany({
+      where: { applicationId, releaseId: last.releaseId },
+      select: { nodeId: true },
+      distinct: ['nodeId'],
+    });
+    return placed.map(({ nodeId }) => nodeId);
   }
 }
 
