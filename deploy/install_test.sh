@@ -302,6 +302,163 @@ done
 grep -q '^  for path in .* "$caddy_sysctl_file"; do$' deploy/install.sh || die 'a migration does not check the Caddy sysctl file first'
 # shellcheck disable=SC2016 # the installer's lines, as written
 grep -q '^for path in /etc/shipkeep .* "$caddy_sysctl_file" "$build_disk_image" .*; do$' deploy/install.sh || die 'a fresh installation overwrites a Caddy sysctl file'
+# A server that is not ready (#972): the list of what is in the way, then a question for each entry
+# that has one, with ss, systemctl, apt-get, ufw, Docker and Caddy replaced. $1 is what the person
+# types, or - without a terminal. The rest are what the server has: port=<protocol>:<port>:<pid>,
+# label or suite for a package source that changed, caddy, disk. What it was asked to do is in calls.
+# shellcheck disable=SC2329,SC2034 # the replacements and settings that the installer's functions use
+not_ready() (
+  typed=$1
+  shift
+  calls=$work/calls proc_dir=$work/proc control_plane_only='' build_disk='' has=" $* "
+  : >"$calls"
+  rm -f -- "$work/freed" "$work/accepted"
+  mkdir -p "$proc_dir"/{7,8,9,10,11}
+  echo '0::/system.slice/web.service' >"$proc_dir/7/cgroup"
+  echo '0::/system.slice/docker.service' >"$proc_dir/8/cgroup"
+  echo '0::/user.slice/user-1000.slice/session-3.scope' >"$proc_dir/9/cgroup"
+  echo '0::/system.slice/ssh.service' >"$proc_dir/10/cgroup"
+  echo '0::/system.slice/system-site.slice/site@blue.service' >"$proc_dir/11/cgroup"
+  ss() {
+    local protocol=udp entry
+    [[ $2 != *t* ]] || protocol=tcp
+    for entry in $has; do
+      [[ $entry == port=$protocol:${3##*:}:* && ! -e $work/freed ]] || continue
+      printf 'LISTEN 0 511 0.0.0.0:%s 0.0.0.0:* users:(("p",pid=%s,fd=5))\n' "${3##*:}" "${entry##*:}"
+    done
+  }
+  systemctl() {
+    printf 'systemctl %s\n' "$*" >>"$calls"
+    case $1 in is-enabled) [[ $has == *' enabled '* ]] && echo enabled ;; is-active) return 1 ;; disable | stop) : >"$work/freed" ;; esac
+  }
+  apt-get() {
+    printf 'apt-get %s\n' "$*" >>"$calls"
+    [[ $* != *--allow-releaseinfo-change-label* ]] || : >"$work/accepted"
+    [[ ! -e $work/accepted ]] || return 0
+    case $has in
+      *' label '*) printf "E: Repository 'https://ppa.example.com noble InRelease' changed its 'Label' value from 'PPA' to '\033[31mPPA (deprecated)'\n" ;;
+      *' suite '*) printf "E: Repository 'https://a.example.com x InRelease' changed its 'Label' value from 'a' to 'b'\nE: Repository 'https://a.example.com x InRelease' changed its 'Suite' value from 'stable' to 'oldstable'\n" ;;
+      *) return 0 ;;
+    esac
+    return 100
+  }
+  caddy_present() { [[ $has == *' caddy '* ]]; }
+  build_disk_check() { [[ $has != *' disk '* ]] || fail 'The builds need 92 GiB of their own.'; }
+  dpkg-query() { return 1; }
+  command() { [[ $2 != docker ]] && builtin command "$@"; }
+  if [[ $typed == - ]]; then
+    at_terminal() { false; }
+    typed=''
+  else
+    at_terminal() { true; }
+  fi
+  prepare_server 2>"$work/said" < <(printf '%b' "$typed")
+)
+says() { grep -qF -- "$1" "$work/said" || die "the installer does not say \"$1\": $(cat "$work/said")"; }
+asked() { grep -qxF -- "$1" "$work/calls"; }
+changed() { grep -qE '^systemctl (stop|disable)|allow-releaseinfo' "$work/calls"; }
+not_ready '' || die 'a server that is ready was refused'
+says 'This server is ready.'
+# Everything in the way is in one list. Without a terminal it is all there is: nothing is asked.
+refused not_ready - port=tcp:80:7 port=udp:443:7 label caddy disk || die 'a server that is not ready was accepted'
+for line in 'Port 80 is in use.' 'Port 443 (UDP) is in use.' 'package lists cannot be refreshed' "changed its 'Label' value" 'Caddy is already installed' 'The builds need 92 GiB' 'Nothing was installed.'; do says "$line"; done
+! grep -q '\[y/N\]' "$work/said" || die 'a question was asked without a terminal'
+! changed || die 'something changed without a terminal'
+# What a repository says of itself never moves the cursor nor changes a color of the terminal.
+! grep -q $'\033' "$work/said" || die 'a control character of a package source reached the terminal'
+# A yes stops the service that holds the port, now and at startup, and says how to bring it back.
+not_ready 'y\n' port=tcp:80:7 port=tcp:443:7 enabled || die 'a port the person freed is still in the way'
+asked 'systemctl disable --now --quiet -- web.service' || die 'the service stays enabled'
+says 'sudo systemctl enable --now web.service'
+[[ $(grep -c '\[y/N\]' "$work/said") == 1 ]] || die 'one service that holds two ports was asked for twice'
+not_ready 'yes\n' port=tcp:80:11 || die 'the instance of a template service was not stopped'
+asked 'systemctl stop -- site@blue.service' || die 'a service that was not enabled was not stopped alone'
+says 'sudo systemctl start site@blue.service'
+# Anything else is a no, and Enter then checks again: here another terminal did nothing.
+for answer in '' n no Y3 nginx; do
+  refused not_ready "$answer\n\n" port=tcp:80:7 || die "a server with a busy port was accepted after \"$answer\""
+  ! changed || die "the answer \"$answer\" stopped a service"
+done
+says 'then press Enter to check again'
+# Docker, SSH, a program of a session and two programs at once are never offered to be stopped.
+for holders in port=tcp:80:8 port=tcp:80:9 port=tcp:80:10 port=tcp:80:12 'port=tcp:80:7 port=tcp:80:11'; do
+  # shellcheck disable=SC2086 # the entries are words on purpose
+  refused not_ready 'y\ny\n' $holders || die "a server was accepted with $holders"
+  ! grep -q '\[y/N\]' "$work/said" || die "the installer offers to stop $holders"
+  ! changed || die "the installer stopped $holders"
+done
+# The name of a unit is the only thing taken from a process, and only as systemd writes it.
+# shellcheck disable=SC2016 # a name that is not expanded, on purpose
+for path in '/system.slice/$(id).service' '/system.slice/--now' '/system.slice/a b.service' '/user.slice/x.service' '/system.slice/docker-1a.scope' '/init.scope' '/'; do
+  printf '0::%s\n' "$path" >"$work/cgroup"
+  refused service_of "$work/cgroup" || die "accepted the service path $path"
+done
+refused service_of "$work/missing" || die 'accepted a process that ended'
+# A package source that changed its label waits for a yes; one that changed its release is never
+# offered: another system's packages would follow.
+not_ready 'y\n' label || die 'the new label was not accepted'
+asked 'apt-get update -qq --allow-releaseinfo-change-label' || die 'apt was not told of the new label alone'
+refused not_ready 'n\n\n' label || die 'a label the person refused was accepted'
+! changed || die 'a no accepted a package source'
+refused not_ready 'y\ny\n' suite || die 'a source with another release was accepted'
+if grep -q '\[y/N\]' "$work/said" || changed; then die 'the installer offers to accept another release'; fi
+# ufw: only a rule for everyone opens a port, and only an active firewall closes one.
+ufw_said() { printf 'Status: active\nLogging: on (low)\nDefault: %s (incoming), allow (outgoing), deny (routed)\nNew profiles: skip\n\nTo                         Action      From\n--                         ------      ----\n%s\n' "${2:-deny}" "$1"; }
+while IFS='|' read -r rule wanted; do
+  got=$(closed_web_ports "$(ufw_said "$rule")" | paste -sd' ')
+  [[ $got == "$wanted" ]] || die "with the rule \"$rule\", the closed ports are \"$got\""
+done <<'RULES'
+22/tcp                     ALLOW IN    Anywhere|80 443
+80/tcp                     ALLOW IN    Anywhere                   # HTTP|443
+80,443/tcp (Nginx Full)    ALLOW IN    Anywhere|
+443                        LIMIT IN    Anywhere|80
+Anywhere                   ALLOW IN    Anywhere|
+80,443/tcp                 ALLOW IN    203.0.113.7|80 443
+80,443/tcp                 DENY IN     Anywhere|80 443
+8080,4430/tcp              ALLOW IN    Anywhere|80 443
+443/udp                    ALLOW IN    Anywhere|80 443
+Anywhere                   ALLOW IN    203.0.113.7|80 443
+RULES
+[[ -z $(closed_web_ports 'Status: inactive') && -z $(closed_web_ports "$(ufw_said '' allow)") ]] || die 'a firewall that closes nothing was reported'
+# Its ports open after a yes alone, and a no goes on.
+# shellcheck disable=SC2329 # used by open_web_ports
+web_ports() (
+  : >"$work/calls"
+  ufw() { if [[ $1 == status ]]; then ufw_said '22/tcp                     ALLOW IN    Anywhere'; else printf 'ufw %s\n' "$*" >>"$work/calls"; fi; }
+  if [[ $1 == - ]]; then at_terminal() { false; }; else at_terminal() { true; }; fi
+  # Without a terminal, even a yes that is there to read opens nothing.
+  open_web_ports 2>"$work/said" <<<"${1/-/y}"
+)
+web_ports y || die 'opening the ports stopped the installation'
+[[ $(<"$work/calls") == $'ufw allow 80/tcp\nufw allow 443/tcp' ]] || die "ufw was asked for $(<"$work/calls")"
+for answer in n '' -; do
+  web_ports "$answer" || die 'a closed firewall stopped the installation'
+  [[ ! -s $work/calls ]] || die "the answer \"$answer\" opened a port"
+  says 'sudo ufw allow 80/tcp'
+done
+# A new server goes through it, after the refusal of an existing installation and before the first
+# change. A migration never does: its ports are Shipkeep's own.
+fresh=$(grep -n '^for path in /etc/shipkeep /var/lib/shipkeep ' deploy/install.sh | cut -d: -f1)
+prepared=$(grep -n '^prepare_server$' deploy/install.sh | cut -d: -f1)
+# shellcheck disable=SC2016 # the installer's line, as written
+first_change=$(grep -n '^work=$(mktemp -d /var/lib/shipkeep-install.XXXXXX)$' deploy/install.sh | cut -d: -f1)
+if [[ ! $fresh$prepared$first_change =~ ^[0-9]+$ ]] || ((fresh >= prepared || prepared >= first_change)); then
+  die 'a new server is not checked between the refusal of an existing one and the first change'
+fi
+[[ $(grep -c '^ *prepare_server$' deploy/install.sh) == 1 ]] || die 'a migration goes through the checks of a new server'
+# At the terminal a wrong paste is asked again, hidden and never repeated; a pipe has one try.
+# shellcheck disable=SC2329 # used by read_join_token
+paste_token() (
+  if [[ $1 == - ]]; then at_terminal() { false; }; shift; else at_terminal() { true; }; fi
+  read_join_token 2>"$work/said" < <(for line; do printf '%s\n' "$line"; sleep 0.4; done)
+  [[ $token == "$1" || $token == "${*: -1}" ]]
+)
+paste_token "$token" || die 'a join token was refused'
+paste_token not-a-token "$(printf 'x%.0s' {1..90})" "$token" || die 'a second paste was refused'
+[[ $(grep -c 'This is not a join token' "$work/said") == 2 ]] || die 'a wrong paste was not explained'
+! grep -qE "not-a-token|xxxx|$token" "$work/said" || die 'what was pasted was shown'
+refused paste_token - not-a-token "$token" || die 'a pipe was asked twice'
+refused paste_token '' || die 'an empty answer asks forever'
 # The agent refuses an upgrade unless its unit runs the guard it looks for, as an active line.
 guard_exe=$(sed -n 's/^\tguardExecutable *= "\(.*\)"$/\1/p' agent/internal/actions/upgrade.go)
 guard_cmd=$(sed -n 's/^\tguardCommand *= "\(.*\)"$/\1/p' agent/internal/actions/upgrade.go)
@@ -557,4 +714,4 @@ fi
 # shellcheck source=/dev/null
 . deploy/docker-repository-test.sh
 check_docker_repository deploy/install.sh "$work/apt"
-printf 'Installer input, redaction, signing-key, egress, private network mark, single-machine, control-plane-only and migration checks passed.\n'
+printf 'Installer input, redaction, signing-key, egress, private network mark, server that is not ready, single-machine, control-plane-only and migration checks passed.\n'

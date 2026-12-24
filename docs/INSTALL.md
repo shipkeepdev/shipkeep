@@ -244,9 +244,26 @@ run organization quota --id <organization id> --registry 10GiB
 Each server needs a fresh Ubuntu 24.04 (amd64 or arm64) with `curl` and `sudo`, free ports 80 and 443 (and 7480 on loopback), UDP port 51820 free for the private network between servers (ADR 0033), and outbound access to the control plane on ports 443 and 7443, and to `github.com` while it installs (the builder's BuildKit, below). The control plane never connects to it. An existing Docker must be Docker Engine 29 or later. If `/etc/docker/daemon.json` exists, it must not set a proxy (`proxies`, `http-proxy`, `https-proxy`, `no-proxy`): the installer refuses it. It must also be readable by everyone, in a directory everyone can search, and set `bridge-accept-fwmark` to nothing else than `0x1000000/0x1000000`; Docker must write its firewall rules (not `"iptables": false`) (below).
 
 1. In the web UI, open **Servers**, enter your password and choose **Create a join token**. The token is shown once and expires after 15 minutes.
-2. Choose **Copy the command** and run it on the server. It downloads the installer from your control plane, checks its checksum, and runs it with `sudo`. If the checksum does not match, it says so and runs nothing.
+2. Choose **Copy the command** and run it on the server. It downloads the installer from your control plane, checks its checksum, and runs it with `sudo`. If the checksum does not match, it says so and runs nothing. When something on the server is in the way, such as a port in use, [it says what, and helps](#when-the-server-is-not-ready).
 3. When asked, paste the join token. Its input is hidden, and it never appears in the command.
 4. The installer adds Docker (when absent) and Caddy, creates the `shipkeep-agent`, `shipkeep-caddy`, `shipkeep-egress` and `shipkeep-build` services and starts them. Back in **Servers**, the server shows as `ready` within a few seconds.
+
+### When the server is not ready
+
+New after `v0.1.0-beta.12`: before it, the installer stopped at the first thing in its way.
+
+A new server that serves nothing else is the simplest. On any other, the installer first lists everything in its way, before it installs anything. At the terminal, it then asks:
+
+- **A port in use** (80, 443, 7480, or UDP 443 and 51820). When a service of the system holds it, the installer names it and offers to stop it, now and when the server starts. What that service serves goes offline. Its files stay, and the installer prints the command that brings it back. It never offers to stop Docker, whose containers hold ports too, nor SSH.
+- **A package source that changed its name.** Ubuntu refuses to refresh its package lists until someone accepts it. The installer shows the change and offers to. When the source changed its release instead, it only shows it.
+- **The server's own firewall** (`ufw`), when it keeps visitors out of ports 80 and 443: the installer offers to open them.
+- **The rest**, such as a Caddy already there, a disk too small or an old Docker, it explains. Fix it from another terminal, then press Enter: it checks again.
+
+Every answer is no unless you type `y`. Nothing is ever removed. Without a terminal, in a script for example, the installer asks nothing: it prints the list and stops.
+
+It cannot see a firewall in front of the server, at your provider: open TCP ports 80 and 443 there too.
+
+### What it sets up
 
 Docker pulls every image through `shipkeep-egress`, a proxy on `127.0.0.1:7480` that connects only to public addresses over HTTPS, and an nftables table, `inet shipkeep_egress`, keeps the Docker daemon off the server's loopback (ADR 0023). This holds for every pull of this Docker daemon, including any you run yourself. The installer restarts Docker once to apply it, so containers already running restart with it.
 

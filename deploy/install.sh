@@ -897,6 +897,238 @@ start_builder() {
     sleep 0.5
   done
 }
+# What stands between a new server and its installation (#972): found in one pass, before anything
+# is installed, then settled with the person at the terminal. Nothing of theirs is stopped, opened or
+# accepted without a yes, nothing is ever removed, and without a terminal the list is all there is.
+found=()
+nothing_done='Nothing was installed.'
+at_terminal() { [[ -t 0 && -t 2 ]]; }
+# Keeps the printable text of what apt repeats from a repository: it reaches a terminal.
+printable() { LC_ALL=C tr -cd '[:print:]\n'; }
+# Asks a yes or no question. Anything but yes is no, and the end of the input stops the run.
+confirm() {
+  local answer=''
+  printf '%s [y/N]: ' "$1" >&2
+  if ! IFS= read -r answer; then
+    printf '\n' >&2
+    fail "Stopped. $nothing_done"
+  fi
+  [[ ${answer,,} == y || ${answer,,} == yes ]]
+}
+# Prints the ids of the processes that hold port $2 of $1 (tcp or udp), one a line, or "unknown" for
+# a socket that names none; nothing when the port is free. Over UDP every socket counts, a connected
+# one included: -l alone shows only listening ones.
+port_holders() {
+  local sockets
+  if [[ $1 == tcp ]]; then
+    sockets=$(ss -H -ltnp "sport = :$2") || fail 'Cannot inspect TCP ports.'
+  else
+    sockets=$(ss -H -uanp "sport = :$2") || fail 'Cannot inspect UDP ports.'
+  fi
+  [[ -n $sockets ]] || return 0
+  { grep -oE 'pid=[0-9]+' <<<"$sockets" || echo pid=unknown; } | cut -d= -f2 | sort -u
+}
+# Prints the system service whose cgroup file is $1. Fails for anything else: a session, a container,
+# a socket systemd holds itself.
+service_of() {
+  local line
+  [[ -r $1 ]] && line=$(<"$1") || return 1
+  [[ $line =~ ^0::/system\.slice/([^/]+\.slice/)*([A-Za-z0-9@:._\\-]+\.service)(/.*)?$ ]] || return 1
+  printf '%s\n' "${BASH_REMATCH[2]}"
+}
+# Prints the one service that runs every process of $@. Fails when there is none or several, and for a
+# service that has to keep running: SSH, the system's own, and Docker, whose containers hold ports too.
+service_to_stop() {
+  local id name='' next
+  for id; do
+    next=$(service_of "${proc_dir:-/proc}/$id/cgroup") || return 1
+    [[ -z $name || $name == "$next" ]] || return 1
+    name=$next
+  done
+  case $name in '' | -* | ssh.service | sshd.service | ssh@* | sshd@* | docker.service | containerd.service | dbus*.service | systemd-* | shipkeep*) return 1 ;; esac
+  printf '%s\n' "$name"
+}
+# Refreshes the package lists with the options $@, and keeps what apt said in apt_said.
+refresh_packages() { apt_said=$(LC_ALL=C apt-get update -qq "$@" </dev/null 2>&1); }
+# True when every error in $1, what apt said, is a repository whose label changed. apt then waits for a
+# yes. Another field, such as the release a repository serves, is for the person to look into.
+only_labels_changed() {
+  local errors
+  errors=$(grep '^E:' <<<"$1") || return 1
+  ! grep -qvE "^E: Repository '[^']*' changed its 'Label' value from '" <<<"$errors"
+}
+# True when a Caddy is here already, from the person or from an earlier run of this installer.
+caddy_present() {
+  local file service
+  for file in /usr/bin/caddy /etc/apt/sources.list.d/shipkeep-caddy.sources /etc/apt/keyrings/shipkeep-caddy.gpg /etc/apt/keyrings/shipkeep-caddy.asc; do
+    [[ ! -e $file ]] || return 0
+  done
+  for service in caddy.service caddy-api.service; do
+    if systemctl is-active --quiet "$service" || systemctl is-enabled --quiet "$service" 2>/dev/null; then return 0; fi
+  done
+  return 1
+}
+docker_api() { curl --fail --silent --max-time 10 --unix-socket /var/run/docker.sock http://localhost/v1.47/info -o /dev/null; }
+# Sets found to what stands in the way, one entry each: its kind, then its subject. It only reads,
+# but for the package lists it refreshes, as the installation is about to.
+check_server() {
+  local entry protocol port holders package message
+  found=()
+  if [[ -z $control_plane_only ]]; then
+    for entry in 'tcp 80' 'tcp 443' 'udp 443' 'tcp 7480' "udp $mesh_port"; do
+      read -r protocol port <<<"$entry"
+      holders=$(port_holders "$protocol" "$port") || exit 1
+      [[ -z $holders ]] || found+=("port $entry")
+    done
+    ! caddy_present || found+=(caddy)
+    message=$( (build_disk_check "$build_disk") 2>&1) || found+=("disk ${message#shipkeep-install: }")
+  fi
+  if command -v docker >/dev/null; then
+    ! systemctl is-active --quiet docker || docker_api || found+=(docker)
+  else
+    for package in docker.io podman-docker containerd runc; do
+      message=$(dpkg-query -W -f='${Status}' "$package" 2>/dev/null) || continue
+      [[ $message != 'install ok installed' ]] || found+=("package $package")
+    done
+  fi
+  refresh_packages || found+=(packages)
+}
+# Says the entry $1 of found: what it is, and what settles it.
+describe() {
+  local kind subject protocol port
+  read -r kind subject <<<"$1"
+  case $kind in
+    port)
+      read -r protocol port <<<"$subject"
+      [[ $protocol == tcp ]] || port="$port (UDP)"
+      printf '  - Port %s is in use.' "$port"
+      case $subject in
+        'tcp 7480') printf ' Docker pulls its images through it.' ;;
+        "udp $mesh_port") printf ' The private network between servers needs it.' ;;
+        *) printf ' Visitors reach the applications through it.' ;;
+      esac
+      printf ' Stop what uses it, or take a server that serves nothing else.\n'
+      ;;
+    caddy) printf '  - Caddy is already installed, and Shipkeep brings its own. Remove it if nothing uses it, or take another server.\n' ;;
+    disk) printf '  - %s\n' "$subject" ;;
+    docker) printf '  - Docker is too old, or does not answer. Shipkeep needs Docker Engine 29 or later (https://docs.docker.com/engine/install/ubuntu/).\n' ;;
+    package) printf '  - The package %s conflicts with the Docker that Shipkeep installs. Remove it if nothing uses it, or take another server.\n' "$subject" ;;
+    packages)
+      printf "  - Ubuntu's package lists cannot be refreshed. This comes from the package sources already on this server:\n"
+      { grep '^E:' <<<"$apt_said" || printf '%s\n' "$apt_said"; } | printable | cut -c1-300 | sed -n '1,5s/^/      /p'
+      ;;
+  esac
+}
+# Stops the service that holds port $2 of $1, if the person agrees. Fails when the port stays in use.
+free_port() {
+  local holders service undo label=$2
+  local -a ids
+  [[ $1 == tcp ]] || label="$2 (UDP)"
+  holders=$(port_holders "$1" "$2") || exit 1
+  # Another answer may have freed it already.
+  [[ -n $holders ]] || return 0
+  mapfile -t ids <<<"$holders"
+  service=$(service_to_stop "${ids[@]}") || return 1
+  confirm "Free port $label? It stops $service, now and when the server starts. What it serves goes offline. Its files stay." || return 1
+  if [[ $(systemctl is-enabled -- "$service" 2>/dev/null) == enabled ]]; then
+    undo='enable --now'
+    systemctl disable --now --quiet -- "$service" || return 1
+  else
+    undo=start
+    systemctl stop -- "$service" || return 1
+  fi
+  printf 'Stopped. To bring it back: sudo systemctl %s %s\n' "$undo" "$service" >&2
+}
+# Settles the entry $1 of found with the person, or fails when they said no or it has no question.
+settle() {
+  local kind subject protocol port
+  read -r kind subject <<<"$1"
+  case $kind in
+    port)
+      read -r protocol port <<<"$subject"
+      free_port "$protocol" "$port"
+      ;;
+    packages)
+      only_labels_changed "$apt_said" || return 1
+      confirm 'Accept the new name of the package sources above?' || return 1
+      refresh_packages --allow-releaseinfo-change-label
+      ;;
+    *) return 1 ;;
+  esac
+}
+# Returns once nothing stands in the way. The person settles each entry here, or from another
+# terminal, and what is left is checked again. Without a terminal it says the list and stops.
+prepare_server() {
+  local entry left
+  printf 'Checking this server first.\n' >&2
+  while true; do
+    check_server
+    ((${#found[@]})) || break
+    printf '\nThis server is not ready:\n' >&2
+    for entry in "${found[@]}"; do describe "$entry" >&2; done
+    at_terminal || fail "Fix what is listed above, then run the same command again. $nothing_done"
+    printf '\n' >&2
+    left=''
+    for entry in "${found[@]}"; do settle "$entry" || left=yes; done
+    [[ -n $left ]] || continue
+    printf 'Fix the rest from another terminal, then press Enter to check again, or Ctrl+C to stop: ' >&2
+    if ! IFS= read -r _; then
+      printf '\n' >&2
+      fail "Stopped. $nothing_done"
+    fi
+  done
+  printf 'This server is ready.\n' >&2
+}
+# Prints which of ports 80 and 443 an active ufw keeps closed, from $1, what `ufw status verbose` says.
+closed_web_ports() {
+  local wanted line part open
+  grep -qx 'Status: active' <<<"$1" && ! grep -q '^Default: allow (incoming)' <<<"$1" || return 0
+  for wanted in 80 443; do
+    open=''
+    while IFS= read -r line; do
+      [[ $line =~ ^(Anywhere|[0-9:,]+(/tcp)?)([[:space:]]+\([^\)]*\))?[[:space:]]+(ALLOW|LIMIT)\ IN[[:space:]]+Anywhere([[:space:]]|$) ]] || continue
+      part=${BASH_REMATCH[1]%/tcp}
+      [[ $part != Anywhere && ,$part, != *",$wanted,"* ]] || open=yes
+    done <<<"$1"
+    [[ -n $open ]] || printf '%s\n' "$wanted"
+  done
+}
+# Opens ports 80 and 443 in the server's own firewall, if the person agrees. A no does not stop the
+# installation: only visitors are kept out.
+open_web_ports() {
+  local status names port
+  local -a closed
+  command -v ufw >/dev/null || return 0
+  status=$(LC_ALL=C ufw status verbose 2>/dev/null) || return 0
+  mapfile -t closed < <(closed_web_ports "$status")
+  ((${#closed[@]})) || return 0
+  names="port ${closed[0]}"
+  [[ -z ${closed[1]:-} ]] || names='ports 80 and 443'
+  if at_terminal && confirm "The firewall of this server (ufw) keeps visitors out: $names closed. Let them in?"; then
+    for port in "${closed[@]}"; do ufw allow "$port/tcp" >/dev/null || fail "ufw did not open port $port. $nothing_done"; done
+    return 0
+  fi
+  for port in "${closed[@]}"; do printf 'Visitors cannot reach this server yet. To let them in: sudo ufw allow %s/tcp\n' "$port" >&2; done
+}
+# Reads the join token without showing it. At the terminal a wrong paste is asked again: by then the
+# packages are installed, and a new run would find them in its way.
+read_join_token() {
+  unset token
+  while true; do
+    printf 'Join token (input hidden; paste it, then Enter): ' >&2
+    IFS= read -r -s -n 44 token || true
+    printf '\n' >&2
+    [[ ! $token =~ ^[A-Za-z0-9_-]{43}$ ]] || return 0
+    if [[ -z $token ]] || ! at_terminal; then fail 'Invalid join token.'; fi
+    # What is left of a longer paste is not the next answer.
+    while IFS= read -r -s -t 0.2 -n 4096 _; do :; done
+    printf 'This is not a join token. Copy it again from Servers, or create another one there: a token lasts 15 minutes.\n' >&2
+  done
+}
+# Says what lets visitors in from outside the server, which the installer can neither see nor open.
+web_note() {
+  printf "Visitors come in through TCP ports 80 and 443: if your provider has a firewall in front of this server, open both there.\n"
+}
 # The checks source this file for the functions above, and stop here.
 [[ ${BASH_SOURCE[0]} == "$0" ]] || return 0
 umask 077
@@ -1102,22 +1334,13 @@ if [[ -n $local_control_plane ]]; then
   cgroup2_recursiveprot /proc/self/mounts || fail 'A single machine needs cgroup v2 mounted with memory_recursiveprot (systemd 247 or later).'
 fi
 command -v ss >/dev/null || fail 'Install iproute2 before running this installer.'
+# Applications beside the control plane, or its own machine: its installer already put it there.
+[[ -z $agent_file ]] || nothing_done='The agent was not installed.'
+prepare_server
 # The edge of a server: its Caddy on 80 and 443, and the egress proxy of its Docker daemon. A
 # control plane machine has neither: its ports are the control plane's Caddy's.
 if [[ -z $control_plane_only ]]; then
-  listeners=$(ss -H -ltn '( sport = :80 or sport = :443 )') || fail 'Cannot inspect TCP ports.'
-  [[ -z $listeners ]] || fail 'Ports 80/443 are occupied.'
-  listeners=$(ss -H -lun 'sport = :443') || fail 'Cannot inspect UDP ports.'
-  [[ -z $listeners ]] || fail 'Port 443 is occupied.'
-  listeners=$(ss -H -ltn 'sport = :7480') || fail 'Cannot inspect TCP ports.'
-  [[ -z $listeners ]] || fail 'Port 7480 is occupied; the egress proxy of the Docker daemon listens there.'
-  # Every UDP socket on the port, a connected one included: -l alone shows only listening ones.
-  listeners=$(ss -H -uan "sport = :$mesh_port") || fail 'Cannot inspect UDP ports.'
-  [[ -z $listeners ]] || fail "UDP port $mesh_port is occupied; the private network between servers listens there (ADR 0033)."
-  [[ ! -e /usr/bin/caddy && ! -e /etc/apt/sources.list.d/shipkeep-caddy.sources && ! -e /etc/apt/keyrings/shipkeep-caddy.gpg && ! -e /etc/apt/keyrings/shipkeep-caddy.asc ]] || fail 'Caddy is already installed; reconcile it manually.'
-  for service in caddy.service caddy-api.service; do
-    if systemctl is-active --quiet "$service" || systemctl is-enabled --quiet "$service"; then fail 'Existing Caddy service; reconcile it manually.'; fi
-  done
+  open_web_ports
   # The builds' filesystem (#548): refused now rather than after the agent is written (#572).
   build_disk_check "$build_disk"
 fi
@@ -1127,9 +1350,6 @@ trap cleanup EXIT
 # Never consume the token until package installation and validation have succeeded.
 export DEBIAN_FRONTEND=noninteractive
 if ! command -v docker >/dev/null; then
-  for package in docker.io podman-docker containerd runc; do
-    ! dpkg-query -W -f='${Status}' "$package" 2>/dev/null | grep -q 'install ok installed' || fail 'Conflicting Docker packages; reconcile them manually.'
-  done
   install_docker_packages /etc/apt
 else
   apt-get update -qq </dev/null
@@ -1159,11 +1379,7 @@ if [[ -z $control_plane_only ]]; then
   prepare_egress "$work"
   install_caddy "$work"
 fi
-printf 'Join token (input hidden; paste it, then Enter): ' >&2
-unset token
-IFS= read -r -s -n 44 token || true
-printf '\n' >&2
-[[ $token =~ ^[A-Za-z0-9_-]{43}$ ]] || fail 'Invalid join token.'
+read_join_token
 create_accounts "$control_plane_only"
 install -m 0755 -o shipkeep -g shipkeep "$work/agent" /var/lib/shipkeep/bin/shipkeep-agent
 install -m 0600 -o shipkeep -g shipkeep "$work/agent.yaml" /etc/shipkeep/agent.yaml
@@ -1206,4 +1422,7 @@ else
   systemctl enable --now shipkeep-caddy shipkeep-agent
 fi
 printf 'Services started. Refresh Servers to verify ready; inspect journalctl -u shipkeep-agent on failure.\n'
-[[ -n $control_plane_only ]] || mesh_note
+if [[ -z $control_plane_only ]]; then
+  web_note
+  mesh_note
+fi
