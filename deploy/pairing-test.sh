@@ -58,7 +58,7 @@ OPTIONS
   gave() { printf '%s\n' "${@:2}" >"$dir/answers/$1"; }
   # Runs $2… as a run of the installer whose command carries $1, and keeps what it says.
   command_run() (
-    pairing=$1 origin=https://panel.example.com pairing_dir=$dir/state PRETTY_NAME='Ubuntu 24.04.4 LTS'
+    pairing=$1 origin=https://panel.example.com pairing_dir=$dir/state credentials_file=$dir/credentials.json PRETTY_NAME='Ubuntu 24.04.4 LTS'
     control_plane='' fingerprint='' amd64='' arm64=''
     rm -f -- "$dir/sent" "$dir/arguments"
     : >"$dir/sent"
@@ -67,7 +67,7 @@ OPTIONS
     "${@:2}"
   )
   fresh() {
-    rm -rf -- "$dir/state" "$dir/answers"
+    rm -rf -- "$dir/state" "$dir/answers" "$dir/credentials.json"
     mkdir -p -- "$dir/answers"
     gave present "200 $presented"
     gave answer '200 {"state":"waiting","name":null}' '200 {"state":"confirmed","name":"web-1"}'
@@ -187,9 +187,25 @@ ENDS
   (
     exec {held}>"$dir/state/lock"
     flock "$held"
+    # What the other run is writing is not read: its step here is none.
+    printf 'half' >"$dir/state/step"
     refused command_run "$command" pair || die 'two runs of a command go on together'
   ) || exit 1
   told 'already runs on this server'
+  # Nor when neither found the state of the other when it started.
+  beside() {
+    mkdir -m 0700 -- "$pairing_dir"
+    if [[ -n $1 ]]; then keep secret "$1"; else exec {held}>"$pairing_dir/lock" && flock "$held"; fi
+    pair
+  }
+  fresh
+  refused command_run "$command" beside '' || die 'two first runs go on together'
+  told 'already runs on this server'
+  [[ ! -s $dir/sent && ! -e $dir/state/secret ]] || die 'the second of two first runs goes on'
+  fresh
+  refused command_run "$command" beside "$secret_seen" || die 'a first run takes the place of another'
+  told 'Another run of the command started on this server meanwhile.'
+  [[ $(<"$dir/state/secret") == "$secret_seen" ]] || die 'a first run replaced the secret of another'
 
   # A server says of itself what the panel takes, whatever its name and its system are.
   # shellcheck disable=SC2016 # a name that is not expanded, on purpose
@@ -234,9 +250,51 @@ ENDS
   fresh
   command_run "$command" pair || die 'a server that was accepted stopped'
   gave answer '200 {"state":"joined","name":"web-1"}'
+  : >"$dir/credentials.json"
   command_run "$command" pair || die 'a server that joined is an error'
   told 'web-1 joined.'
   [[ ! -e $dir/state ]] || die 'the secret outlives the pairing'
+  # The panel says so before the agent kept its identity: it is waited for, and missed when it never comes.
+  joins() { sleep() { : >"$credentials_file"; }; pair; }
+  for first in joins pair; do
+    fresh
+    command_run "$command" pair || die 'a server that was accepted stopped'
+    gave answer '200 {"state":"joined","name":"web-1"}'
+    if [[ $first == joins ]]; then
+      command_run "$command" joins || die 'the identity of an agent was not waited for'
+      told 'web-1 joined.'
+    else
+      refused command_run "$command" pair || die 'an agent without an identity passes for one that joined'
+      told 'the agent did not keep its identity'
+      [[ -s $dir/state/secret ]] || die 'the state is lost before the agent kept its identity'
+    fi
+  done
+
+  # The agent of an earlier run stops before another token is asked for. When it had just joined, it
+  # goes on, and the panel is asked whose it is.
+  systemctl() {
+    printf '%s\n' "$*" >>"$dir/services"
+    [[ $* != "${broken:-}" ]] || return 1
+    [[ $* != 'stop shipkeep-agent' || -z ${late:-} ]] || : >"$credentials_file"
+  }
+  stops() { pair; stop_earlier_agent; printf 'asks for a token\n'; }
+  while IFS='|' read -r broken late answer expected status words; do
+    fresh
+    : >"$dir/services"
+    command_run "$command" pair || die 'a server that was accepted stopped'
+    gave answer '200 {"state":"confirmed","name":"web-1"}' "200 {\"state\":\"$answer\",\"name\":\"web-1\"}"
+    ended=0
+    command_run "$command" stops || ended=$?
+    told "$words"
+    [[ $ended == "$status" ]] || die "ended with $ended: $(cat "$dir/said")"
+    [[ $(sed 's/ .*//' "$dir/services" | paste -sd ' ') == "$expected" ]] || die "the services were asked $(cat "$dir/services")"
+  done <<'AGENTS'
+cat shipkeep-agent||confirmed|cat|0|asks for a token
+||confirmed|cat stop|0|asks for a token
+stop shipkeep-agent||confirmed|cat stop|1|Cannot stop the agent that an earlier run started
+|late|joined|cat stop start|0|web-1 joined.
+|late|confirmed|cat stop start|1|This server already joined a control plane.
+AGENTS
 
   # What an earlier run started is not in its own way, and only that.
   mkdir -p -- "$dir/proc/1" "$dir/proc/2"

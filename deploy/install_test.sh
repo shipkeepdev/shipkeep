@@ -332,6 +332,27 @@ for installer in deploy/install.sh deploy/control-plane/install.sh; do
   # Every use of apt goes through what waits.
   [[ $(grep -c 'apt-get' "$installer") == "$(grep -cE 'once_free apt-get update|^install_packages\(\) \{ apt-get install -y .*DPkg::Lock::Timeout=900 ' "$installer")" ]] || die "$installer calls apt-get without waiting for its locks"
 done
+# What a run that was cut left half installed is finished by dpkg, or by apt when a dependency is not
+# there yet (docker-ce unpacked before nftables). apt removes nothing for that.
+while IFS='|' read -r broken expected status; do
+  (
+    # shellcheck source=/dev/null
+    . deploy/install.sh
+    : >"$work/ran"
+    # shellcheck disable=SC2329 # once_free calls it
+    dpkg() { echo "dpkg $*" >>"$work/ran"; [[ $broken != *dpkg* ]]; }
+    # shellcheck disable=SC2329 # once_free and install_packages call it
+    apt-get() { echo "$1" >>"$work/ran"; [[ $1 != install || " $* " == *' --fix-broken --no-remove '* ]] && [[ $broken != *"$1"* ]]; }
+    ended=0
+    finish_packages 2>/dev/null || ended=$?
+    [[ $(paste -sd , "$work/ran") == "$expected" && $((ended > 0)) == "$status" ]]
+  ) || die "half installed packages are not finished when '$broken' fails: $(cat "$work/ran")"
+done <<'PACKAGES'
+|dpkg --configure -a|0
+dpkg|dpkg --configure -a,update,install|0
+dpkg update|dpkg --configure -a,update|1
+dpkg install|dpkg --configure -a,update,install|1
+PACKAGES
 # A server that is not ready (#972): the list of what is in the way, then a question for each entry
 # that has one, with ss, systemctl, apt-get, ufw, Docker and Caddy replaced. $1 is what the person
 # types, or - without a terminal. The rest are what the server has: port=<protocol>:<port>:<pid>,

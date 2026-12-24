@@ -42,6 +42,9 @@ update_packages() {
 }
 # Installs with the options and the packages $@, once no other program holds apt's locks.
 install_packages() { apt-get install -y -o DPkg::Lock::Timeout=900 --no-install-recommends "$@" </dev/null; }
+# Finishes what a run that was cut left half installed. dpkg cannot when a package was unpacked before
+# what it depends on: apt brings the rest then, and takes nothing away.
+finish_packages() { once_free dpkg --configure -a || { update_packages && install_packages --fix-broken --no-remove; }; }
 # Refuses the Docker repository files that are already in $1, apt's directory: they are someone's.
 refuse_docker_repository() {
   local path sources=$1/sources.list.d/shipkeep-docker.sources keyring=$1/keyrings/shipkeep-docker.gpg
@@ -1207,6 +1210,8 @@ web_note() {
 # keeps the secret of this server and the step it reached until its agent joined.
 pairing='' origin='' reached='' again='' installing='' secret='' state='' joined_name='' pairing_lock=''
 pairing_dir=/var/lib/shipkeep-pairing
+# What the agent keeps once it joined: its key and its certificate.
+credentials_file=/var/lib/shipkeep/credentials.json
 pairing_steps='docker caddy builds agent'
 another_command='Copy another one from Servers, in the panel.'
 # True when an earlier run entered the step $1, or finished it.
@@ -1247,13 +1252,13 @@ load_pairing() {
   [[ -e $pairing_dir || -L $pairing_dir ]] || return 0
   [[ -d $pairing_dir && ! -L $pairing_dir && $(stat -c '%u %a' -- "$pairing_dir") == "$EUID 700" ]] ||
     fail "$pairing_dir is not a directory that root alone reads; reconcile it manually."
+  hold_pairing
   if [[ -f $pairing_dir/step ]]; then reached=$(<"$pairing_dir/step"); fi
   [[ -z $reached || " $pairing_steps " == *" $reached "* ]] || fail "$pairing_dir/step names no step of this installer; reconcile it manually."
   if [[ -f $pairing_dir/command && $(<"$pairing_dir/command") == "$pairing" ]]; then secret=$(<"$pairing_dir/secret"); fi
   [[ -z $reached ]] || nothing_done='What is already installed stays as it is.'
-  hold_pairing
 }
-# Refuses to run beside another run of the command. What a run that was killed still has at work, such
+# Refuses to run beside another run of the command, which comes before anything is read or written. What a run that was killed still has at work, such
 # as dpkg, holds the lock too, until it ends.
 hold_pairing() {
   exec {pairing_lock}>"$pairing_dir/lock" || fail "Cannot write to $pairing_dir."
@@ -1323,7 +1328,12 @@ pair() {
     # The panel may never have seen it: presenting it twice gives the same code.
     state=waiting
   else
-    [[ -d $pairing_dir ]] || { install -d -m 0700 -- "$pairing_dir" && hold_pairing; }
+    if [[ -z $pairing_lock ]]; then
+      install -d -m 0700 -- "$pairing_dir"
+      hold_pairing
+      # Both runs found nothing when they started, and the other one is over already.
+      [[ ! -e $pairing_dir/secret ]] || fail 'Another run of the command started on this server meanwhile. Run the command again: it goes on from there.'
+    fi
     rm -f -- "$pairing_dir/command" "$pairing_dir/pins"
     secret=$(head -c 32 /dev/urandom | basenc --base64url | tr -d '=')
     keep secret "$secret"
@@ -1400,9 +1410,32 @@ wait_for_join() {
   done
   fail "The agent started but did not join. It has to reach $control_plane, over TCP; journalctl -u shipkeep-agent says more."
 }
-# The end of a pairing: nothing of it stays on the server.
+# Ends a run on a server that holds the identity of an agent.
+joined_before() {
+  [[ -z $secret ]] || ask
+  [[ $state != joined ]] || joined
+  [[ $state != silent ]] || fail "Cannot reach $origin from this server. $nothing_done"
+  fail 'This server already joined a control plane. Remove it there first.'
+}
+# Stops the agent that an earlier run started and that did not join, so that it cannot join while this
+# run asks for another token. When it just did, it goes on.
+stop_earlier_agent() {
+  systemctl cat shipkeep-agent >/dev/null 2>&1 || return 0
+  systemctl stop shipkeep-agent || fail 'Cannot stop the agent that an earlier run started; systemctl status shipkeep-agent says more.'
+  [[ -e $credentials_file ]] || return 0
+  systemctl start --no-block shipkeep-agent
+  joined_before
+}
+# The end of a pairing: nothing of it stays on the server. The panel says that the agent joined as soon
+# as its token is used, and the agent keeps its identity right after: without it, it could not come back.
 joined() {
+  local attempt
   installing=''
+  for attempt in {1..15}; do
+    [[ ! -e $credentials_file ]] || break
+    ((attempt < 15)) || fail "The panel took the agent of $joined_name, but the agent did not keep its identity; journalctl -u shipkeep-agent says why. Remove this server in the panel. $another_command It goes on from here."
+    sleep 1
+  done
   rm -rf -- "$pairing_dir"
   printf '%s joined. Go back to the panel to deploy your first application.\n' "$joined_name"
   web_note
@@ -1613,13 +1646,8 @@ if [[ -n $migrate ]]; then
   exit 0
 fi
 [[ -z $pairing ]] || load_pairing
-if [[ -n $reached && -e /var/lib/shipkeep/credentials.json ]]; then
-  # The agent joined after the earlier run stopped looking.
-  [[ -z $secret ]] || ask
-  [[ $state != joined ]] || joined
-  [[ $state != silent ]] || fail "Cannot reach $origin from this server. $nothing_done"
-  fail 'This server already joined a control plane. Remove it there first.'
-fi
+# The agent may have joined after the earlier run stopped looking.
+[[ -z $reached || ! -e $credentials_file ]] || joined_before
 for path in /etc/shipkeep /var/lib/shipkeep /var/lib/shipkeep-caddy /run/shipkeep /etc/shipkeep-caddy.json /etc/shipkeep-egress.nft /etc/shipkeep-nftables.nft /etc/shipkeep-nftables-stop.nft /etc/systemd/system/shipkeep.slice /etc/systemd/system/shipkeep-workloads.slice /usr/local/libexec/shipkeep-egress /etc/systemd/system/shipkeep-agent.service /etc/systemd/system/shipkeep-caddy.service /etc/systemd/system/shipkeep-egress.service /etc/systemd/system/docker.service.d/shipkeep-egress.conf /etc/systemd/system/nftables.service.d/shipkeep-egress.conf /etc/tmpfiles.d/shipkeep.conf /etc/shipkeep-build /var/lib/shipkeep-build /run/shipkeep-build /usr/local/libexec/shipkeep-build /etc/systemd/system/shipkeep-build.service /etc/systemd/system/shipkeep-build.slice "$caddy_sysctl_file" "$build_disk_image" "/etc/systemd/system/$(systemd-escape --path --suffix=mount "$build_disk_mount")"; do
   # What this installer put there itself, in the run it goes on from (ADR 0043).
   ! began builds || break
@@ -1668,7 +1696,7 @@ fi
 # Never consume the token until package installation and validation have succeeded.
 export DEBIAN_FRONTEND=noninteractive
 # What a run that stopped left half configured is finished before anything is added to it.
-[[ -z $reached ]] || once_free dpkg --configure -a || fail "dpkg cannot finish what was left half installed: $apt_said"
+[[ -z $reached ]] || finish_packages || fail 'apt cannot finish what an earlier run left half installed; what it says is above.'
 if enter docker; then
   packages=(ca-certificates curl gnupg)
   if [[ -n $again && -e /etc/apt/sources.list.d/shipkeep-docker.sources && -e /etc/apt/keyrings/shipkeep-docker.gpg ]]; then
@@ -1722,8 +1750,7 @@ if enter builds; then
   fi
 fi
 enter agent
-# An agent that an earlier run started, and that did not join, takes the new token when it restarts.
-if [[ -n $again ]]; then systemctl stop shipkeep-agent 2>/dev/null || true; fi
+[[ -z $again ]] || stop_earlier_agent
 install -m 0755 -o shipkeep -g shipkeep "$work/agent" /var/lib/shipkeep/bin/shipkeep-agent
 install -m 0600 -o shipkeep -g shipkeep "$work/agent.yaml" /etc/shipkeep/agent.yaml
 if [[ -z $pairing ]] || exchange_secret; then
@@ -1737,7 +1764,10 @@ systemd-tmpfiles --create /etc/tmpfiles.d/shipkeep.conf
 chmod 0644 /etc/tmpfiles.d/shipkeep.conf
 # The upgrade guard's copy, which the egress proxy runs too: a control plane machine has no proxy,
 # since it pulls no application image, and an installation that goes on may bring another version.
-cmp -s "$work/agent" /usr/local/libexec/shipkeep-egress || install_guard "$work"
+if ! cmp -s "$work/agent" /usr/local/libexec/shipkeep-egress; then
+  install_guard "$work"
+  [[ -n $control_plane_only ]] || systemctl try-restart shipkeep-egress
+fi
 if [[ -n $control_plane_only ]]; then
   agent_unit control-plane-only >/etc/systemd/system/shipkeep-agent.service
   chmod 0644 /etc/systemd/system/shipkeep-agent.service
