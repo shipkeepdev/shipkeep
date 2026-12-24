@@ -22,6 +22,8 @@ GRANT SELECT,INSERT,UPDATE,DELETE ON
   organizations,memberships,projects,environments,role_bindings,
   nodes,node_certificates,join_tokens,secrets,domains,registry_credentials,github_app_flows,
   github_deliveries,github_installations TO shipkeep_runtime;
+-- A pairing and the servers that presented themselves (ADR 0043) last an hour, then are deleted.
+GRANT SELECT,INSERT,UPDATE,DELETE ON server_pairings,pairing_candidates TO shipkeep_runtime;
 -- Single-use state only moves forward; rows are never deleted by the API.
 GRANT SELECT,INSERT,UPDATE ON confirmation_tokens,agent_actions TO shipkeep_runtime;
 -- An application is deleted by its own confirmed command (SPEC 3.6) or with its environment. Its

@@ -10,7 +10,13 @@ import { fleetDatabase, type FleetDatabase } from '../../testing/fleet-database'
 import { POSTGRES_TEST_IMAGE } from '../../testing/postgres-image';
 import { resetDatabase } from '../../testing/reset-database';
 
-const tables = ['nodes', 'node_certificates', 'join_tokens'] as const;
+const tables = [
+  'nodes',
+  'node_certificates',
+  'join_tokens',
+  'server_pairings',
+  'pairing_candidates',
+] as const;
 const hashOf = (value: string) => createHash('sha256').update(value).digest('hex');
 
 /** Fleet row security (ADR 0015) on the restricted runtime login. */
@@ -22,6 +28,10 @@ describe('fleet row security against PostgreSQL', () => {
   const nodes = [uuidv7(), uuidv7()];
   const tokens = [uuidv7(), uuidv7()];
   const hashes = [hashOf('first fixture token'), hashOf('second fixture token')];
+  const pairings = [uuidv7(), uuidv7()];
+  const candidates = [uuidv7(), uuidv7()];
+  const references = [hashOf('first fixture reference'), hashOf('second fixture reference')];
+  const secrets = [hashOf('first fixture secret'), hashOf('second fixture secret')];
 
   beforeAll(async () => {
     if (!process.env['DATABASE_URL'])
@@ -43,6 +53,14 @@ describe('fleet row security against PostgreSQL', () => {
       await db.admin.query(
         "INSERT INTO join_tokens (id,organization_id,token_hash,created_at,expires_at) VALUES ($1,$2,$3,now(),now()+interval '15 minutes')",
         [tokens[i], orgs[i], hashes[i]],
+      );
+      await db.admin.query(
+        "INSERT INTO server_pairings (id,organization_id,reference_hash,state,created_at,expires_at) VALUES ($1,$2,$3,'open',now(),now()+interval '1 hour')",
+        [pairings[i], orgs[i], references[i]],
+      );
+      await db.admin.query(
+        "INSERT INTO pairing_candidates (id,organization_id,pairing_id,secret_hash,code,facts,state,presented_at) VALUES ($1,$2,$3,$4,'KTR-HXB','{}','waiting',now())",
+        [candidates[i], orgs[i], pairings[i], secrets[i]],
       );
     }
     runtime = new Client({ connectionString: db.runtimeUrl, statement_timeout: 10000 });
@@ -117,5 +135,44 @@ describe('fleet row security against PostgreSQL', () => {
     expect(await within({ org: orgs[0], hash: hashes[1] }, () => ids('join_tokens'))).toEqual([
       tokens[0],
     ]);
+  });
+
+  it('shows a server its own pairing or its own request, read-only, and nothing else', async () => {
+    await within({ hash: references[1] }, async () => {
+      expect(await ids('server_pairings')).toEqual([pairings[1]]);
+      for (const table of tables.filter((name) => name !== 'server_pairings'))
+        expect(await ids(table)).toEqual([]);
+      expect((await runtime.query("UPDATE server_pairings SET state='ended'")).rowCount).toBe(0);
+    });
+    await within({ hash: secrets[1] }, async () => {
+      expect(await ids('pairing_candidates')).toEqual([candidates[1]]);
+      for (const table of tables.filter((name) => name !== 'pairing_candidates'))
+        expect(await ids(table)).toEqual([]);
+      expect((await runtime.query('DELETE FROM pairing_candidates')).rowCount).toBe(0);
+    });
+    // A tenant context disables both lookups.
+    expect(
+      await within({ org: orgs[0], hash: references[1] }, () => ids('server_pairings')),
+    ).toEqual([pairings[0]]);
+  });
+
+  it('accepts one server of a pairing at most, and never one of another organization', async () => {
+    const add = (organization: string | undefined, state: string, name: string | null) =>
+      db.admin.query(
+        "INSERT INTO pairing_candidates (id,organization_id,pairing_id,secret_hash,code,facts,state,name,presented_at) VALUES ($1,$2,$3,$4,$5,'{}',$6,$7,now())",
+        [
+          uuidv7(),
+          organization,
+          pairings[0],
+          hashOf(uuidv7()),
+          name === 'second' ? 'BBB-CCC' : 'BBB-BBB',
+          state,
+          name,
+        ],
+      );
+    await expect(add(orgs[1], 'waiting', null)).rejects.toMatchObject({ code: '23503' });
+    await expect(add(orgs[0], 'confirmed', null)).rejects.toMatchObject({ code: '23514' });
+    await add(orgs[0], 'confirmed', 'first');
+    await expect(add(orgs[0], 'confirmed', 'second')).rejects.toMatchObject({ code: '23505' });
   });
 });

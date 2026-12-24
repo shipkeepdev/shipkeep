@@ -20,6 +20,13 @@ import { NodeDomains } from './application/node-domains';
 import { WEB_PORT_PROBE, WebReach } from './application/web-reach';
 import { NodeConfirmationTarget } from './application/node-confirmation-target';
 import { FleetAdministrationController } from './interface/fleet-administration.controller';
+import {
+  PairingRequestController,
+  ServerPairingController,
+} from './interface/server-pairing.controller';
+import { PairingRequests } from './application/pairing-requests';
+import { ServerPairings } from './application/server-pairings';
+import { PrismaServerPairingStore } from './infrastructure/prisma-server-pairing.store';
 import { InstallationKeysModule } from './installation-keys.module';
 import { AuthenticateNode } from './application/authenticate-node';
 import { NodeReadoptions } from './application/readopt-node';
@@ -49,6 +56,7 @@ import {
   CONTAINER_POOL,
   CONTROL_PLANE_RELEASES,
   JOIN_TOKEN_STORE,
+  SERVER_PAIRING_STORE,
   NODE_IMAGE_STORE,
   NODE_STORE,
   WIREGUARD_POOL,
@@ -113,9 +121,12 @@ import { LegalModule } from '../legal/legal.module';
     QuotasModule,
     LegalModule,
   ],
-  controllers: [FleetAdministrationController],
+  controllers: [FleetAdministrationController, ServerPairingController, PairingRequestController],
   providers: [
     FleetAdministration,
+    ServerPairings,
+    PairingRequests,
+    { provide: SERVER_PAIRING_STORE, useClass: PrismaServerPairingStore },
     NodeConnections,
     NodeDomains,
     WebReach,

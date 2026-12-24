@@ -1,6 +1,18 @@
 export type IdentityAttempt =
-  'login' | 'register' | 'email' | 'verify' | 'reset' | 'mfa' | 'token' | 'api' | 'reach';
+  | 'login'
+  | 'register'
+  | 'email'
+  | 'verify'
+  | 'reset'
+  | 'mfa'
+  | 'token'
+  | 'api'
+  | 'reach'
+  | 'pairing';
 /**
+ * `pairing` is for the servers that ask to join (ADR 0043): they have no account, and each asks
+ * every few seconds for up to an hour, so it bounds a network and slows nobody down.
+ *
  * `reach` makes the control plane connect to addresses that an organization chose (#973): it is
  * bounded well under the other requests of a session.
  *
@@ -35,6 +47,8 @@ export function throttlePolicy(attempt: IdentityAttempt, axis: ThrottleAxis): Th
       progressive: false,
       maxDelaySteps: 0,
     };
+  if (attempt === 'pairing')
+    return { limit: 120, windowMs: 60000, progressive: false, maxDelaySteps: 0 };
   if (attempt === 'email' || attempt === 'register') {
     // Delivery attempts keep a hard per-account cap: it is what stops mailbox flooding.
     return {
@@ -59,5 +73,5 @@ export function throttlePolicy(attempt: IdentityAttempt, axis: ThrottleAxis): Th
 
 /** Whether an attempt is also limited per account and client network. */
 export function usesSourceAxis(attempt: IdentityAttempt): boolean {
-  return !['api', 'reach', 'email', 'register'].includes(attempt);
+  return !['api', 'reach', 'pairing', 'email', 'register'].includes(attempt);
 }

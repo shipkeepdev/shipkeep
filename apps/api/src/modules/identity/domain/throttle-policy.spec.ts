@@ -19,6 +19,9 @@ describe('authentication throttle policy', () => {
     expect(throttlePolicy('reach', 'subject')).toMatchObject({ limit: 30, windowMs: 60000 });
     expect(throttlePolicy('reach', 'ip')).toMatchObject({ limit: 60, windowMs: 60000 });
     expect(usesSourceAxis('reach')).toBe(false);
+    // Servers that ask to join: nothing is guessed there, so nothing slows down.
+    expect(throttlePolicy('pairing', 'ip')).toMatchObject({ limit: 120, progressive: false });
+    expect(usesSourceAxis('pairing')).toBe(false);
   });
 
   it('caps credential proofs per account and network, never per account alone', () => {

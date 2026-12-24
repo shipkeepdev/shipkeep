@@ -22,6 +22,8 @@ const READ_ONLY: readonly string[] = [
   'POST /organizations/:organizationId/nodes/:nodeId/application-domain/check',
   'POST /organizations/:organizationId/nodes/:nodeId/reachability',
   'POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/applications/:applicationId/reachability',
+  // The secret travels in the body, never in the address (ADR 0043).
+  'POST /server-pairings/answer',
 ];
 
 const AUDITED: Readonly<Record<string, readonly string[]>> = {
@@ -58,6 +60,20 @@ const AUDITED: Readonly<Record<string, readonly string[]>> = {
   'POST /organizations/:organizationId/export': ['organization.exported'],
   'POST /organizations/:organizationId/dpa/accept': ['organization.dpa_accepted'],
   'POST /organizations/:organizationId/join-tokens': ['fleet.join_token.issued'],
+  'POST /organizations/:organizationId/server-pairings': ['fleet.server_pairing.opened'],
+  'POST /organizations/:organizationId/server-pairings/:pairingId/code': [
+    'fleet.server_pairing.code_refused',
+    'fleet.server_pairing.ended',
+  ],
+  'POST /organizations/:organizationId/server-pairings/:pairingId/accept': [
+    'fleet.server_pairing.confirmed',
+    'fleet.server_pairing.code_refused',
+    'fleet.server_pairing.ended',
+  ],
+  'POST /organizations/:organizationId/server-pairings/:pairingId/refuse': [
+    'fleet.server_pairing.ended',
+  ],
+  'POST /server-pairings/present': ['fleet.server_pairing.presented'],
   'POST /organizations/:organizationId/members': ['membership.added'],
   'POST /organizations/:organizationId/members/:membershipId/remove': ['membership.removed'],
   'POST /organizations/:organizationId/members/:membershipId/role': ['membership.role_changed'],

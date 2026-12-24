@@ -24,6 +24,15 @@ const WEBHOOK_ROUTES = new RegExp(`^${API_PREFIX}/webhooks/github/${ID}$`);
 /** GitHub's webhook bodies: read raw, since the signature covers their exact bytes (ADR 0031). */
 export const WEBHOOK_BODY_LIMIT = '1mb';
 
+/** What a server without an account sends when it asks to join (ADR 0043). */
+export const PAIRING_BODY_LIMIT = '4kb';
+const PAIRING_ROUTES = new RegExp(`^${API_PREFIX}/server-pairings/`, 'i');
+
+/** Selects the smallest JSON parser: every request to the routes a server calls to join. */
+export function acceptsPairing(request: IncomingMessage): boolean {
+  return PAIRING_ROUTES.test((request.url ?? '').split('?', 1)[0] ?? '');
+}
+
 /** Selects the raw parser: POST requests to a GitHub webhook route, whatever their media type. */
 export function acceptsWebhook(request: IncomingMessage): boolean {
   if (request.method !== 'POST') return false;

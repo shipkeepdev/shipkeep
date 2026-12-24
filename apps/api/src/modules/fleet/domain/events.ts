@@ -1,6 +1,7 @@
 import { type Actor, createEvent, type DomainEvent, SYSTEM_ACTOR } from '@shipkeep/domain';
 
 import type { NodeVolume } from './node-volumes';
+import type { CandidateFacts } from './server-pairing';
 
 export function joinTokenIssued(input: {
   organizationId: string;
@@ -15,6 +16,86 @@ export function joinTokenIssued(input: {
     target: { type: 'join_token', id: input.tokenId },
     payload: { expiresAt: input.expiresAt.toISOString() },
   });
+}
+
+const pairingEvent = (
+  action: string,
+  input: { organizationId: string; pairingId: string; actor: Actor },
+  payload: Record<string, unknown>,
+): DomainEvent =>
+  createEvent({
+    type: `fleet.server_pairing.${action}`,
+    organizationId: input.organizationId,
+    actor: input.actor,
+    target: { type: 'server_pairing', id: input.pairingId },
+    payload,
+  });
+
+/** An administrator asked for a command that adds a server (ADR 0043). */
+export function serverPairingOpened(input: {
+  organizationId: string;
+  pairingId: string;
+  expiresAt: Date;
+  actor: Actor;
+}): DomainEvent {
+  return pairingEvent('opened', input, { expiresAt: input.expiresAt.toISOString() });
+}
+
+/** A server presented itself: it has no account, only the address its request came from. */
+export function serverPairingPresented(input: {
+  organizationId: string;
+  pairingId: string;
+  serverId: string;
+  facts: CandidateFacts;
+  ip?: string;
+}): DomainEvent {
+  const actor: Actor = { ...SYSTEM_ACTOR, ...(input.ip ? { ip: input.ip } : {}) };
+  return pairingEvent(
+    'presented',
+    { ...input, actor },
+    { serverId: input.serverId, facts: { ...input.facts } },
+  );
+}
+
+/** A code that designates no server of the pairing: the code itself is not kept. */
+export function serverPairingCodeRefused(input: {
+  organizationId: string;
+  pairingId: string;
+  attemptsLeft: number;
+  actor: Actor;
+}): DomainEvent {
+  return pairingEvent('code_refused', input, { attemptsLeft: input.attemptsLeft });
+}
+
+/** An administrator accepted a server, with what the page showed of it. */
+export function serverPairingConfirmed(input: {
+  organizationId: string;
+  pairingId: string;
+  serverId: string;
+  name: string;
+  publicAddress: string | null;
+  sourceAddress: string | null;
+  facts: CandidateFacts;
+  actor: Actor;
+}): DomainEvent {
+  const { serverId, name, publicAddress, sourceAddress, facts } = input;
+  return pairingEvent('confirmed', input, {
+    serverId,
+    name,
+    publicAddress,
+    sourceAddress,
+    facts: { ...facts },
+  });
+}
+
+/** A pairing ended without a server: refused by an administrator, or by too many wrong codes. */
+export function serverPairingEnded(input: {
+  organizationId: string;
+  pairingId: string;
+  reason: 'refused' | 'wrong_codes';
+  actor: Actor;
+}): DomainEvent {
+  return pairingEvent('ended', input, { reason: input.reason });
 }
 
 export function nodeEnrolled(input: {

@@ -10,9 +10,11 @@ import { AppConfig } from './platform/config/app-config';
 import { API_VERSION } from './platform/health/health.controller';
 import {
   acceptsLargeJson,
+  acceptsPairing,
   acceptsWebhook,
   DEFAULT_BODY_LIMIT,
   LARGE_JSON_LIMIT,
+  PAIRING_BODY_LIMIT,
   WEBHOOK_BODY_LIMIT,
 } from './platform/http/body-limits';
 import { API_PREFIX } from './platform/http/constants';
@@ -46,6 +48,7 @@ export function configureApp(app: INestApplication): INestApplication {
   // bodies already read. No parser inflates: no client sends compressed bodies, and inflating would
   // run Node's bundled zlib, brotli and zstd on input anyone can send (415 instead).
   http.useBodyParser('raw', { limit: WEBHOOK_BODY_LIMIT, type: acceptsWebhook, inflate: false });
+  http.useBodyParser('json', { limit: PAIRING_BODY_LIMIT, type: acceptsPairing, inflate: false });
   http.useBodyParser('json', { limit: LARGE_JSON_LIMIT, type: acceptsLargeJson, inflate: false });
   http.useBodyParser('json', { limit: DEFAULT_BODY_LIMIT, inflate: false });
   http.useBodyParser('urlencoded', {

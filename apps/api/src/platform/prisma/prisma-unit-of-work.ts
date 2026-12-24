@@ -94,9 +94,11 @@ export class PrismaUnitOfWork {
     return this.runScoped('operator', OPERATOR_SCOPE, operation);
   }
 
-  /** Read the single join token whose SHA-256 hash is `tokenHash` (ADR 0015). The hash must be
-   * computed from a presented token. No tenant or account context is active, so no other fleet
-   * row is visible and nothing can be written; enrollment continues under `runTenant`.
+  /** Read the single row a server without an account names by the SHA-256 hash of what it presents:
+   * a join token (ADR 0015), the reference of a pairing or the secret of a server that presented
+   * itself (ADR 0043). The hash must be computed from the presented value. No tenant or account
+   * context is active, so no other fleet row is visible and nothing can be written; the command
+   * continues under `runTenant`.
    */
   runEnrollment<T>(tokenHash: string, operation: () => Promise<T>): Promise<T> {
     return this.runScoped('enrollment', tokenHash, operation);

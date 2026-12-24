@@ -20,6 +20,7 @@ import type { NodeCredential, NodeIdentity } from '../domain/node-identity';
 import type { HeldImage } from '../domain/node-images';
 import type { ReadoptionRequest } from '../domain/node-readoption';
 import type { NodeVolume } from '../domain/node-volumes';
+import type { PairingCandidate, ServerPairing } from '../domain/server-pairing';
 
 export interface NodeCredentialStore {
   /** Looks the serial up inside `organizationId` only (the organization of the TLS identity). */
@@ -32,7 +33,10 @@ export interface FleetTransaction {
   run<T>(work: () => Promise<T>): Promise<T>;
   /** Tenant row security context: only rows of `organizationId` are visible and writable. */
   runTenant<T>(organizationId: string, work: () => Promise<T>): Promise<T>;
-  /** Only the join token with this hash is visible, read-only (ADR 0015). */
+  /**
+   * Only the row this hash names is visible, read-only: a join token (ADR 0015), or a pairing or a
+   * server that presented itself to one (ADR 0043).
+   */
   runEnrollment<T>(tokenHash: string, work: () => Promise<T>): Promise<T>;
 }
 
@@ -71,6 +75,40 @@ export interface JoinTokenStore {
    * enrollments with the same token cannot both succeed.
    */
   consume(id: string, nodeId: string, usedAt: Date): Promise<boolean>;
+}
+
+export const SERVER_PAIRING_STORE = Symbol('ServerPairingStore');
+
+/**
+ * Pairings and the servers that presented themselves to them (ADR 0043). The two lookups by hash
+ * run under `runEnrollment` with that same hash; everything else under `runTenant`.
+ */
+export interface ServerPairingStore {
+  findByReference(referenceHash: string): Promise<ServerPairing | undefined>;
+  findCandidateBySecret(secretHash: string): Promise<PairingCandidate | undefined>;
+  insert(pairing: ServerPairing): Promise<void>;
+  find(organizationId: string, pairingId: string): Promise<ServerPairing | undefined>;
+  /** Reads a pairing and holds it until the transaction ends: its changes pass one at a time. */
+  lock(organizationId: string, pairingId: string): Promise<ServerPairing | undefined>;
+  /** In the order they presented themselves. */
+  candidates(organizationId: string, pairingId: string): Promise<PairingCandidate[]>;
+  addCandidate(candidate: PairingCandidate): Promise<void>;
+  countWrongCode(organizationId: string, pairingId: string): Promise<void>;
+  /** Accepts one server until `expiresAt`, and refuses the others of its pairing. */
+  confirm(
+    accepted: Pick<PairingCandidate, 'id' | 'organizationId' | 'pairingId' | 'publicAddress'> & {
+      readonly name: string;
+    },
+    expiresAt: Date,
+  ): Promise<void>;
+  /** Ends a pairing and refuses its servers, an accepted one included. */
+  end(organizationId: string, pairingId: string): Promise<void>;
+  /** Holds the organization's server names until the transaction ends, for one acceptance at a time. */
+  lockNames(organizationId: string): Promise<void>;
+  /** Whether a server accepted under this name is still to enroll. */
+  nameAwaited(organizationId: string, name: string, now: Date): Promise<boolean>;
+  /** Deletes the pairings of the organization that were over by `before`, and their servers. */
+  deleteOver(organizationId: string, before: Date): Promise<void>;
 }
 
 export const WIREGUARD_STORE = Symbol('WIREGUARD_STORE');
