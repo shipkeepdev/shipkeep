@@ -635,13 +635,18 @@ Docker stays installed. The installer then runs again as on a new machine.
 
 On every change, in CI, a restore on a new machine as [Back up and restore](#back-up-and-restore) describes it (`deploy/control-plane/restore_real_test.sh`), in Ubuntu 24.04 containers with systemd, with both installers. A server runs an application, and its certificate is renewed after the backup. The control plane's machine is then removed, and another one is installed under the same name. Its restore refuses an archive of another installation and changes nothing, then restores the backup, and the name is pointed to it. The server waits under _Servers to re-adopt_ with the serial of its certificate, and comes back by itself once re-adopted, with the same replica in the same container. A new deployment then succeeds, and the application answers every second throughout. The agent of the new machine then joins the restored installation with `--rejoin`, which takes it as its own, and the lost machine is removed once it shows as down.
 
+With the published artifacts of `v0.1.0-beta.10`, on 24 December 2026:
+
+- The checksums of its 16 files and the attestations of the bundle, of both agents and of the CLI were verified. The control plane below went from `0.1.0-beta.9` to `0.1.0-beta.10` with `upgrade.sh`, in 35 seconds in all. The web interface did not answer for part of them, and the sites on its servers answered each time they were asked.
+- **What that showed:** redeployed two minutes later, a test application moved to the other server, though its own was healthy. A server's heartbeats were recorded every 15 seconds, and one reads as suspect from 15 seconds: the deployment fell in the few milliseconds between the two. Fixed in the release after `v0.1.0-beta.10`, where a deployment also waits for a server that is quiet for a moment. Until then, with two servers or more, name an application's server in `scale.placement.nodes`.
+
 With the published artifacts of `v0.1.0-beta.9`, on 23 December 2026:
 
 - The bundle, the checksums and the image verified with cosign as written above. The control plane below went from `0.1.0-beta.8` to `0.1.0-beta.9` with `upgrade.sh`, in 38 seconds in all. The web interface answered 502 for part of them, and three sites on its servers answered each time they were asked.
 - `shipkeep logs` and `shipkeep db logs` of that release showed the lines of two applications and of a PostgreSQL there, one replica alone, and an error for a name that does not exist. `--follow` waited for new lines until it was stopped; none came meanwhile.
 - **Two servers of two providers,** on two continents, joined by the private network: each answered the other in about 220 ms, and an application on one read its MongoDB on the other through the internal DNS. The port of a database there stayed closed to the internet.
 - **Moving data between them,** from backups in a real bucket: PostgreSQL, MySQL, MariaDB, Redis and MongoDB were each restored on the other server and read back there, a PostgreSQL was restored in place on the other server in 109 seconds, and an application with a volume moved in 68 seconds with the same file.
-- **What that showed:** with two servers, a new deployment could send an application to the other one, away from the address its domain points at. Fixed in `v0.1.0-beta.10`.
+- **What that showed:** with two servers, a new deployment could send an application to the other one, away from the address its domain points at. `v0.1.0-beta.10` keeps it where it runs, but for the case below.
 
 With the published artifacts of `v0.1.0-beta.8`, on 23 December 2026:
 
