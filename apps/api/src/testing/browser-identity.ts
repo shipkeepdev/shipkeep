@@ -143,12 +143,14 @@ async function violations(page: Page, axe: () => AxeBuilder): Promise<string[]> 
   for (let attempt = 1; ; attempt++) {
     await settled(page);
     // A page whose stylesheet did not load fails on contrast and target sizes that say nothing of
-    // it (#748): say so instead.
-    const unstyled = await page.evaluate(() =>
-      [...document.querySelectorAll('link[rel="stylesheet"]')]
-        .filter((link) => !link.sheet)
-        .map((link) => new URL(link.href).pathname),
-    );
+    // it (#748): say so instead. Chromium gives a sheet to a link whose file never came: one
+    // without a rule, or whose rules cannot be read.
+    const unstyled = await page.evaluate<string[]>(`(() => {
+      const ruled = (link) => { try { return link.sheet.cssRules.length > 0; } catch { return false; } };
+      return [...document.querySelectorAll('link[rel="stylesheet"]')]
+        .filter((link) => !ruled(link))
+        .map((link) => new URL(link.href).pathname);
+    })()`);
     if (unstyled.length)
       throw new Error(`The page has no style: ${unstyled.join(', ')} did not load.`);
     const moved = await page.evaluateHandle(() => {
