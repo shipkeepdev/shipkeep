@@ -6,7 +6,12 @@ import { v7 as uuidv7 } from 'uuid';
 import { AppConfig } from '../../../platform/config/app-config';
 import { REGISTRY_TOKEN_KEY, type RegistryTokenKeyProvider } from '../../fleet/application/ports';
 import type { ClaimFence } from '../../operations/application/ports';
-import { MAX_REGISTRY_TAGS, REGISTRY_SERVICE, type RegistryStorage } from '../application/ports';
+import {
+  type KeptTag,
+  MAX_REGISTRY_TAGS,
+  REGISTRY_SERVICE,
+  type RegistryStorage,
+} from '../application/ports';
 import {
   compactToken,
   keepAccess,
@@ -120,13 +125,13 @@ export class DistributionStorage implements RegistryStorage {
     return (await this.readManifest(repository, reference)).body;
   }
 
-  async keepTag(repository: string, tag: string, digest: string): Promise<boolean> {
+  async keepTag(repository: string, tag: string, digest: string): Promise<KeptTag> {
     named(repository);
     if (!TAG.test(tag) || !DIGEST.test(digest)) throw new Error('not a reference');
     const current = await this.readManifest(repository, tag);
-    if (current.text !== undefined && sha256(current.text) === digest) return true;
+    if (current.text !== undefined && sha256(current.text) === digest) return 'kept';
     const { status, text, type } = await this.readManifest(repository, digest);
-    if (status === 404) return false;
+    if (status === 404) return 'gone';
     // Put back as it was read: another manifest, or another type, would be another image.
     if (text === undefined || sha256(text) !== digest)
       throw new Error('the registry answered another manifest');
@@ -139,7 +144,7 @@ export class DistributionStorage implements RegistryStorage {
       undefined,
       { access: keepAccess(repository), headers: { 'content-type': type }, body: text },
     );
-    return put.status !== READ_ONLY;
+    return put.status === READ_ONLY ? 'gone' : 'restored';
   }
 
   private readManifest(repository: string, reference: string): Promise<Answer> {

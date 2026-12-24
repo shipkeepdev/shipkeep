@@ -141,7 +141,7 @@ describe('the registry as retention reads it (ADR 0030)', () => {
     const tags: Record<string, string> = {};
     const { storage, calls, puts, manifest, digest } = holding(tags);
     tags['7'] = manifest;
-    expect(await storage.keepTag(REPOSITORY, '7', digest)).toBe(true);
+    expect(await storage.keepTag(REPOSITORY, '7', digest)).toBe('kept');
     expect(puts).toEqual([]);
     expect(calls.map((call) => call.access)).toEqual([
       [{ type: 'repository', name: REPOSITORY, actions: ['pull'] }],
@@ -152,7 +152,7 @@ describe('the registry as retention reads it (ADR 0030)', () => {
     const before: Record<string, string>[] = [{}, { '7': '{"schemaVersion":2,"layers":[]}' }];
     for (const tags of before) {
       const { storage, calls, puts, manifest, digest, type } = holding(tags);
-      expect(await storage.keepTag(REPOSITORY, '7', digest)).toBe(true);
+      expect(await storage.keepTag(REPOSITORY, '7', digest)).toBe('restored');
       expect(puts).toEqual([{ path: `/v2/${REPOSITORY}/manifests/7`, body: manifest, type }]);
       expect(calls.at(-1)?.access).toEqual([
         { type: 'repository', name: REPOSITORY, actions: ['pull', 'push'] },
@@ -164,11 +164,11 @@ describe('the registry as retention reads it (ADR 0030)', () => {
   it('cannot keep a manifest that is gone, or that a read-only registry is collecting', async () => {
     const absent = `sha256:${'a'.repeat(64)}`;
     const gone = holding({});
-    expect(await gone.storage.keepTag(REPOSITORY, '7', absent)).toBe(false);
+    expect(await gone.storage.keepTag(REPOSITORY, '7', absent)).toBe('gone');
     expect(gone.puts).toEqual([]);
     vi.restoreAllMocks();
     const collecting = holding({}, 405);
-    expect(await collecting.storage.keepTag(REPOSITORY, '7', collecting.digest)).toBe(false);
+    expect(await collecting.storage.keepTag(REPOSITORY, '7', collecting.digest)).toBe('gone');
     vi.restoreAllMocks();
     // Any other answer says nothing of the image.
     const failing = holding({}, 503);

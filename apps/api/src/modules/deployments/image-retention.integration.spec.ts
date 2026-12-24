@@ -247,14 +247,14 @@ describe('image retention with Distribution', () => {
     expect(await storage.manifest(repository, rolledBackTo)).toBeDefined();
     expect(await storage.manifest(repository, left)).toBeDefined();
 
-    expect(await storage.keepTag(repository, '1', rolledBackTo)).toBe(true);
+    expect(await storage.keepTag(repository, '1', rolledBackTo)).toBe('restored');
     expect(await named(repository, '1')).toBe(rolledBackTo);
     await registry?.collect();
 
     expect((await storage.tags(repository)).sort()).toEqual(['1', '3']);
     expect(await storage.manifest(repository, rolledBackTo)).toBeDefined();
     expect(await storage.manifest(repository, left)).toBeUndefined();
-    expect(await storage.keepTag(repository, '1', rolledBackTo)).toBe(true);
-    expect(await storage.keepTag(repository, '2', left)).toBe(false);
+    expect(await storage.keepTag(repository, '1', rolledBackTo)).toBe('kept');
+    expect(await storage.keepTag(repository, '2', left)).toBe('gone');
   });
 });

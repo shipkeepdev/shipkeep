@@ -37,6 +37,7 @@ import {
 import { TenantAccess } from '../../organizations/application/tenant-access';
 import { OrganizationQuotas } from '../../quotas/application/organization-quotas';
 import {
+  type KeptTag,
   REGISTRY_SERVICE,
   REGISTRY_STORAGE,
   type RegistryStorage,
@@ -316,10 +317,17 @@ export class DeploymentCommands {
     deploymentId: string,
     now = new Date(),
   ): Promise<{ release: Release; deployment: DeploymentRecord }> {
-    const seen = await this.scoped(context, 'deploy.run', target, applicationId, (application) =>
-      this.rollbackSource(application, deploymentId),
+    const seen = await this.scoped(
+      context,
+      'deploy.run',
+      target,
+      applicationId,
+      async (application) => ({
+        application,
+        release: await this.rollbackSource(application, deploymentId),
+      }),
     );
-    await this.keepImage(seen);
+    await this.keepImage(context, seen.application, seen.release, now);
     return this.scoped(
       context,
       'deploy.run',
@@ -396,14 +404,19 @@ export class DeploymentCommands {
    * the rollback runs names it. A tag named again for a rollback that is then refused goes at the
    * next retention.
    */
-  private async keepImage(release: Release): Promise<void> {
+  private async keepImage(
+    context: SecurityContext,
+    application: Application,
+    release: Release,
+    now: Date,
+  ): Promise<void> {
     const image = imageInRegistry(
       release,
       this.registryHost,
       applicationRepository(release.organizationId, release.applicationId),
     );
     if (!image) return;
-    let kept: boolean;
+    let kept: KeptTag;
     try {
       kept = await this.registry.keepTag(image.repository, image.tag, image.digest);
     } catch {
@@ -414,7 +427,17 @@ export class DeploymentCommands {
       );
       return;
     }
-    if (!kept) throw releaseImageGone(release.number);
+    if (kept === 'gone') throw releaseImageGone(release.number);
+    if (kept === 'kept') return;
+    // The registry changed, whatever becomes of the rollback: audited, and measured again.
+    await this.transaction.runTenant(application.organizationId, () =>
+      this.events.publish([
+        this.event('release.image_restored', context, application, release.id, now, {
+          number: release.number,
+          digest: image.digest,
+        }),
+      ]),
+    );
   }
 
   /**
@@ -904,6 +927,7 @@ export class DeploymentCommands {
   private event(
     type:
       | 'release.created'
+      | 'release.image_restored'
       | 'deployment.queued'
       | 'deployment.cancelled'
       | 'deployment.push_held'

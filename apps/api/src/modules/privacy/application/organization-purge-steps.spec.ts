@@ -54,7 +54,7 @@ function registry(held: Record<string, string[]>, page = 2) {
       return Promise.resolve(true);
     },
     manifest: () => Promise.resolve(undefined),
-    keepTag: () => Promise.resolve(false),
+    keepTag: () => Promise.resolve('gone'),
   };
   return { storage, deleted, asked };
 }

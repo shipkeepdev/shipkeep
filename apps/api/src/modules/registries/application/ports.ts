@@ -47,12 +47,14 @@ export interface RegistryStorage {
   manifest(repository: string, reference: string): Promise<unknown>;
   /**
    * Makes `tag` name the manifest `digest` names, so that the registry's garbage collection keeps
-   * it (#888): nothing is written when it does already, and the same manifest is put back under the
-   * tag otherwise. False when the registry no longer holds that manifest, or is read-only: its
-   * collection then runs, and removes what no tag names.
+   * it (#888): `kept` when it does already, and nothing is written; `restored` when the same
+   * manifest was put back under the tag. `gone` when the registry no longer holds that manifest, or
+   * is read-only: its collection then runs, and removes what no tag names.
    */
-  keepTag(repository: string, tag: string, digest: string): Promise<boolean>;
+  keepTag(repository: string, tag: string, digest: string): Promise<KeptTag>;
 }
+
+export type KeptTag = 'kept' | 'restored' | 'gone';
 
 /** The most tags the retention reads of one repository. */
 export const MAX_REGISTRY_TAGS = 10_000;

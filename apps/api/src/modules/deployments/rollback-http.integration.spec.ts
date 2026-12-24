@@ -1,8 +1,11 @@
 import { Client } from 'pg';
 import { v7 as uuidv7 } from 'uuid';
 
+import { auditLog } from '../../testing/audit-log';
 import { tenantHttpFixture } from '../../testing/tenant-http';
+import { REGISTRY_USAGE_QUEUE } from '../quotas/application/ports';
 import {
+  type KeptTag,
   REGISTRY_SERVICE,
   REGISTRY_STORAGE,
   type RegistryStorage,
@@ -16,8 +19,8 @@ interface Queued {
 /** PLAN M3.5a: rollback targets over HTTP, with the digest recorded by SQL. */
 describe('rollback over HTTP', () => {
   let fixture: Awaited<ReturnType<typeof tenantHttpFixture>>;
-  /** Whether the installation's registry can keep an image (#729, #888), and what it was asked. */
-  let held: 'present' | 'gone' | 'unanswered' = 'present';
+  /** What the installation's registry answers of an image (#729, #888), and what it was asked. */
+  let held: KeptTag | 'unanswered' = 'kept';
   const asked: { repository: string; tag: string; digest: string }[] = [];
   const registry: RegistryStorage = {
     repositories: () => Promise.resolve([]),
@@ -27,7 +30,7 @@ describe('rollback over HTTP', () => {
     keepTag: (repository, tag, digest) => {
       asked.push({ repository, tag, digest });
       if (held === 'unanswered') return Promise.reject(new Error('the registry answered 503'));
-      return Promise.resolve(held === 'present');
+      return Promise.resolve(held);
     },
   };
 
@@ -190,7 +193,7 @@ describe('rollback over HTTP', () => {
       expect(asked).toEqual([{ repository, tag: '2', digest }]);
       expect([await count('releases'), await count('deployments')]).toEqual([3, 3]);
 
-      held = 'present';
+      held = 'kept';
       const rollback = (await fixture.post(target, 'owner', {}).expect(201)).body as Queued;
       expect(rollback.release).toMatchObject({
         number: 4,
@@ -203,8 +206,36 @@ describe('rollback over HTTP', () => {
       held = 'unanswered';
       await fixture.post(target, 'owner', {}).expect(201);
       expect(asked).toHaveLength(3);
+      const restored = () =>
+        auditLog().findMany({
+          where: { action: 'release.image_restored', targetId: built.release },
+        });
+      expect(await restored()).toEqual([]);
+
+      // The registry named the image again (#888): that is audited, and the organization's images
+      // are measured again, even though the rollback is then refused.
+      held = 'restored';
+      await admin.query('DELETE FROM shipkeep_jobs.job WHERE name=$1', [REGISTRY_USAGE_QUEUE]);
+      await fixture
+        .post(target, 'owner', {})
+        .expect(409)
+        .expect((response) => {
+          expect(response.body).toMatchObject({ code: 'deployment_in_progress' });
+        });
+      expect(await restored()).toMatchObject([
+        {
+          organizationId: fixture.organizationId,
+          actorKind: 'user',
+          metadata: { applicationId, number: 2, digest },
+        },
+      ]);
+      const measures = await admin.query<{ data: unknown }>(
+        'SELECT data FROM shipkeep_jobs.job WHERE name=$1',
+        [REGISTRY_USAGE_QUEUE],
+      );
+      expect(measures.rows).toEqual([{ data: { organizationId: fixture.organizationId } }]);
     } finally {
-      held = 'present';
+      held = 'kept';
       await admin.end();
     }
   });

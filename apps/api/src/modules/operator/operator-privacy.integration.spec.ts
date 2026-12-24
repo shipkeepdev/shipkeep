@@ -14,7 +14,7 @@ const emptyRegistry: RegistryStorage = {
   tags: () => Promise.resolve([]),
   deleteTag: () => Promise.resolve(false),
   manifest: () => Promise.resolve(undefined),
-  keepTag: () => Promise.resolve(false),
+  keepTag: () => Promise.resolve('gone'),
 };
 const eraser: ObservabilityEraser = {
   deleteMetrics: () => Promise.resolve('deleted'),

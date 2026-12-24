@@ -18,7 +18,11 @@ import { EnrollNode } from '../fleet/application/enroll-node';
 import { IssueJoinToken } from '../fleet/application/issue-join-token';
 import { ApiTokenCommands } from '../identity/application/api-token-commands';
 import { OBSERVABILITY_ERASER, type ObservabilityEraser } from '../observability/application/ports';
-import { REGISTRY_STORAGE, type RegistryStorage } from '../registries/application/ports';
+import {
+  type KeptTag,
+  REGISTRY_STORAGE,
+  type RegistryStorage,
+} from '../registries/application/ports';
 
 import { AccountDeletion } from './application/account-deletion';
 import { OrganizationDeletion } from './application/organization-deletion';
@@ -47,8 +51,8 @@ class FakeRegistry implements RegistryStorage {
   manifest(): Promise<unknown> {
     return Promise.resolve(undefined);
   }
-  keepTag(): Promise<boolean> {
-    return Promise.resolve(false);
+  keepTag(): Promise<KeptTag> {
+    return Promise.resolve('gone');
   }
 }
 
