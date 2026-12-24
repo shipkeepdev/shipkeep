@@ -297,7 +297,7 @@ done
   [[ $(stat -c %a "$caddy_sysctl_file") == 644 && $(<"$caddy_sysctl_file") == "$(caddy_sysctl)" ]] || die 'the Caddy sysctl file is not written'
 ) || exit 1
 # A fresh installation and a migration both apply it, and a fresh one refuses a machine that has it.
-[[ $(grep -c '^  install_caddy_sysctl$' deploy/install.sh) == 2 ]] || die 'the installation or the migration does not apply the Caddy sysctl'
+[[ $(grep -c '^ *install_caddy_sysctl$' deploy/install.sh) == 2 ]] || die 'the installation or the migration does not apply the Caddy sysctl'
 # shellcheck disable=SC2016 # the installer's lines, as written
 grep -q '^  for path in .* "$caddy_sysctl_file"; do$' deploy/install.sh || die 'a migration does not check the Caddy sysctl file first'
 # shellcheck disable=SC2016 # the installer's lines, as written
@@ -765,4 +765,7 @@ fi
 # shellcheck source=/dev/null
 . deploy/docker-repository-test.sh
 check_docker_repository deploy/install.sh "$work/apt"
-printf 'Installer input, redaction, signing-key, egress, private network mark, server that is not ready, single-machine, control-plane-only and migration checks passed.\n'
+# shellcheck source=/dev/null
+. deploy/pairing-test.sh
+check_pairing "$work/pairing"
+printf 'Installer input, redaction, signing-key, egress, private network mark, server that is not ready, single-machine, control-plane-only, migration and pairing checks passed.\n'

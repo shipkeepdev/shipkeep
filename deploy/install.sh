@@ -17,15 +17,20 @@ single_signing_key() {
   rm -rf -- "$home"
   return "$status"
 }
+# Refuses the Docker repository files that are already in $1, apt's directory: they are someone's.
+refuse_docker_repository() {
+  local path sources=$1/sources.list.d/shipkeep-docker.sources keyring=$1/keyrings/shipkeep-docker.gpg
+  for path in "$sources" "$keyring" "$1/keyrings/shipkeep-docker.asc"; do
+    [[ ! -e $path && ! -L $path ]] || fail "Docker repository file already exists: $path. Reconcile $sources and $keyring (and any legacy $1/keyrings/shipkeep-docker.asc); if confirmed left before package application, remove them and run this installer again. If package application may have started, keep them and repair the package state before retrying."
+  done
+}
 install_docker_packages() (
   # shellcheck disable=SC2034
   local apt_dir=$1 work path index draft_keyring draft_sources keep_repository=0
   local -a draft_paths=()
   local sources=$apt_dir/sources.list.d/shipkeep-docker.sources keyring=$apt_dir/keyrings/shipkeep-docker.gpg
   local -a repository_paths=("$keyring" "$sources")
-  for path in "$sources" "$keyring" "$apt_dir/keyrings/shipkeep-docker.asc"; do
-    [[ ! -e $path && ! -L $path ]] || fail "Docker repository file already exists: $path. Reconcile $sources and $keyring (and any legacy $apt_dir/keyrings/shipkeep-docker.asc); if confirmed left before package application, remove them and run this installer again. If package application may have started, keep them and repair the package state before retrying."
-  done
+  refuse_docker_repository "$apt_dir"
   apt-get update -qq </dev/null
   apt-get install -y --no-install-recommends ca-certificates curl gnupg </dev/null
   work=$(mktemp -d /tmp/shipkeep-docker.XXXXXX)
@@ -747,13 +752,16 @@ REPO
 }
 # The accounts of a new machine: the agent's, in Docker's group, with its private directories, then
 # Caddy's and the egress proxy's, which the control plane's own machine ($1 not empty, ADR 0028) does
-# without. prepare_builder makes the builder's.
+# without. prepare_builder makes the builder's. An installation that goes on keeps those it made.
 create_accounts() {
-  groupadd --system shipkeep
-  useradd --system --gid shipkeep --groups docker --home-dir /var/lib/shipkeep --no-create-home --shell /usr/sbin/nologin shipkeep
+  getent group shipkeep >/dev/null || groupadd --system shipkeep
+  getent passwd shipkeep >/dev/null ||
+    useradd --system --gid shipkeep --groups docker --home-dir /var/lib/shipkeep --no-create-home --shell /usr/sbin/nologin shipkeep
   if [[ -z $1 ]]; then
-    useradd --system --gid shipkeep --home-dir /var/lib/shipkeep-caddy --no-create-home --shell /usr/sbin/nologin shipkeep-caddy
-    useradd --system --user-group --home-dir /nonexistent --no-create-home --shell /usr/sbin/nologin shipkeep-egress
+    getent passwd shipkeep-caddy >/dev/null ||
+      useradd --system --gid shipkeep --home-dir /var/lib/shipkeep-caddy --no-create-home --shell /usr/sbin/nologin shipkeep-caddy
+    getent passwd shipkeep-egress >/dev/null ||
+      useradd --system --user-group --home-dir /nonexistent --no-create-home --shell /usr/sbin/nologin shipkeep-egress
   fi
   install -d -m 0700 -o shipkeep -g shipkeep /etc/shipkeep /var/lib/shipkeep /var/lib/shipkeep/bin
 }
@@ -974,22 +982,35 @@ docker_api() { curl --fail --silent --max-time 10 --unix-socket /var/run/docker.
 docker_knows_mark() {
   dockerd --validate --config-file <(printf '{"bridge-accept-fwmark":"%s"}\n' "$accept_mark") >/dev/null 2>&1
 }
+# True when the processes $@ all belong to services of Shipkeep that an earlier run of this command
+# started, which goes on here.
+ours() {
+  local id service
+  [[ -n $reached ]] || return 1
+  for id; do
+    service=$(service_of "${proc_dir:-/proc}/$id/cgroup") && [[ $service == shipkeep-*.service ]] || return 1
+  done
+}
 # Sets found to what stands in the way, one entry each: its kind, then its subject. It only reads,
 # but for the package lists it refreshes, as the installation is about to.
 check_server() {
   local entry protocol port holders package message
+  local -a ids
   found=()
   if [[ -z $control_plane_only ]]; then
     for entry in 'tcp 80' 'tcp 443' 'udp 443' 'tcp 7480' "udp $mesh_port"; do
       read -r protocol port <<<"$entry"
       holders=$(port_holders "$protocol" "$port") || exit 1
-      [[ -z $holders ]] || found+=("port $entry")
+      mapfile -t ids <<<"$holders"
+      [[ -z $holders ]] || ours "${ids[@]}" || found+=("port $entry")
     done
-    ! caddy_present || found+=(caddy)
+    began caddy || ! caddy_present || found+=(caddy)
     message=$( (build_disk_check "$build_disk") 2>&1) || found+=("disk ${message#shipkeep-install: }")
   fi
   if command -v docker >/dev/null; then
-    if systemctl is-active --quiet docker && ! docker_api; then
+    if [[ $reached == docker ]]; then
+      : # Its installation stopped halfway: it goes on, then Docker is checked.
+    elif systemctl is-active --quiet docker && ! docker_api; then
       found+=(docker)
     elif [[ -z $control_plane_only ]] && ! docker_knows_mark; then
       found+=(docker)
@@ -1156,11 +1177,230 @@ read_join_token() {
 web_note() {
   printf "Visitors come in through TCP ports 80 and 443: if your provider has a firewall in front of this server, open both there.\n"
 }
+# Adding a server from the panel (ADR 0043). The command holds no secret: --origin is the panel, and
+# --pairing "<reference>.<digest>", where the reference lets this server ask to join and the digest
+# pins what the panel answers. The terminal shows a code, an administrator types it in the panel, and
+# the installation goes on, with the panel following its steps. pairing_dir, which root alone reads,
+# keeps the secret of this server and the step it reached until its agent joined.
+pairing='' origin='' reached='' again='' installing='' secret='' state='' joined_name='' pairing_lock=''
+pairing_dir=/var/lib/shipkeep-pairing
+pairing_steps='docker caddy builds agent'
+another_command='Copy another one from Servers, in the panel.'
+# True when an earlier run entered the step $1, or finished it.
+began() { [[ -n $reached && " ${pairing_steps#*"$1"} " == *" $reached "* ]] || [[ $reached == "$1" ]]; }
+finished() { [[ $reached != "$1" ]] && began "$1"; }
+# Prints the digest that a command carries for the pins $@: the gateway's address, the fingerprint of
+# the CA and the agent's checksums for amd64 and arm64. It is the first half of a SHA-256, in
+# base64url; the panel's page computes it too (apps/web/src/app/fleet/install-command.ts).
+pins_digest() {
+  printf 'shipkeep-pins-1\n%s\n%s\n%s\n%s\n' "$@" | sha256sum | cut -c1-32 | tr a-f A-F | basenc --base16 --decode | basenc --base64url | tr -d '='
+}
+# Prints the text of the field $2 of $1, a JSON object. No value read this way holds a quote.
+json_text() { [[ $1 =~ \"$2\":\"([^\"\\]*)\" ]] && printf '%s\n' "${BASH_REMATCH[1]}"; }
+# Sends the JSON object on standard input to the route $1 of the panel, and sets status and answer.
+# The body never becomes an argument, which other accounts could read. status is 000 without an answer.
+panel() {
+  local said
+  said=$(curl --silent --proto '=https' --max-time 20 --max-filesize 16384 --header 'Content-Type: application/json' \
+    --data-binary @- --write-out '\n%{http_code}' "$origin/api/v1/server-pairings/$1") || said=$'\n000'
+  status=${said##*$'\n'} answer=${said%$'\n'*}
+}
+# Prints what this server says of itself, within the bounds of the panel's schema.
+server_facts() {
+  local name system memory free total
+  name=$(uname -n)
+  name=${name//[^A-Za-z0-9._-]/}
+  [[ $name =~ ^[A-Za-z0-9] ]] || name=server
+  system=${PRETTY_NAME:-Ubuntu}
+  system=${system//[^A-Za-z0-9 ._()\/+-]/}
+  memory=$(memory_total_bytes /proc/meminfo) || fail 'Cannot read the memory of this machine.'
+  read -r free total < <(df --output=avail,size -B1 /var/lib | tail -n 1) || fail 'Cannot read the free space of /var/lib.'
+  printf '{"hostname":"%s","system":"%s","architecture":"%s","processors":%d,"memoryBytes":%d,"diskFreeBytes":%d,"diskTotalBytes":%d}\n' \
+    "${name:0:253}" "${system:0:64}" "$(uname -m)" "$(nproc)" "$memory" "$free" "$total"
+}
+# Reads what an earlier run left: the step it reached, whatever its command, and its secret when the
+# command is the same one.
+load_pairing() {
+  [[ -e $pairing_dir || -L $pairing_dir ]] || return 0
+  [[ -d $pairing_dir && ! -L $pairing_dir && $(stat -c '%u %a' -- "$pairing_dir") == "$EUID 700" ]] ||
+    fail "$pairing_dir is not a directory that root alone reads; reconcile it manually."
+  if [[ -f $pairing_dir/step ]]; then reached=$(<"$pairing_dir/step"); fi
+  [[ -z $reached || " $pairing_steps " == *" $reached "* ]] || fail "$pairing_dir/step names no step of this installer; reconcile it manually."
+  if [[ -f $pairing_dir/command && $(<"$pairing_dir/command") == "$pairing" ]]; then secret=$(<"$pairing_dir/secret"); fi
+  [[ -z $reached ]] || nothing_done='What is already installed stays as it is.'
+  hold_pairing
+}
+# Refuses to run beside another run of the command. What a run that was killed still has at work, such
+# as dpkg, holds the lock too, until it ends.
+hold_pairing() {
+  exec {pairing_lock}>"$pairing_dir/lock" || fail "Cannot write to $pairing_dir."
+  flock --nonblock "$pairing_lock" || fail 'The same command already runs on this server, in another terminal or in what is left of a run that was cut. Wait until it ends.'
+}
+# Keeps $2 in the file $1 of pairing_dir, private to root, in one rename.
+keep() { (umask 077 && printf '%s\n' "$2" >"$pairing_dir/.$1") && mv -fT -- "$pairing_dir/.$1" "$pairing_dir/$1"; }
+# Asks the panel what became of this server, and sets state: waiting, confirmed, joined, refused,
+# expired, over when the panel does not know the secret, or silent when it gives no such answer.
+ask() {
+  panel answer <<<"{\"secret\":\"$secret\"}"
+  case $status in
+    200) state=$(json_text "$answer" state) || state=silent ;;
+    409) state=over ;;
+    *) state=silent ;;
+  esac
+  joined_name=$(json_text "$answer" name) || joined_name=''
+  [[ $joined_name =~ ^[a-z0-9-]{1,40}$ ]] || joined_name='This server'
+}
+# Presents this server to the panel, then sets code, and the pins once they match the command.
+present() {
+  local hash facts
+  hash=$(printf '%s' "$secret" | sha256sum | cut -d ' ' -f 1)
+  facts=$(server_facts) || exit 1
+  panel present <<<"{\"reference\":\"${pairing%.*}\",\"secretHash\":\"$hash\",\"facts\":$facts}"
+  case $status in
+    200) ;;
+    409)
+      [[ $answer != *'"pairing_full"'* ]] || fail "Three servers already answered this command. $another_command $nothing_done"
+      fail "This command is over: it lasts an hour and adds one server. $another_command $nothing_done"
+      ;;
+    000) fail "Cannot reach $origin from this server. $nothing_done" ;;
+    *) fail "The panel did not take this server (HTTP $status). $nothing_done" ;;
+  esac
+  code=$(json_text "$answer" code) && [[ $code =~ ^[B-Z]{3}-[B-Z]{3}$ ]] || fail "The panel answered no code. $nothing_done"
+  control_plane=$(json_text "$answer" gatewayAddress) || control_plane=''
+  fingerprint=$(json_text "$answer" caFingerprint) || fingerprint=''
+  answer=$(curl --fail --silent --show-error --proto '=https' --max-time 60 --max-filesize 4096 "$origin/install/manifest.json") || fail "Cannot read the checksums of the agent. $nothing_done"
+  amd64=$(json_text "$answer" amd64) || amd64=''
+  arm64=$(json_text "$answer" arm64) || arm64=''
+  check_pins
+  [[ $(pins_digest "$control_plane" "$fingerprint" "$amd64" "$arm64") == "${pairing#*.}" ]] ||
+    fail "The panel does not answer what this command was made with: it was upgraded since, or something stands between. $another_command $nothing_done"
+  reaches_gateway || fail "This server cannot open a connection to $control_plane, where its agent will connect. Let TCP $(gateway_port) out of this server, or into the panel's machine. $nothing_done"
+  keep pins "$control_plane $fingerprint $amd64 $arm64"
+}
+# True when something answers at the gateway's address. What it says is for the agent to check, with
+# the pinned CA: here only a refused, a lost or an unnamed destination counts (curl's 7, 28 and 6).
+reaches_gateway() {
+  local status=0
+  curl --silent --insecure --output /dev/null --connect-timeout 10 --max-time 15 "https://$control_plane/" || status=$?
+  [[ $status != 6 && $status != 7 && $status != 28 ]]
+}
+gateway_port() { printf '%s\n' "${control_plane##*:}"; }
+# Shows the code, then waits until an administrator typed it in the panel. A run that was accepted
+# already goes on at once. Nothing is installed before.
+pair() {
+  local code='' since=$SECONDS
+  if [[ -n $secret && -f $pairing_dir/pins ]]; then
+    ask
+    case $state in
+      joined) joined ;;
+      refused | expired | over) fail "This command is over. $another_command $nothing_done" ;;
+      silent) fail "Cannot reach $origin from this server. $nothing_done" ;;
+    esac
+  elif [[ -n $secret ]]; then
+    # The panel may never have seen it: presenting it twice gives the same code.
+    state=waiting
+  else
+    [[ -d $pairing_dir ]] || { install -d -m 0700 -- "$pairing_dir" && hold_pairing; }
+    rm -f -- "$pairing_dir/command" "$pairing_dir/pins"
+    secret=$(head -c 32 /dev/urandom | basenc --base64url | tr -d '=')
+    keep secret "$secret"
+    keep command "$pairing"
+    state=waiting
+  fi
+  if [[ $state == confirmed ]]; then
+    read -r control_plane fingerprint amd64 arm64 <"$pairing_dir/pins" || fail "$pairing_dir/pins cannot be read; $another_command"
+    check_pins
+    [[ $(pins_digest "$control_plane" "$fingerprint" "$amd64" "$arm64") == "${pairing#*.}" ]] || fail "$pairing_dir/pins is not what this command was made with. $another_command"
+    printf 'Going on with the installation of %s.\n' "$joined_name" >&2
+    return 0
+  fi
+  present
+  printf '\nThe code of this server:\n\n    %s\n\nType it in the panel, on the page this command comes from.' "$code" >&2
+  [[ -n $reached ]] || printf ' Nothing is installed before that.' >&2
+  printf '\nWaiting for it. Ctrl+C stops, and the same command goes on from here.\n' >&2
+  while [[ $state != confirmed ]]; do
+    ((SECONDS - since < 4500)) || fail "Nobody answered in the panel. $another_command $nothing_done"
+    sleep 3
+    ask
+    case $state in
+      joined) joined ;;
+      refused) fail "This server was refused in the panel. $nothing_done" ;;
+      expired | over) fail "This command is over: nobody accepted this server within its hour. $another_command $nothing_done" ;;
+    esac
+  done
+  printf 'Accepted as %s. Installing.\n' "$joined_name" >&2
+}
+# Tells the panel the step this run is at, or that it stops there when $1 is true. Only a panel that
+# no longer expects this server is worth stopping for: status says so.
+report() { panel progress <<<"{\"secret\":\"$secret\",\"step\":\"$reached\",\"stopped\":$1}"; }
+# Enters the step $1, and fails when an earlier run finished it. again says that one began it. An
+# installation without a pairing goes through every step.
+enter() {
+  [[ -n $pairing ]] || return 0
+  ! finished "$1" || return 1
+  again=''
+  [[ $reached != "$1" ]] || again=yes
+  keep step "$1" || fail "Cannot write to $pairing_dir."
+  reached=$1 installing=yes
+  report false
+  if [[ $status == 409 ]]; then
+    installing=''
+    fail "The panel no longer expects this server: it was refused there, or its hour is over. $another_command It goes on from here."
+  fi
+}
+# Runs when the installation stops before its end: the panel says where, and so does the terminal.
+stopped() {
+  local name
+  report true || true
+  case $reached in docker) name=Docker ;; caddy) name=Caddy ;; builds) name='the builder' ;; *) name='the agent' ;; esac
+  printf '\nStopped at %s. Once the cause above is settled, run the same command again: it goes on from here, without another confirmation for an hour after the first one.\n' "$name" >&2
+}
+# Exchanges the secret of this server for a join token, in token. Fails when the agent joined already.
+exchange_secret() {
+  local try
+  unset token
+  for try in 1 2 3; do
+    panel join-token <<<"{\"secret\":\"$secret\"}"
+    [[ $status == 000 || $status == 5?? || $status == 429 ]] || break
+    sleep "$((try * 5))"
+  done
+  if [[ $status == 409 && $answer == *'"pairing_joined"'* ]]; then return 1; fi
+  [[ $status == 200 ]] && token=$(json_text "$answer" token) && [[ $token =~ ^[A-Za-z0-9_-]{43}$ ]] || fail "The panel gave no join token (HTTP $status)."
+}
+# Waits until the panel saw the agent join.
+wait_for_join() {
+  local attempt
+  for attempt in {1..60}; do
+    ask
+    [[ $state != joined ]] || return 0
+    sleep 2
+  done
+  fail "The agent started but did not join. It has to reach $control_plane, over TCP; journalctl -u shipkeep-agent says more."
+}
+# The end of a pairing: nothing of it stays on the server.
+joined() {
+  installing=''
+  rm -rf -- "$pairing_dir"
+  printf '%s joined. Go back to the panel to deploy your first application.\n' "$joined_name"
+  web_note
+  mesh_note
+  exit 0
+}
+# Prints the checksum of the agent for this machine, among the pins.
+agent_digest() { case $(uname -m) in x86_64) printf '%s\n' "$amd64" ;; *) printf '%s\n' "$arm64" ;; esac; }
+# Refuses a gateway address or pins that are not what they should be.
+check_pins() {
+  local port
+  [[ $control_plane =~ ^([a-zA-Z0-9.-]+|\[[a-fA-F0-9:]+\]):[0-9]{1,5}$ ]] || fail 'Invalid gateway address.'
+  port=${control_plane##*:}
+  ((10#$port > 0 && 10#$port <= 65535)) || fail 'Invalid gateway port.'
+  [[ $fingerprint =~ ^sha256:[a-f0-9]{64}$ && $amd64 =~ ^[a-f0-9]{64}$ && $arm64 =~ ^[a-f0-9]{64}$ ]] || fail 'Invalid SHA-256 pin.'
+}
 # The checks source this file for the functions above, and stop here.
 [[ ${BASH_SOURCE[0]} == "$0" ]] || return 0
 umask 077
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
-control_plane='' fingerprint='' origin='' amd64='' arm64='' local_control_plane='' agent_file='' control_plane_only='' migrate='' build_disk=''
+control_plane='' fingerprint='' amd64='' arm64='' local_control_plane='' agent_file='' control_plane_only='' migrate='' build_disk=''
 while (($#)); do
   (($# >= 2)) || fail 'Missing option value.'
   case "$1" in
@@ -1179,16 +1419,20 @@ while (($#)); do
     # Brings a server set up by an earlier version of this installer to the current layout, and
     # keeps its identity, journal, applications and Caddy state (#490, ADR 0028).
     --migrate) migrate=$2 ;;
+    # A server added from the panel (ADR 0043), in place of the pins above and of a join token.
+    --pairing) pairing=$2 ;;
     # The size in GiB of the builds' filesystem (#548): a fifth of the disk by default.
     --build-disk) build_disk=$2 ;;
     *) fail 'Unknown option.' ;;
   esac
   shift 2
 done
-[[ $control_plane =~ ^([a-zA-Z0-9.-]+|\[[a-fA-F0-9:]+\]):[0-9]{1,5}$ ]] || fail 'Invalid gateway address.'
-port=${control_plane##*:}
-((10#$port > 0 && 10#$port <= 65535)) || fail 'Invalid gateway port.'
-[[ $fingerprint =~ ^sha256:[a-f0-9]{64}$ && $amd64 =~ ^[a-f0-9]{64}$ && $arm64 =~ ^[a-f0-9]{64}$ ]] || fail 'Invalid SHA-256 pin.'
+if [[ -n $pairing ]]; then
+  [[ $pairing =~ ^[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{22}$ ]] || fail "Invalid --pairing: the command is not whole. $another_command"
+  [[ -z $control_plane$fingerprint$amd64$arm64$local_control_plane$agent_file$control_plane_only$migrate ]] || fail '--pairing goes with --origin and --build-disk only.'
+else
+  check_pins
+fi
 [[ $origin =~ ^https://([a-zA-Z0-9.-]+|\[[a-fA-F0-9:]+\])(:[0-9]{1,5})?$ ]] || fail 'An HTTPS control-plane origin is required.'
 [[ -z $local_control_plane ]] || valid_local_control_plane "$local_control_plane" || fail 'Invalid local control plane address: 127.0.0.1 and a port are required.'
 [[ -z $agent_file || ($agent_file =~ ^/[A-Za-z0-9._/-]+$ && -f $agent_file && ! -L $agent_file) ]] || fail 'Invalid agent file: an absolute path to a regular file is required.'
@@ -1207,7 +1451,8 @@ if [[ -n $build_disk ]]; then build_disk_gib 0 "$build_disk" >/dev/null || fail 
 # shellcheck source=/dev/null
 . /etc/os-release
 [[ $ID == ubuntu && $VERSION_ID == 24.04 ]] || fail 'This installer supports Ubuntu 24.04.'
-case $(uname -m) in x86_64) digest=$amd64 ;; aarch64) digest=$arm64 ;; *) fail 'Unsupported architecture.' ;; esac
+case $(uname -m) in x86_64 | aarch64) ;; *) fail 'Unsupported architecture.' ;; esac
+digest=$(agent_digest)
 if [[ -n $migrate ]]; then
   # Only a server this installer set up for applications, from 0.1.0-alpha.1 on, and nothing else:
   # every check runs before the first change, and anything unexpected is left for the operator.
@@ -1344,12 +1589,25 @@ if [[ -n $migrate ]]; then
   mesh_note
   exit 0
 fi
+[[ -z $pairing ]] || load_pairing
+if [[ -n $reached && -e /var/lib/shipkeep/credentials.json ]]; then
+  # The agent joined after the earlier run stopped looking.
+  [[ -z $secret ]] || ask
+  [[ $state != joined ]] || joined
+  [[ $state != silent ]] || fail "Cannot reach $origin from this server. $nothing_done"
+  fail 'This server already joined a control plane. Remove it there first.'
+fi
 for path in /etc/shipkeep /var/lib/shipkeep /var/lib/shipkeep-caddy /run/shipkeep /etc/shipkeep-caddy.json /etc/shipkeep-egress.nft /etc/shipkeep-nftables.nft /etc/shipkeep-nftables-stop.nft /etc/systemd/system/shipkeep.slice /etc/systemd/system/shipkeep-workloads.slice /usr/local/libexec/shipkeep-egress /etc/systemd/system/shipkeep-agent.service /etc/systemd/system/shipkeep-caddy.service /etc/systemd/system/shipkeep-egress.service /etc/systemd/system/docker.service.d/shipkeep-egress.conf /etc/systemd/system/nftables.service.d/shipkeep-egress.conf /etc/tmpfiles.d/shipkeep.conf /etc/shipkeep-build /var/lib/shipkeep-build /run/shipkeep-build /usr/local/libexec/shipkeep-build /etc/systemd/system/shipkeep-build.service /etc/systemd/system/shipkeep-build.slice "$caddy_sysctl_file" "$build_disk_image" "/etc/systemd/system/$(systemd-escape --path --suffix=mount "$build_disk_mount")"; do
+  # What this installer put there itself, in the run it goes on from (ADR 0043).
+  ! began builds || break
   # A disk the operator mounted for the builds, still empty, is theirs to give (#548).
   if [[ $path == "$build_disk_mount" ]] && mountpoint -q "$path" && [[ -z $(find "$path" -mindepth 1 -maxdepth 1 ! -name lost+found -print -quit) ]]; then continue; fi
+  [[ ! -e $path && ! -L $path ]] || [[ -z $pairing ]] ||
+    fail 'Shipkeep is already installed on this server, and nothing was changed. Its panel shows it under Servers. To add it to another one, start over first: https://docs.shipkeep.dev/start/install#starting-over'
   [[ ! -e $path && ! -L $path ]] || fail 'Existing Shipkeep installation; refusing to overwrite it. To bring a server an earlier version set up to the current layout, run the same command with --migrate yes.'
 done
 for account in shipkeep shipkeep-caddy shipkeep-egress shipkeep-build; do
+  ! began builds || break
   ! getent passwd "$account" >/dev/null || fail 'An installation service account already exists.'
   ! getent group "$account" >/dev/null || fail 'An installation group already exists.'
 done
@@ -1364,6 +1622,8 @@ command -v ss >/dev/null || fail 'Install iproute2 before running this installer
 # Applications beside the control plane, or its own machine: its installer already put it there.
 [[ -z $agent_file ]] || nothing_done='The agent was not installed.'
 prepare_server
+# Said now rather than once an administrator has accepted this server.
+[[ -n $reached ]] || command -v docker >/dev/null || refuse_docker_repository /etc/apt
 # The edge of a server: its Caddy on 80 and 443, and the egress proxy of its Docker daemon. A
 # control plane machine has neither: its ports are the control plane's Caddy's.
 if [[ -z $control_plane_only ]]; then
@@ -1372,15 +1632,34 @@ if [[ -z $control_plane_only ]]; then
   build_disk_check "$build_disk"
 fi
 work=$(mktemp -d /var/lib/shipkeep-install.XXXXXX)
-cleanup() { rm -rf -- "$work"; }
+cleanup() {
+  rm -rf -- "$work"
+  [[ -z $installing ]] || stopped
+}
 trap cleanup EXIT
+if [[ -n $pairing ]]; then
+  pair
+  digest=$(agent_digest)
+  [[ -z $reached ]] || installing=yes
+fi
 # Never consume the token until package installation and validation have succeeded.
 export DEBIAN_FRONTEND=noninteractive
-if ! command -v docker >/dev/null; then
-  install_docker_packages /etc/apt
-else
-  apt-get update -qq </dev/null
-  apt-get install -y --no-install-recommends ca-certificates curl gnupg </dev/null
+# What a run that stopped left half configured is finished before anything is added to it.
+[[ -z $reached ]] || dpkg --configure -a </dev/null
+if enter docker; then
+  packages=(ca-certificates curl gnupg)
+  if [[ -n $again && -e /etc/apt/sources.list.d/shipkeep-docker.sources && -e /etc/apt/keyrings/shipkeep-docker.gpg ]]; then
+    # The earlier run may have stopped with Docker half unpacked: apt repairs it from its repository.
+    packages+=(docker-ce docker-ce-cli containerd.io)
+  elif ! command -v docker >/dev/null; then
+    [[ -z $again ]] || rm -f -- /etc/apt/sources.list.d/shipkeep-docker.sources /etc/apt/keyrings/shipkeep-docker.gpg
+    install_docker_packages /etc/apt
+    packages=()
+  fi
+  if ((${#packages[@]})); then
+    apt-get update -qq </dev/null
+    apt-get install -y --no-install-recommends "${packages[@]}" </dev/null
+  fi
 fi
 systemctl enable --now docker
 # The agent pins Docker API 1.47. Do not silently replace an incompatible existing daemon.
@@ -1398,7 +1677,7 @@ printf '%s  %s\n' "$digest" "$work/agent" | sha256sum --check --status || fail '
 agent_config >"$work/agent.yaml"
 chmod 0700 "$work/agent"
 "$work/agent" --validate --config "$work/agent.yaml"
-if [[ -z $control_plane_only ]]; then
+if [[ -z $control_plane_only ]] && enter caddy; then
   # Docker's daemon.json takes the private network's mark, and this Docker knows it (ADR 0034):
   # checked before Caddy is installed, which a second run would refuse.
   docker_config_with_mark "$work"
@@ -1406,35 +1685,45 @@ if [[ -z $control_plane_only ]]; then
   prepare_egress "$work"
   install_caddy "$work"
 fi
-read_join_token
-create_accounts "$control_plane_only"
+[[ -n $pairing ]] || read_join_token
+if enter builds; then
+  create_accounts "$control_plane_only"
+  if [[ -z $control_plane_only ]]; then
+    install_caddy_sysctl
+    # The builder (ADR 0030) starts once the egress guard holds its rule.
+    prepare_builder "$work"
+    prepare_build_disk "$build_disk"
+    install_docker_config "$work"
+    install_egress "$work"
+    start_builder
+  fi
+fi
+enter agent
+# An agent that an earlier run started, and that did not join, takes the new token when it restarts.
+if [[ -n $again ]]; then systemctl stop shipkeep-agent 2>/dev/null || true; fi
 install -m 0755 -o shipkeep -g shipkeep "$work/agent" /var/lib/shipkeep/bin/shipkeep-agent
 install -m 0600 -o shipkeep -g shipkeep "$work/agent.yaml" /etc/shipkeep/agent.yaml
-printf '%s' "$token" > /etc/shipkeep/join-token
+if [[ -z $pairing ]] || exchange_secret; then
+  printf '%s' "$token" > /etc/shipkeep/join-token
+  chown shipkeep:shipkeep /etc/shipkeep/join-token
+  chmod 0600 /etc/shipkeep/join-token
+fi
 unset token
-chown shipkeep:shipkeep /etc/shipkeep/join-token
-chmod 0600 /etc/shipkeep/join-token
 printf 'd /run/shipkeep 0770 shipkeep shipkeep -\n' > /etc/tmpfiles.d/shipkeep.conf
 systemd-tmpfiles --create /etc/tmpfiles.d/shipkeep.conf
 chmod 0644 /etc/tmpfiles.d/shipkeep.conf
+# The upgrade guard's copy, which the egress proxy runs too: a control plane machine has no proxy,
+# since it pulls no application image, and an installation that goes on may bring another version.
+cmp -s "$work/agent" /usr/local/libexec/shipkeep-egress || install_guard "$work"
 if [[ -n $control_plane_only ]]; then
   agent_unit control-plane-only >/etc/systemd/system/shipkeep-agent.service
   chmod 0644 /etc/systemd/system/shipkeep-agent.service
-  # The upgrade guard's copy only: no egress proxy, since this machine pulls no application image.
-  install_guard "$work"
 else
   printf '{"admin":{"listen":"unix//run/shipkeep/caddy-admin.sock|0660","origins":["caddy"]}}\n' > /etc/shipkeep-caddy.json
   chmod 0644 /etc/shipkeep-caddy.json
   caddy_unit >/etc/systemd/system/shipkeep-caddy.service
   agent_unit >/etc/systemd/system/shipkeep-agent.service
   chmod 0644 /etc/systemd/system/shipkeep-{agent,caddy}.service
-  install_caddy_sysctl
-  # The builder (ADR 0030) starts once the egress guard holds its rule.
-  prepare_builder "$work"
-  prepare_build_disk "$build_disk"
-  install_docker_config "$work"
-  install_egress "$work"
-  start_builder
 fi
 if [[ -n $local_control_plane ]]; then
   workloads_slice_unit "$memory" >/etc/systemd/system/shipkeep-workloads.slice || fail 'No memory is left for applications beside the reservation.'
@@ -1445,6 +1734,14 @@ fi
 if [[ -n $control_plane_only ]]; then
   systemctl daemon-reload
   systemctl enable --now shipkeep-agent
+elif [[ -n $pairing ]]; then
+  # The agent says that it is ready once it joined: the panel is asked, instead of a silent wait.
+  systemctl enable --now shipkeep-caddy
+  systemctl enable shipkeep-agent
+  systemctl restart --no-block shipkeep-agent
+  printf 'Waiting for the agent to join.\n' >&2
+  wait_for_join
+  joined
 else
   systemctl enable --now shipkeep-caddy shipkeep-agent
 fi
