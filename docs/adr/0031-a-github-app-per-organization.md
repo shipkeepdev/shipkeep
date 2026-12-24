@@ -1,6 +1,6 @@
 # ADR 0031: A GitHub App per organization, made with GitHub's manifest flow
 
-- Status: Accepted
+- Status: Accepted, amended by ADR 0042 (an organization has several Apps, one for each GitHub account)
 - Date: 2026-11-24
 
 ## Context
@@ -15,7 +15,7 @@ GitHub's manifest flow lets anyone create an App from a description the control 
 
 ### Who owns the App
 
-Each Shipkeep organization creates its own App through the manifest flow.
+Each Shipkeep organization creates its own App through the manifest flow. (Since ADR 0042, one for each GitHub account it deploys from.)
 
 - An owner starts the flow from the organization's settings. The App is created on the GitHub account or organization the owner chooses there.
 - It is private (`public: false`), so only that account can install it.

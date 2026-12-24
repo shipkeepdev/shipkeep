@@ -1,7 +1,13 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 
 import { Inject, Injectable } from '@nestjs/common';
-import { createEvent, InvalidInputError, isTenantId, SYSTEM_ACTOR } from '@shipkeep/domain';
+import {
+  createEvent,
+  InvalidInputError,
+  isTenantId,
+  type Secret,
+  SYSTEM_ACTOR,
+} from '@shipkeep/domain';
 
 import { DomainEventBus } from '../../../platform/events/domain-event-bus';
 import { LegalAcceptances } from '../../legal/application/legal-acceptances';
@@ -38,8 +44,9 @@ export const INSTALLATION_AUDITED = {
 } as const;
 
 /**
- * Deliveries of an organization's GitHub App (ADR 0031). The signature is checked over the raw
- * body, in constant time, before anything is parsed. A delivery is recorded in the transaction
+ * Deliveries of an organization's GitHub Apps (ADR 0031). The signature is checked over the raw
+ * body, in constant time, before anything is parsed. The App whose secret signed it is the one that
+ * speaks, for its own installations only (ADR 0042). A delivery is recorded in the transaction
  * that applies it, so a delivery that failed is not recorded and GitHub's redelivery is processed;
  * one recorded before does nothing.
  */
@@ -64,15 +71,14 @@ export class GithubWebhooks {
     if (!isTenantId(organizationId) || body.byteLength > MAX_WEBHOOK_BYTES)
       throw new WebhookRejected();
     const delivery = deliveryHeaders(headers);
-    const app = await this.transaction.runTenant(organizationId, () =>
-      this.store.webhookSecret(organizationId),
+    const secrets = await this.transaction.runTenant(organizationId, () =>
+      this.store.webhookSecrets(organizationId),
     );
+    const given = Buffer.from(delivery.signature, 'hex');
+    // GitHub names the App in a header it does not sign, so each secret is tried: they are few.
+    const app = secrets.find(({ secret }) => signs(secret, body, given));
     // An organization without an App answers as a wrong signature does.
     if (!app) throw new WebhookRejected();
-    const expected = createHmac('sha256', app.secret.expose()).update(body).digest();
-    const given = Buffer.from(delivery.signature, 'hex');
-    if (given.length !== expected.length || !timingSafeEqual(given, expected))
-      throw new WebhookRejected();
     let payload: unknown;
     try {
       payload = JSON.parse(body.toString('utf8'));
@@ -83,9 +89,9 @@ export class GithubWebhooks {
     // the same delivery.
     const bodySha256 = new Uint8Array(createHash('sha256').update(body).digest());
     return this.transaction.runTenant(organizationId, async () => {
-      // The App whose secret signed this may have been replaced since it was read (#844): its
-      // deliveries are then refused, as they are from now on.
-      if ((await this.store.holdApp(organizationId)) !== app.appId) throw new WebhookRejected();
+      // The App whose secret signed this may have been replaced or removed since it was read (#844):
+      // its deliveries are then refused, as they are from now on.
+      if (!(await this.store.holdApp(organizationId, app.appId))) throw new WebhookRejected();
       // A suspended organization's deliveries are ignored, and not recorded (ADR 0037, section
       // 7): GitHub's redelivery once the suspension ends is applied. The answer is the same.
       if (await this.suspensions.isSuspended(organizationId)) return 'ignored';
@@ -102,6 +108,8 @@ export class GithubWebhooks {
           // Queued with its record: the deployments context checks the branch head and deploys.
           const push = pushOf(organizationId, payload);
           if (!push) return 'ignored';
+          if (!(await this.store.speaksFor(organizationId, app.appId, push.installationId)))
+            return 'ignored';
           // A deployment is new work: an organization whose DPA waits for an owner does none
           // (ADR 0037, section 9). The push is recorded, so a redelivery changes nothing.
           if (!(await this.legal.organizationAccepted(organizationId))) return 'ignored';
@@ -123,7 +131,7 @@ export class GithubWebhooks {
   ): Promise<DeliveryOutcome> {
     const change = installationChange(event, payload, appId, now);
     if (!change) return 'ignored';
-    if (!(await this.store.applyInstallation(organizationId, change, now))) return 'ignored';
+    if (!(await this.store.applyInstallation(organizationId, appId, change, now))) return 'ignored';
     const sender = (payload as { sender?: { login?: unknown } }).sender?.login;
     await this.events.publish([
       createEvent({
@@ -143,4 +151,10 @@ export class GithubWebhooks {
     ]);
     return 'applied';
   }
+}
+
+/** Whether a secret signed the body, compared in constant time. */
+function signs(secret: Secret, body: Buffer, given: Buffer): boolean {
+  const expected = createHmac('sha256', secret.expose()).update(body).digest();
+  return given.length === expected.length && timingSafeEqual(given, expected);
 }

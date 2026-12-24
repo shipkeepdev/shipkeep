@@ -63,9 +63,9 @@ GRANT SELECT,INSERT,UPDATE ON private_networks TO shipkeep_runtime;
 -- Durable external operations (ADR 0036): recorded, moved from state to state, and deleted 30 days
 -- after they end.
 GRANT SELECT,INSERT,UPDATE,DELETE ON external_operations TO shipkeep_runtime;
--- An organization's GitHub App and its encrypted secrets are never changed in place. Replacing the
--- App deletes them by a confirmed command of its own (ADR 0031): the policy
--- github_apps_delete_replaced keeps any App that no confirmed flow replaces.
+-- An organization's GitHub Apps and their encrypted secrets are never changed in place. Replacing or
+-- removing one deletes them by a confirmed command of its own (ADR 0031, ADR 0042): the policy
+-- github_apps_delete_confirmed keeps any other App.
 GRANT SELECT,INSERT,DELETE ON github_apps TO shipkeep_runtime;
 -- Agent rollouts only move forward and are kept as their history: never deleted by the API.
 GRANT SELECT,INSERT,UPDATE ON agent_upgrades TO shipkeep_runtime;

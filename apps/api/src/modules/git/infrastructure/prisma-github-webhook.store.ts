@@ -13,7 +13,6 @@ import {
   type DeliveryHeaders,
   type InstallationChange,
   type RecordedInstallation,
-  WebhookRejected,
 } from '../domain/github-webhook';
 
 import { githubAppLockKey } from './github-app-lock';
@@ -25,28 +24,29 @@ export class PrismaGithubWebhookStore implements GithubWebhookStore {
     private readonly envelope: EnvelopeService,
   ) {}
 
-  async webhookSecret(
-    organizationId: string,
-  ): Promise<{ appId: number; secret: Secret } | undefined> {
+  async webhookSecrets(organizationId: string): Promise<{ appId: number; secret: Secret }[]> {
     // An organization being deleted takes no webhook (ADR 0037, section 8).
-    const row = await this.database.client.githubApp.findFirst({
+    const rows = await this.database.client.githubApp.findMany({
       where: { organizationId, organization: { purgeAt: null } },
+      orderBy: { createdAt: 'asc' },
       select: { appId: true, webhookSecretEnc: true },
     });
-    if (!row) return undefined;
-    try {
-      const secret = await this.envelope.decryptFor(
-        `organization:${organizationId}`,
-        `github-app:${String(row.appId)}:webhook-secret`,
-        Buffer.from(row.webhookSecretEnc),
-      );
-      return { appId: Number(row.appId), secret: new Secret(secret.toString('utf8')) };
-    } catch (error: unknown) {
-      // A secret that no longer decrypts (a row moved or altered) authenticates nothing. A data
-      // key that cannot be read reaches the caller as it is, and GitHub delivers again later.
-      if (error instanceof ValueDecryptionError) throw new WebhookRejected();
-      throw error;
-    }
+    const secrets: { appId: number; secret: Secret }[] = [];
+    for (const row of rows)
+      try {
+        const secret = await this.envelope.decryptFor(
+          `organization:${organizationId}`,
+          `github-app:${String(row.appId)}:webhook-secret`,
+          Buffer.from(row.webhookSecretEnc),
+        );
+        secrets.push({ appId: Number(row.appId), secret: new Secret(secret.toString('utf8')) });
+      } catch (error: unknown) {
+        // A secret that no longer decrypts (a row moved or altered) authenticates nothing, and does
+        // not silence the other Apps. A data key that cannot be read reaches the caller as it is,
+        // and GitHub delivers again later.
+        if (!(error instanceof ValueDecryptionError)) throw error;
+      }
+    return secrets;
   }
 
   async recordDelivery(
@@ -79,15 +79,25 @@ export class PrismaGithubWebhookStore implements GithubWebhookStore {
     return recorded.count === 1;
   }
 
-  async holdApp(organizationId: string): Promise<number | undefined> {
-    // Shared: deliveries do not wait for each other, only for a replacement under way.
+  async holdApp(organizationId: string, appId: number): Promise<boolean> {
+    // Shared: deliveries do not wait for each other, only for an App being replaced or removed.
     await this.database.client
       .$queryRaw`SELECT pg_advisory_xact_lock_shared(${githubAppLockKey(organizationId)})::text`;
     const row = await this.database.client.githubApp.findUnique({
-      where: { organizationId },
+      where: { organizationId_appId: { organizationId, appId: BigInt(appId) } },
       select: { appId: true },
     });
-    return row ? Number(row.appId) : undefined;
+    return row !== null;
+  }
+
+  async speaksFor(organizationId: string, appId: number, installationId: number): Promise<boolean> {
+    const row = await this.database.client.githubInstallation.findUnique({
+      where: {
+        organizationId_installationId: { organizationId, installationId: BigInt(installationId) },
+      },
+      select: { appId: true },
+    });
+    return !row || row.appId === BigInt(appId);
   }
 
   async lockInstallation(
@@ -112,6 +122,7 @@ export class PrismaGithubWebhookStore implements GithubWebhookStore {
 
   async applyInstallation(
     organizationId: string,
+    appId: number,
     change: InstallationChange,
     now: Date,
   ): Promise<boolean> {
@@ -124,6 +135,8 @@ export class PrismaGithubWebhookStore implements GithubWebhookStore {
       },
     };
     if (!changeApplies(change, existing)) return false;
+    // An App's own secret signs what its owner on GitHub likes: it changes nothing of another App.
+    if (!(await this.speaksFor(organizationId, appId, change.installationId))) return false;
     if (change.action === 'deleted') {
       // The tombstone outlives the delivery records: nothing brings the installation back.
       if (existing)
@@ -139,6 +152,7 @@ export class PrismaGithubWebhookStore implements GithubWebhookStore {
           data: {
             organizationId,
             installationId: BigInt(change.installationId),
+            appId: BigInt(appId),
             accountLogin: change.accountLogin,
             accountType: change.accountType,
             repositorySelection: change.repositorySelection,
@@ -169,6 +183,7 @@ export class PrismaGithubWebhookStore implements GithubWebhookStore {
         data: {
           organizationId,
           installationId: BigInt(change.installationId),
+          appId: BigInt(appId),
           ...facts,
           createdAt: now,
         },

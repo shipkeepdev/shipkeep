@@ -367,6 +367,8 @@ const READERS: Readonly<Record<ExportRecord, Reader>> = {
       : (
           await client.githubApp.findMany({
             where: { organizationId },
+            // At most MAX_GITHUB_APPS (ADR 0042): one page holds them all.
+            orderBy: [{ createdAt: 'asc' }, { appId: 'asc' }],
             select: {
               organizationId: true,
               appId: true,

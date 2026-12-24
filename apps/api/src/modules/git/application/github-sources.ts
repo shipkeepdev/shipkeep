@@ -23,6 +23,7 @@ import {
   validCommit,
   validConfigPath,
 } from '../domain/github-api';
+import { appMissing } from '../domain/github-app';
 
 import {
   GIT_TRANSACTION,
@@ -34,11 +35,12 @@ import {
 } from './ports';
 
 /**
- * A Git application's shipkeep.yml, read through the organization's GitHub App (ADR 0031). The
- * installation must be one of the App's that GitHub has not suspended. Each read mints a token for
- * the one repository with `contents: read`, and revokes it once read. The repository is found by
- * GitHub's identifier, so a renamed repository is still the same one, and a repository the
- * installation no longer reaches is refused. GitHub is asked outside any transaction.
+ * A Git application's shipkeep.yml, read through a GitHub App of the organization (ADR 0031). The
+ * installation must be one of its Apps' that GitHub has not suspended, and it is read as the App it
+ * belongs to (ADR 0042). Each read mints a token for the one repository with `contents: read`, and
+ * revokes it once read. The repository is found by GitHub's identifier, so a renamed repository is
+ * still the same one, and a repository the installation no longer reaches is refused. GitHub is
+ * asked outside any transaction.
  */
 @Injectable()
 export class GithubSources implements RepositorySource {
@@ -496,8 +498,10 @@ export class GithubSources implements RepositorySource {
   }
 
   installations(organizationId: string): Promise<number[]> {
-    return this.transaction.runTenant(organizationId, () =>
-      this.store.activeInstallations(organizationId),
+    return this.transaction.runTenant(organizationId, async () =>
+      (await this.store.installations(organizationId))
+        .filter(({ suspended }) => !suspended)
+        .map(({ installationId }) => installationId),
     );
   }
 
@@ -505,7 +509,7 @@ export class GithubSources implements RepositorySource {
     organizationId: string,
     repositoryId: number,
   ): Promise<{ installationId: number; fullName: string }> {
-    let unanswered: ServiceUnavailableException | undefined;
+    let unanswered: ServiceUnavailableException | ConflictError | undefined;
     for (const installationId of await this.installations(organizationId))
       try {
         const { token } = await this.mint(organizationId, { installationId, repositoryId });
@@ -518,37 +522,39 @@ export class GithubSources implements RepositorySource {
       } catch (error: unknown) {
         // This installation does not include the repository, or has just gone: another one may.
         if (error instanceof InvalidInputError) continue;
-        // One GitHub does not answer for must not hide another that reaches it.
-        if (!(error instanceof ServiceUnavailableException)) throw error;
+        // One GitHub does not answer for, or whose App can no longer be used, must not hide another
+        // that reaches it.
+        if (!(error instanceof ServiceUnavailableException || error instanceof ConflictError))
+          throw error;
         unanswered = error;
       }
     throw unanswered ?? unreachable();
   }
 
   /**
-   * A token of the organization's App that reads one repository's contents, once the App and the
-   * installation are checked. GitHub is asked outside any transaction.
+   * A token of the App an installation belongs to, that reads one repository's contents, once the
+   * installation is checked. GitHub is asked outside any transaction.
    */
   private async mint(
     organizationId: string,
     location: { installationId: number; repositoryId: number },
     permissions: TokenScope['permissions'] = READ,
   ): Promise<{ token: Secret; expiresAt: Date }> {
-    const found = await this.transaction.runTenant(organizationId, async () => ({
-      app: await this.store.credentials(organizationId),
-      installations: await this.store.activeInstallations(organizationId),
-    }));
-    if (!found.app)
-      throw new ConflictError(
-        'github_app_missing',
-        'This organization has no GitHub App yet: create it from its integrations first.',
+    const app = await this.transaction.runTenant(organizationId, async () => {
+      const installation = (await this.store.installations(organizationId)).find(
+        ({ installationId }) => installationId === location.installationId,
       );
-    if (!found.installations.includes(location.installationId))
+      if (installation && !installation.suspended)
+        return this.store.credentials(organizationId, installation.appId);
+      if ((await this.store.apps(organizationId)).length === 0) throw appMissing();
+      return undefined;
+    });
+    if (!app)
       throw new InvalidInputError(
         'github_installation_unavailable',
         'The GitHub App is not installed there, or GitHub suspended or removed that installation.',
       );
-    const jwt = this.github.appJwt(found.app.appId, found.app.privateKey, new Date());
+    const jwt = this.github.appJwt(app.appId, app.privateKey, new Date());
     const minted = await this.github.installationToken(jwt, location.installationId, {
       repositoryIds: [location.repositoryId],
       permissions,

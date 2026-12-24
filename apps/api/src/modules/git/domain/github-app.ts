@@ -4,6 +4,8 @@ import { ConflictError, InvalidInputError, Secret } from '@shipkeep/domain';
 export const GITHUB_APP_NAME_MAX = 34;
 /** How long an owner has to come back from GitHub with the App created. */
 export const GITHUB_APP_FLOW_MS = 60 * 60_000;
+/** The Apps an organization has at most (ADR 0042): each delivery is tried against all of them. */
+export const MAX_GITHUB_APPS = 10;
 
 const LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/;
 const SLUG = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
@@ -15,7 +17,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const PRIVATE_KEY =
   /^-----BEGIN (?:RSA )?PRIVATE KEY-----\n[A-Za-z0-9+/=\n]+-----END (?:RSA )?PRIVATE KEY-----\n?$/;
 
-/** What the interface shows of an organization's App: never its secrets. */
+/** What the interface shows of an App of the organization: never its secrets. */
 export interface GithubAppMetadata {
   readonly appId: number;
   readonly slug: string;
@@ -137,7 +139,23 @@ export function appNotConnected(raw: unknown): ConflictError {
   );
 }
 
-/** GitHub does not take the stored App's key any more: only another App connects the organization. */
+/** The organization has as many Apps as it may: one has to go before another comes. */
+export function appLimit(): ConflictError {
+  return new ConflictError(
+    'github_app_limit',
+    `An organization has at most ${String(MAX_GITHUB_APPS)} GitHub Apps: remove one first.`,
+  );
+}
+
+/** Repositories come through an App: without one there is nothing to ask GitHub as. */
+export function appMissing(): ConflictError {
+  return new ConflictError(
+    'github_app_missing',
+    'This organization has no GitHub App yet: create it from its integrations first.',
+  );
+}
+
+/** GitHub does not take the stored App's key any more: only another App connects its repositories. */
 export function appRefused(): ConflictError {
   return new ConflictError(
     'github_app_refused',

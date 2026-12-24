@@ -808,6 +808,22 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/v1/organizations/{organizationId}/github-app/{appId}/remove": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        readonly post: operations["removeGithubApp"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/v1/organizations/{organizationId}/github-app/applications": {
         readonly parameters: {
             readonly query?: never;
@@ -3792,7 +3808,13 @@ export type components = {
             readonly url: string;
         };
         readonly GithubAppStatusDto: {
+            /**
+             * @deprecated
+             * @description The oldest App, from when an organization had one only. Read `apps`.
+             */
             readonly app: components["schemas"]["GithubAppDto"] | null;
+            /** @description The organization’s Apps, oldest first: one for each GitHub account, at most 10. */
+            readonly apps: readonly components["schemas"]["InstalledGithubAppDto"][];
         };
         readonly GithubInstallationDto: {
             /** @description The GitHub account the App is installed on. */
@@ -3825,6 +3847,19 @@ export type components = {
             readonly status: "ok";
             /** @example 0.1.0 */
             readonly version: string;
+        };
+        readonly InstalledGithubAppDto: {
+            readonly appId: number;
+            /** Format: date-time */
+            readonly createdAt: string;
+            /** @description Oldest first. */
+            readonly installations: readonly components["schemas"]["GithubInstallationDto"][];
+            readonly name: string;
+            /** @description The GitHub account the App belongs to. */
+            readonly ownerLogin: string;
+            readonly slug: string;
+            /** @description The App’s page on GitHub. */
+            readonly url: string;
         };
         readonly JoinTokenIssuedDto: {
             /** @description Installation CA fingerprint the agent pins before sending the token. */
@@ -4600,6 +4635,10 @@ export type components = {
             readonly recovery?: string;
             readonly totp?: string;
         };
+        readonly RemoveGithubAppDto: {
+            /** @description Confirmation token for `github_app.remove` on this App (SPEC 3.6). */
+            readonly confirmation: string;
+        };
         readonly RemoveMemberDto: {
             /** Format: password */
             readonly password: string;
@@ -4713,6 +4752,8 @@ export type components = {
             readonly environmentName: string;
             /** Format: uuid */
             readonly id: string;
+            /** @description The GitHub App’s installation it is reached through, in place or gone. */
+            readonly installationId: number;
             readonly name: string;
             /** Format: uuid */
             readonly projectId: string;
@@ -4807,7 +4848,7 @@ export type components = {
         };
         readonly RequestConfirmationDto: {
             /** @enum {string} */
-            readonly action: "node.remove" | "node.container.remove" | "control_plane.upgrade" | "application.delete" | "volume.remove" | "database.delete" | "database.restore" | "backup.delete" | "volume_backup.delete" | "volume.restore" | "backup_target.delete" | "github_app.replace" | "organization.delete";
+            readonly action: "node.remove" | "node.container.remove" | "control_plane.upgrade" | "application.delete" | "volume.remove" | "database.delete" | "database.restore" | "backup.delete" | "volume_backup.delete" | "volume.restore" | "backup_target.delete" | "github_app.replace" | "github_app.remove" | "organization.delete";
             /** @description The resource's exact current name, typed by the user. */
             readonly name: string;
             readonly target: string;
@@ -5047,7 +5088,7 @@ export type components = {
             readonly version: string;
         };
         readonly StartGithubAppDto: {
-            /** @description Confirmation token for `github_app.replace` on the App in place (SPEC 3.6): the App GitHub creates then replaces it. Needed when the organization has an App. */
+            /** @description Confirmation token for `github_app.replace` on that App (SPEC 3.6). Needed with `replacesAppId`. */
             readonly confirmation?: string;
             /** @description The GitHub organization, when `owner` is `organization`. */
             readonly githubOrganization?: string;
@@ -5056,6 +5097,8 @@ export type components = {
              * @enum {string}
              */
             readonly owner: "user" | "organization";
+            /** @description The App in place that the new one replaces, with its `confirmation`. Without it, the new App comes beside the others. */
+            readonly replacesAppId?: number;
         };
         readonly SuggestedAddressesDto: {
             /** @description Public addresses to confirm; nothing is saved. */
@@ -6660,6 +6703,36 @@ export interface operations {
                 content: {
                     readonly "application/json": components["schemas"]["ConnectedGithubAppDto"];
                 };
+            };
+        };
+    };
+    readonly removeGithubApp: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header: {
+                /** @description Exact API origin. */
+                readonly Origin: string;
+                /** @description Session-bound CSRF proof. */
+                readonly "X-Shipkeep-CSRF": string;
+            };
+            readonly path: {
+                /** @description The App’s identifier on GitHub. */
+                readonly appId: number;
+                readonly organizationId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["RemoveGithubAppDto"];
+            };
+        };
+        readonly responses: {
+            readonly 204: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

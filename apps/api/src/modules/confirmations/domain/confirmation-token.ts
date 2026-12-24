@@ -44,10 +44,12 @@ export const CONFIRMABLE_ACTIONS = {
   // A backup target (ADR 0038, section 6): its identity goes with it, and only the recovery key
   // reads what its bucket holds. Checked by the control plane only.
   'backup_target.delete': { permission: 'organization.update', scope: 'organization' },
-  // The organization's GitHub App, replaced by another (ADR 0031, #844): the target is the App's
+  // A GitHub App of the organization, replaced by another (ADR 0031, #844): the target is the App's
   // identifier on GitHub, the name typed the App's. Owners only, as its creation; checked by the
   // control plane only.
   'github_app.replace': { permission: 'integration.manage', scope: 'organization' },
+  // The same App, removed with its key and its installations (ADR 0042).
+  'github_app.remove': { permission: 'integration.manage', scope: 'organization' },
   // The organization itself (ADR 0037, section 8): the target is its id, the name typed its slug.
   // Owners only; checked by the control plane only.
   'organization.delete': { permission: 'organization.delete', scope: 'organization' },

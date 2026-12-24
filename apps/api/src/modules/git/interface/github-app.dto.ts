@@ -1,16 +1,7 @@
 import { ApiProperty } from '@nestjs/swagger';
-import {
-  IsIn,
-  IsInt,
-  IsOptional,
-  IsString,
-  Length,
-  Matches,
-  Max,
-  Min,
-  ValidateIf,
-} from 'class-validator';
+import { IsIn, IsInt, IsString, Length, Matches, Max, Min, ValidateIf } from 'class-validator';
 
+import type { ListedGithubApp } from '../application/github-app-commands';
 import type { StoredGithubApp } from '../application/ports';
 import { type GithubAppMetadata, githubAppUrl } from '../domain/github-app';
 import type { InstallationRead } from '../domain/github-webhook';
@@ -19,6 +10,12 @@ const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-7[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{1
 
 export class GitOrganizationPathDto {
   @ApiProperty({ format: 'uuid' }) @Length(36, 36) @Matches(UUID) organizationId!: string;
+}
+
+export class GithubAppPathDto extends GitOrganizationPathDto {
+  @ApiProperty({ type: 'integer', description: 'The App’s identifier on GitHub.' })
+  @Matches(/^[1-9][0-9]{0,14}$/)
+  appId!: string;
 }
 
 export class StartGithubAppDto {
@@ -41,14 +38,42 @@ export class StartGithubAppDto {
 
   @ApiProperty({
     required: false,
+    type: 'integer',
+    minimum: 1,
+    description:
+      'The App in place that the new one replaces, with its `confirmation`. Without it, the new App comes beside the others.',
+  })
+  @ValidateIf(replaces)
+  @IsInt()
+  @Min(1)
+  @Max(Number.MAX_SAFE_INTEGER)
+  replacesAppId?: number;
+
+  @ApiProperty({
+    required: false,
     maxLength: 2048,
     description:
-      'Confirmation token for `github_app.replace` on the App in place (SPEC 3.6): the App GitHub creates then replaces it. Needed when the organization has an App.',
+      'Confirmation token for `github_app.replace` on that App (SPEC 3.6). Needed with `replacesAppId`.',
   })
-  @IsOptional()
+  @ValidateIf(replaces)
   @IsString()
   @Length(1, 2048)
   confirmation?: string;
+}
+
+/** Both of what replaces an App, or neither: one alone is refused. */
+function replaces(body: StartGithubAppDto): boolean {
+  return body.replacesAppId !== undefined || body.confirmation !== undefined;
+}
+
+export class RemoveGithubAppDto {
+  @ApiProperty({
+    maxLength: 2048,
+    description: 'Confirmation token for `github_app.remove` on this App (SPEC 3.6).',
+  })
+  @IsString()
+  @Length(1, 2048)
+  confirmation!: string;
 }
 
 export class GithubAppCreationDto {
@@ -113,8 +138,26 @@ export class GithubInstallationDto {
   suspended!: boolean;
 }
 
+/** One of the organization's Apps, with where it is installed. */
+export class InstalledGithubAppDto extends GithubAppDto {
+  @ApiProperty({ type: [GithubInstallationDto], description: 'Oldest first.' })
+  installations!: GithubInstallationDto[];
+}
+
 export class GithubAppStatusDto {
-  @ApiProperty({ type: GithubAppDto, nullable: true }) app!: GithubAppDto | null;
+  @ApiProperty({
+    type: GithubAppDto,
+    nullable: true,
+    deprecated: true,
+    description: 'The oldest App, from when an organization had one only. Read `apps`.',
+  })
+  app!: GithubAppDto | null;
+
+  @ApiProperty({
+    type: [InstalledGithubAppDto],
+    description: 'The organization’s Apps, oldest first: one for each GitHub account, at most 10.',
+  })
+  apps!: InstalledGithubAppDto[];
 }
 
 export function githubAppDto(app: GithubAppMetadata): GithubAppDto {
@@ -128,12 +171,26 @@ export function githubAppDto(app: GithubAppMetadata): GithubAppDto {
   };
 }
 
+export function githubAppStatusDto(apps: readonly ListedGithubApp[]): GithubAppStatusDto {
+  const oldest = apps.at(0);
+  return {
+    app: oldest ? githubAppDto(oldest) : null,
+    apps: apps.map((app) =>
+      Object.assign(new InstalledGithubAppDto(), githubAppDto(app), {
+        installations: app.installations.map(githubInstallationDto),
+      }),
+    ),
+  };
+}
+
 export function connectedGithubAppDto(stored: StoredGithubApp): ConnectedGithubAppDto {
   const replaced = stored.replaced ? githubAppDto(stored.replaced) : null;
   return Object.assign(new ConnectedGithubAppDto(), githubAppDto(stored.app), { replaced });
 }
 
-export function githubInstallationDto(read: InstallationRead): GithubInstallationDto {
+export function githubInstallationDto(
+  read: Omit<InstallationRead, 'updatedAt'>,
+): GithubInstallationDto {
   return {
     installationId: read.installationId,
     accountLogin: read.accountLogin,

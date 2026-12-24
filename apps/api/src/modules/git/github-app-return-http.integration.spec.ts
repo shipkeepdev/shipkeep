@@ -80,6 +80,30 @@ describe('coming back from GitHub, and replacing its App', () => {
       name,
     });
 
+  /**
+   * Deletes the App as `client`, as a replacement under way does; the answer puts it back, with its
+   * installations.
+   */
+  const withdraw = async (client: Client) => {
+    const { rows: apps } = await client.query<{ app: object }>(
+      'SELECT to_jsonb(a) AS app FROM github_apps a WHERE organization_id = $1',
+      [fixture.organizationId],
+    );
+    await client.query('DELETE FROM github_apps WHERE organization_id = $1', [
+      fixture.organizationId,
+    ]);
+    return async () => {
+      await admin.query(
+        'INSERT INTO github_apps SELECT * FROM jsonb_populate_record(NULL::github_apps, $1)',
+        [apps[0]?.app],
+      );
+      await admin.query(
+        'UPDATE github_installations SET app_id = $2 WHERE organization_id = $1 AND deleted_at IS NULL',
+        [fixture.organizationId, appId],
+      );
+    };
+  };
+
   let appId = 0;
   let installationId = 0;
   const applications: Record<string, string> = {};
@@ -228,7 +252,6 @@ describe('coming back from GitHub, and replacing its App', () => {
     let query: URLSearchParams;
 
     it('needs the App’s name typed by an owner, for this App, once', async () => {
-      await fixture.post(`${app()}/manifests`, 'owner', { owner: 'user' }).expect(409);
       const { name } = github.app(appId);
       await confirm(name, String(appId), 'admin').expect(404);
       await confirm('Another name', String(appId)).expect(400, /confirmation_name_mismatch/);
@@ -242,14 +265,19 @@ describe('coming back from GitHub, and replacing its App', () => {
         .expect(201);
       for (const confirmation of [(wrong.body as { token: string }).token, 'x.y.z'])
         await fixture
-          .post(`${app()}/manifests`, 'owner', { owner: 'user', confirmation })
+          .post(`${app()}/manifests`, 'owner', {
+            owner: 'user',
+            replacesAppId: appId,
+            confirmation,
+          })
           .expect(400, /confirmation_rejected/);
 
       const issued = await confirm(name, String(appId)).expect(201);
       const confirmation = (issued.body as { token: string }).token;
-      query = await register({ owner: 'user', confirmation });
+      const replacement = { owner: 'user', replacesAppId: appId, confirmation };
+      query = await register(replacement);
       await fixture
-        .post(`${app()}/manifests`, 'owner', { owner: 'user', confirmation })
+        .post(`${app()}/manifests`, 'owner', replacement)
         .expect(400, /confirmation_rejected/);
     });
 
@@ -356,6 +384,7 @@ describe('coming back from GitHub, and replacing its App', () => {
       const event = github.choose(installationId, [501, 502]).event;
       const holder = new Client({ connectionString: fixture.databaseUrl });
       await holder.connect();
+      let restore: (() => Promise<void>) | undefined;
       try {
         // A replacement under way holds the App's lock: the delivery, its signature checked with
         // the old secret, waits for it.
@@ -371,17 +400,12 @@ describe('coming back from GitHub, and replacing its App', () => {
           if (Number(waits[0]?.n) > 0) break;
           await new Promise((resolve) => setTimeout(resolve, 25));
         }
-        await holder.query('UPDATE github_apps SET app_id = 1 WHERE organization_id = $1', [
-          fixture.organizationId,
-        ]);
+        restore = await withdraw(holder);
         await holder.query('COMMIT');
         expect(await delivery).toBe(401);
       } finally {
         await holder.end();
-        await admin.query('UPDATE github_apps SET app_id = $2 WHERE organization_id = $1', [
-          fixture.organizationId,
-          appId,
-        ]);
+        await restore?.();
       }
       expect((await audited(installationId)).map(([action]) => action)).toEqual([
         'github.installation_added',
@@ -390,19 +414,15 @@ describe('coming back from GitHub, and replacing its App', () => {
 
     it('records nothing GitHub answered about an App replaced meanwhile', async () => {
       const before = await rows();
+      let restore: (() => Promise<void>) | undefined;
       github.intercept = async () => {
-        await admin.query('UPDATE github_apps SET app_id = 1 WHERE organization_id = $1', [
-          fixture.organizationId,
-        ]);
+        restore = await withdraw(admin);
         github.intercept = null;
         return undefined;
       };
       github.suspend(installationId);
       await check(installationId).expect(409, /github_app_replaced/);
-      await admin.query('UPDATE github_apps SET app_id = $2 WHERE organization_id = $1', [
-        fixture.organizationId,
-        appId,
-      ]);
+      await restore?.();
       expect(await rows()).toEqual(before);
       // Asked again for the App in place, it is suspended, and audited so.
       expect((await check(installationId).expect(200)).body).toMatchObject({ suspended: true });
@@ -420,6 +440,7 @@ describe('coming back from GitHub, and replacing its App', () => {
       const { replaced } = await connect(
         await register({
           owner: 'user',
+          replacesAppId: appId,
           confirmation: (issued.body as { token: string }).token,
         }),
       );

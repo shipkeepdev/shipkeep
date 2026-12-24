@@ -47,6 +47,7 @@ const billing: RepositoryConnection = {
   repository: 'acme-corp/billing',
   branch: 'main',
   connected: true,
+  installationId: 501,
 };
 
 function setup(options: {

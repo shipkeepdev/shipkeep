@@ -441,6 +441,22 @@ describe('organization deletion against PostgreSQL', () => {
          true, 'shipkeep', true, '', '\\x00', 1, $3, '\\x00', now(), now(), now())`,
       [uuidv7(), organizationId, `age1pq1${'q'.repeat(1952)}`],
     );
+    // So do its GitHub Apps with their credentials, and their installations, one in place (ADR 0042).
+    await admin.query(
+      `INSERT INTO github_apps (organization_id, app_id, slug, name, owner_login, client_id,
+         private_key_enc, webhook_secret_enc, client_secret_enc, created_at)
+       SELECT $1, app_id, 'shipkeep-tenant-' || app_id, 'Shipkeep tenant', 'acme-corp',
+         'Iv23liFakeClient', '\\x00', '\\x00', '\\x00', now()
+       FROM unnest(ARRAY[7101, 7102]) AS app_id`,
+      [organizationId],
+    );
+    await admin.query(
+      `INSERT INTO github_installations (organization_id, installation_id, app_id, account_login,
+         account_type, repository_selection, created_at, updated_at, deleted_at)
+       VALUES ($1, 71, 7101, 'acme-corp', 'Organization', 'all', now(), now(), NULL),
+         ($1, 72, 7102, 'acme-corp', 'Organization', 'all', now(), now(), now())`,
+      [organizationId],
+    );
     // So do its volumes' rows (#732), one attached and one whose application is gone: they hold
     // back its environment and the server it removed, until the purge.
     await admin.query(

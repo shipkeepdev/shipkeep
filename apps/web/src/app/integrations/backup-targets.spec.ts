@@ -97,7 +97,7 @@ describe('S3 storages of an organization', () => {
                 return listStatus === 200
                   ? json({ items: stored })
                   : problem(listStatus, 'not_found');
-              if (path.endsWith('/github-app')) return json({ app: null });
+              if (path.endsWith('/github-app')) return json({ apps: [] });
               return json({ items: [], nextCursor: null });
             }
             const text = await request.clone().text();

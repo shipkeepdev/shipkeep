@@ -84,12 +84,14 @@ describe('deploying a repository', () => {
     routes = {
       [`GET ${BASE}/github-app`]: () =>
         json({
-          app: {
-            appId: 1,
-            slug: 'shipkeep-acme',
-            name: 'Shipkeep acme',
-            url: 'https://github.com/apps/shipkeep-acme',
-          },
+          apps: [
+            {
+              appId: 1,
+              slug: 'shipkeep-acme',
+              name: 'Shipkeep acme',
+              url: 'https://github.com/apps/shipkeep-acme',
+            },
+          ],
         }),
       [`GET ${BASE}/github-app/repositories`]: () =>
         json({
@@ -204,7 +206,7 @@ describe('deploying a repository', () => {
     [...element().querySelectorAll('#launch-left li')].map((one) => one.textContent.trim());
 
   it('sends to the integrations while GitHub is not connected', async () => {
-    routes[`GET ${BASE}/github-app`] = () => json({ app: null });
+    routes[`GET ${BASE}/github-app`] = () => json({ apps: [] });
     await open('');
     expect(element().textContent).toContain('Connect GitHub first');
     expect(element().querySelector(`a[href="/orgs/${ORG}/integrations"]`)).not.toBeNull();

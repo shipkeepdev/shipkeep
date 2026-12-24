@@ -143,8 +143,9 @@ describe('applications from a GitHub repository over HTTP', () => {
     ] as const)
       await admin.query(
         `INSERT INTO github_installations (organization_id, installation_id, account_login, account_type,
-           repository_selection, suspended_at, created_at, updated_at)
-         VALUES ($1, $2, 'acme-corp', 'Organization', 'selected', $3, now(), now())`,
+           repository_selection, suspended_at, created_at, updated_at, app_id)
+         SELECT $1, $2, 'acme-corp', 'Organization', 'selected', $3, now(), now(), app_id
+         FROM github_apps WHERE organization_id = $1`,
         [fixture.organizationId, id, suspended ? new Date() : null],
       );
 

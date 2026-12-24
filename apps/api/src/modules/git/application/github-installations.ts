@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { ConflictError, createEvent, InvalidInputError, type Permission } from '@shipkeep/domain';
 
 import { DomainEventBus } from '../../../platform/events/domain-event-bus';
@@ -8,6 +8,7 @@ import {
   type ResourceSecurityContext as SecurityContext,
 } from '../../identity/application/resource-security-context';
 import { TenantAccess } from '../../organizations/application/tenant-access';
+import { appMissing } from '../domain/github-app';
 import { changeSince, type InstallationRead } from '../domain/github-webhook';
 
 import { GithubRepositories } from './github-repositories';
@@ -28,10 +29,11 @@ const MANAGE: Exclude<Permission, 'profile.read'> = 'integration.manage';
 
 /**
  * The installation GitHub sends an owner back with (ADR 0031, #844). Its identifier comes in a URL
- * anyone can write, so it is only ever a question: the control plane asks GitHub for it as the
- * organization's App, and records what GitHub answers, never what the URL says. This does not
- * replace the App's events, it makes their delay or their loss harmless: whichever comes first is
- * applied and audited, and the other changes nothing.
+ * anyone can write, so it is only ever a question: the control plane asks GitHub for it as each of
+ * the organization's Apps (ADR 0042), and records what GitHub answers, never what the URL says.
+ * GitHub answers an App about its own installations only. This does not replace the Apps' events, it
+ * makes their delay or their loss harmless: whichever comes first is applied and audited, and the
+ * other changes nothing.
  */
 @Injectable()
 export class GithubInstallations {
@@ -52,38 +54,28 @@ export class GithubInstallations {
     installationId: number,
     now = new Date(),
   ): Promise<InstallationRead> {
-    const app = await this.scoped(context, organizationId, () =>
-      this.store.credentials(organizationId),
-    );
-    if (!app)
-      throw new ConflictError(
-        'github_app_missing',
-        'This organization has no GitHub App yet: create it from its integrations first.',
+    const asked = await this.scoped(context, organizationId, async () => {
+      const known = (await this.store.installations(organizationId)).find(
+        (installation) => installation.installationId === installationId,
       );
-    // GitHub is asked outside any transaction: its answer takes its time.
-    const read = await this.github.installation(
-      this.github.appJwt(app.appId, app.privateKey, now),
-      app.appId,
-      installationId,
-      now,
-    );
-    if (!read)
-      throw new InvalidInputError(
-        'github_installation_unknown',
-        'GitHub knows no such installation of this organization’s App.',
-      );
+      if (known) return [known.appId];
+      // The latest App first: it is the one an owner has just installed, most often.
+      return (await this.store.apps(organizationId)).map(({ appId }) => appId).reverse();
+    });
+    if (asked.length === 0) throw appMissing();
+    const { appId, read } = await this.ask(organizationId, asked, installationId, now);
     await this.scoped(context, organizationId, async () => {
-      // Another App took its place while GitHub answered: this was an installation of the old one.
-      if ((await this.installations.holdApp(organizationId)) !== app.appId)
+      // The App went while GitHub answered, and its installations with it.
+      if (!(await this.installations.holdApp(organizationId, appId)))
         throw new ConflictError(
           'github_app_replaced',
-          'The GitHub App of this organization was just replaced. Install the new one.',
+          'This GitHub App was just replaced or removed. Install the one in place.',
         );
       const change = changeSince(
         read,
         await this.installations.lockInstallation(organizationId, installationId),
       );
-      if (!(await this.installations.applyInstallation(organizationId, change, now))) return;
+      if (!(await this.installations.applyInstallation(organizationId, appId, change, now))) return;
       await this.events.publish([
         createEvent({
           type: INSTALLATION_AUDITED[change.action],
@@ -103,6 +95,41 @@ export class GithubInstallations {
     // The repositories may have just changed: the next listing asks GitHub.
     this.repositories.forget(organizationId);
     return read;
+  }
+
+  /**
+   * The App GitHub answers for, and what it answers, asked outside any transaction: its answer takes
+   * its time. An App that GitHub refuses, or does not answer for, is why nothing was found only when
+   * no other has the installation.
+   */
+  private async ask(
+    organizationId: string,
+    appIds: readonly number[],
+    installationId: number,
+    now: Date,
+  ): Promise<{ appId: number; read: InstallationRead }> {
+    let failure: ConflictError | ServiceUnavailableException | undefined;
+    for (const appId of appIds)
+      try {
+        const app = await this.transaction.runTenant(organizationId, () =>
+          this.store.credentials(organizationId, appId),
+        );
+        if (!app) continue;
+        const jwt = this.github.appJwt(appId, app.privateKey, now);
+        const read = await this.github.installation(jwt, appId, installationId, now);
+        if (read) return { appId, read };
+      } catch (error: unknown) {
+        if (!(error instanceof ConflictError || error instanceof ServiceUnavailableException))
+          throw error;
+        failure ??= error;
+      }
+    throw (
+      failure ??
+      new InvalidInputError(
+        'github_installation_unknown',
+        'GitHub knows no such installation of this organization’s Apps.',
+      )
+    );
   }
 
   private scoped<T>(
