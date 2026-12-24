@@ -73,3 +73,4 @@ Write the requirement instead. "The backup is at another provider than the host"
 | [0040](0040-mcp-server-in-the-cli.md)                         | An MCP server in the CLI                                        |
 | [0041](0041-cpu-limits-beyond-the-node.md)                    | Placement reserves a quarter of the CPU limit                   |
 | [0042](0042-several-github-apps-per-organization.md)          | Several GitHub Apps per organization                            |
+| [0043](0043-a-server-presents-itself.md)                      | A server presents itself, and an administrator confirms it      |
