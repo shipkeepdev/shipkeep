@@ -635,10 +635,15 @@ Docker stays installed. The installer then runs again as on a new machine.
 
 On every change, in CI, a restore on a new machine as [Back up and restore](#back-up-and-restore) describes it (`deploy/control-plane/restore_real_test.sh`), in Ubuntu 24.04 containers with systemd, with both installers. A server runs an application, and its certificate is renewed after the backup. The control plane's machine is then removed, and another one is installed under the same name. Its restore refuses an archive of another installation and changes nothing, then restores the backup, and the name is pointed to it. The server waits under _Servers to re-adopt_ with the serial of its certificate, and comes back by itself once re-adopted, with the same replica in the same container. A new deployment then succeeds, and the application answers every second throughout. The agent of the new machine then joins the restored installation with `--rejoin`, which takes it as its own, and the lost machine is removed once it shows as down.
 
+With the published artifacts of `v0.1.0-beta.11`, on 24 December 2026:
+
+- The checksums of its files and the attestations were verified. The control plane below went from `0.1.0-beta.10` to `0.1.0-beta.11` with `upgrade.sh`, in 37 seconds in all, and the sites on its servers answered each time they were asked.
+- **An application stays on its server.** The case that failed with `v0.1.0-beta.10`, below, was run again: with two servers able to run it, a test application was redeployed eight times, and stayed on its own each time. The heartbeats of three servers were recorded every 10 seconds.
+
 With the published artifacts of `v0.1.0-beta.10`, on 24 December 2026:
 
 - The checksums of its 16 files and the attestations of the bundle, of both agents and of the CLI were verified. The control plane below went from `0.1.0-beta.9` to `0.1.0-beta.10` with `upgrade.sh`, in 35 seconds in all. The web interface did not answer for part of them, and the sites on its servers answered each time they were asked.
-- **What that showed:** redeployed two minutes later, a test application moved to the other server, though its own was healthy. A server's heartbeats were recorded every 15 seconds, and one reads as suspect from 15 seconds: the deployment fell in the few milliseconds between the two. Fixed in the release after `v0.1.0-beta.10`, where a deployment also waits for a server that is quiet for a moment. Until then, with two servers or more, name an application's server in `scale.placement.nodes`.
+- **What that showed:** redeployed two minutes later, a test application moved to the other server, though its own was healthy. A server's heartbeats were recorded every 15 seconds, and one reads as suspect from 15 seconds: the deployment fell in the few milliseconds between the two. Fixed in `v0.1.0-beta.11`, where a deployment also waits for a server that is quiet for a moment.
 
 With the published artifacts of `v0.1.0-beta.9`, on 23 December 2026:
 

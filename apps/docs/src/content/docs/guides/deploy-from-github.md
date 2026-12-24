@@ -88,7 +88,7 @@ run:
 
 - `build.type` is `dockerfile`, `railpack` or `nixpacks`. Railpack and Nixpacks find out how to build the code themselves, and take no `dockerfile`.
 - `build.context` is the directory the build reads, the repository's root by default. `build.dockerfile` is read inside it, `Dockerfile` by default.
-- `build.target` is the stage of the Dockerfile to build, by the name after `AS` in its `FROM` line. Without it, the last stage is built. It comes with the release after `v0.1.0-beta.10`: earlier ones refuse the field.
+- `build.target` is the stage of the Dockerfile to build, by the name after `AS` in its `FROM` line. Without it, the last stage is built. New in `v0.1.0-beta.11`: earlier releases refuse the field.
 - `build.args` are passed to the build. They are not secrets: their values are in the file.
 - `build.type: image` works too: the application then runs the image the file names, and builds nothing.
 
