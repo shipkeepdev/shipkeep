@@ -81,6 +81,24 @@ describe('production browser serving', () => {
     for (const name of ['private.json', 'arbitrary.sh'])
       await http().get(`/install/${name}`).expect(404);
   });
+  it('serves the installer under a short address too, as text that a browser displays', async () => {
+    await mkdir(join(directory, 'install'));
+    const digest = `0123456789ab${'c'.repeat(52)}`;
+    const script = "#!/usr/bin/env bash\nprintf 'é\\n'\n";
+    await writeFile(join(directory, 'install', `install-${digest}.sh`), script);
+    await start();
+    const short = await http().get('/install/0123456789ab.sh').expect(200);
+    expect(short.text).toBe(script);
+    expect(short.headers['content-type']).toBe('text/plain; charset=utf-8');
+    expect(short.headers['cache-control']).toBe('public, max-age=31536000, immutable');
+    // The whole address stays a download, as it was for the servers that use it.
+    await http()
+      .get(`/install/install-${digest}.sh`)
+      .expect(200)
+      .expect('Content-Type', 'application/octet-stream');
+    for (const name of ['0123456789a.sh', '0123456789ac.sh', 'cccccccccccc.sh'])
+      await http().get(`/install/${name}`).expect(404);
+  });
   it('replaces every nonce in normalized Angular build output', async () => {
     await writeFile(
       join(directory, 'index.html'),

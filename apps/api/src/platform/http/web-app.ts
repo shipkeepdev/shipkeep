@@ -27,6 +27,7 @@ const TYPES: Readonly<Record<string, string>> = {
 };
 const INSTALL_ASSET =
   /^install\/(?:agent-[a-f0-9]{64}\.bin|install-[a-f0-9]{64}\.sh|manifest\.json)$/;
+const INSTALLER = /^install\/install-([a-f0-9]{12})[a-f0-9]{52}\.sh$/;
 const MAX_INSTALL_FILE = 48 * 1024 * 1024;
 const MAX_INSTALL_TOTAL = 100 * 1024 * 1024;
 type Asset = { body: Buffer; type: string; etag: string; immutable: boolean };
@@ -103,14 +104,19 @@ export async function installWebApp(app: INestApplication, directory: string): P
         } finally {
           await file.close();
         }
-        assets.set(`/${name}`, {
+        const asset = {
           body,
           type,
           etag: `"${createHash('sha256').update(body).digest('hex')}"`,
           immutable:
             (installer && name !== 'install/manifest.json') ||
             /^(?:main|chunk|styles|polyfills)-[A-Za-z0-9_-]{8,}\.(?:js|css)$/.test(name),
-        });
+        };
+        assets.set(`/${name}`, asset);
+        // The address the command of a pairing shows (ADR 0043): short, and a browser displays what
+        // it leads to. The command checks the whole checksum.
+        const short = INSTALLER.exec(name)?.[1];
+        if (short) assets.set(`/install/${short}.sh`, { ...asset, type: 'text/plain' });
       }
     };
     await walk('', 0);
