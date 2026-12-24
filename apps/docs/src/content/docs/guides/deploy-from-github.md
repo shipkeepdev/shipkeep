@@ -21,11 +21,26 @@ GitHub is the only Git provider for now. GitLab, Gitea and Bitbucket are planned
 
 ## 1. Connect GitHub
 
-Each organization has its own private GitHub App, which reads only the repositories you install it on. It asks GitHub to read and write the repositories' contents (to read `shipkeep.yml` and write changes back), to open pull requests and to set commit statuses, and it receives their pushes.
+An organization has a private GitHub App for each GitHub account it deploys from. The App reads only the repositories you install it on. It asks GitHub to read and write the repositories' contents (to read `shipkeep.yml` and write changes back), to open pull requests and to set commit statuses, and it receives their pushes.
 
-1. Open **Integrations**. Under **GitHub App**, choose where GitHub creates it: **My GitHub account**, or **A GitHub organization**, whose name you give.
+1. Open **Integrations**. Under **Connect a GitHub account**, choose where GitHub creates the App: **My GitHub account**, or **A GitHub organization**, whose name you give.
 2. Select **Create the GitHub App**, and confirm on GitHub. GitHub then sends you back to Shipkeep, which keeps the App's keys encrypted.
-3. Select **Install on repositories**, and choose on GitHub the repositories to deploy from. They then appear under **Repositories**.
+3. Select **Install on repositories**, and choose on GitHub the repositories to deploy from. They then appear under the account.
+
+### Another GitHub account
+
+New after `v0.1.0-beta.11`: before it, an organization had one App, so all its repositories had to belong to one GitHub account.
+
+Select **Connect another GitHub account** and follow the same steps, signed in to GitHub with that account. An organization can have 10. When you choose a repository to deploy, those of every account are listed together.
+
+If the account belongs to a colleague, make them an owner in **Members & access**: they then connect it themselves. Only owners add, replace or remove an App.
+
+### Replace or remove an App
+
+Select **Manage** on the account's row. Both ask for the App's name, and list the applications they concern. Those keep running, but stop following their repositories.
+
+- **Replace** is for an App deleted on GitHub, or whose key may be known to someone else. GitHub creates a new one on the same account or another. Install it, then connect the applications again, on the same page.
+- **Remove** erases the App's key and secrets from Shipkeep. The App itself stays on GitHub, where you delete it in its settings.
 
 ## 2. Choose the repository
 

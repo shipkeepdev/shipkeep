@@ -128,6 +128,12 @@ describe('GitHub in Chromium', () => {
   }
   /** What github.com does when the browser goes there: each visit, and where it sends it back. */
   const visits: string[] = [];
+  /** Who is signed in on GitHub, and the repositories they choose there. */
+  let account: { login: string; type: 'User' | 'Organization'; repositories: number[] } = {
+    login: 'acme-corp',
+    type: 'Organization',
+    repositories: [501],
+  };
   let installed: { id: number; event: StandInDelivery } | undefined;
   const githubCom = async (page: Page) => {
     await page.route('https://github.com/**', async (route) => {
@@ -137,10 +143,11 @@ describe('GitHub in Chromium', () => {
       let location: string;
       if (request.method() === 'POST') {
         const manifest = new URLSearchParams(request.postData() ?? '').get('manifest') ?? '';
-        location = standIn.register(manifest, url.searchParams.get('state') ?? '');
+        location = standIn.register(manifest, url.searchParams.get('state') ?? '', account.login);
       } else {
         // The owner chooses the repository and confirms, on GitHub's own page.
-        const installation = standIn.install(standIn.app().id, [501]);
+        const { repositories, ...on } = account;
+        const installation = standIn.install(standIn.app().id, repositories, on);
         installed = installation;
         ({ location } = installation);
       }
@@ -178,13 +185,19 @@ describe('GitHub in Chromium', () => {
 
     await githubCom(owner);
     integrations = `/orgs/${organizationId}/integrations`;
+    // Left while it still reads, the page before takes the connections the next one was to use.
+    await owner.waitForLoadState('networkidle');
     await owner.goto(integrations);
     await owner.getByRole('button', { name: 'Create the GitHub App', exact: true }).click();
-    await owner.waitForURL(`**${integrations}?connected=github`);
+    await owner.waitForURL(`**${integrations}?app=*`);
+    expect(new URL(owner.url()).searchParams.get('app')).toBe(String(standIn.app().id));
     expect(visits).toEqual(['POST /settings/apps/new']);
     expect(standIn.app().name).toMatch(/^Shipkeep acme /);
-    await owner.getByText('On the GitHub account acme-corp', { exact: true }).waitFor();
-    await owner.getByText('No repository yet', { exact: false }).waitFor();
+    // It opens on the account just connected, which has one step left.
+    const connected = owner.getByRole('group', { name: 'acme-corp', exact: true });
+    await connected.getByText('Not installed yet', { exact: true }).waitFor();
+    await connected.getByText('One step is left', { exact: false }).waitFor();
+    await accessible(owner);
 
     // The owner installs the App. GitHub sends them back without a code (#844), and its event is
     // late: the page says what GitHub answers, and the repository is there.
@@ -355,6 +368,60 @@ describe('GitHub in Chromium', () => {
     // It reads its repository again.
     await owner.goto(`${application}?tab=config&section=yml`);
     await owner.getByText('The application runs this file, at commit aaaaaaa.').waitFor();
+    expect(problems).toEqual([]);
+  });
+
+  // ADR 0042: a colleague's repositories are on their own GitHub account.
+  it('connects a second GitHub account beside the first, then removes it with its name typed', async () => {
+    standIn.repositories.set(601, {
+      id: 601,
+      fullName: 'octocat/blog',
+      branches: { main: HEAD },
+      files: {},
+    });
+    account = { login: 'octocat', type: 'User', repositories: [601] };
+    await owner.goto(integrations);
+    await owner
+      .getByRole('button', { name: 'Connect another GitHub account', exact: true })
+      .click();
+    await owner.getByText('An account that belongs to someone else?', { exact: false }).waitFor();
+    await accessible(owner);
+    await owner.getByRole('button', { name: 'Create the GitHub App', exact: true }).click();
+    const second = owner.getByRole('group', { name: 'octocat', exact: true });
+    await second.getByRole('link', { name: 'Install on repositories', exact: true }).click();
+    await owner.getByText('Installed on octocat', { exact: true }).waitFor();
+    await owner.getByRole('link', { name: 'Back to the integrations', exact: true }).click();
+
+    const first = owner.getByRole('group', { name: 'acme-corp', exact: true });
+    await first.getByText('Connected', { exact: true }).waitFor();
+    await first.getByText('1 application').waitFor();
+    await second.getByText('no application').waitFor();
+    await second.getByRole('button', { name: 'Manage octocat', exact: true }).click();
+    await second.getByText('octocat/blog', { exact: true }).waitFor();
+    await accessible(owner);
+
+    // Both accounts are offered when a repository is chosen.
+    await owner.goto(integrations.replace('integrations', 'new/repository'));
+    await owner.getByRole('link', { name: 'octocat/blog', exact: true }).waitFor();
+    await owner.getByRole('link', { name: 'acme-corp/billing', exact: true }).waitFor();
+
+    await owner.goto(integrations);
+    await second.getByRole('button', { name: 'Manage octocat', exact: true }).click();
+    await second.getByRole('button', { name: 'Remove', exact: true }).click();
+    await second.getByText('No application is deployed from its repositories.').waitFor();
+    await accessible(owner);
+    const { name, slug } = standIn.app();
+    await owner.locator('#confirm-name').fill(name);
+    await owner.getByRole('button', { name: 'Remove the App', exact: true }).click();
+    await owner.getByText(`${name} is removed from Shipkeep.`, { exact: false }).waitFor();
+    expect(
+      await owner
+        .getByRole('link', { name: 'Open the App on GitHub', exact: true })
+        .getAttribute('href'),
+    ).toBe(`https://github.com/apps/${slug}`);
+    expect(await second.count()).toBe(0);
+    await first.getByText('Connected', { exact: true }).waitFor();
+    await accessible(owner);
     expect(problems).toEqual([]);
   });
 });

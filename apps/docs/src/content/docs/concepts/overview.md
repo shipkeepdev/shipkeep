@@ -5,7 +5,7 @@ description: Organizations, projects, environments, servers, applications, relea
 
 ## Where things live
 
-- **Organization**: the top level. It owns its members, its projects, its servers and its GitHub App. You belong to one or more organizations, each with a role.
+- **Organization**: the top level. It owns its members, its projects, its servers and its GitHub Apps. You belong to one or more organizations, each with a role.
 - **Project**: a group of environments for one product or one client. Its settings say how a change to a repository's `shipkeep.yml`, made in the web UI, reaches the repository: a pull request by default, or a commit.
 - **Environment**: an isolated target inside a project, such as `production` or `staging`. It has its own applications, secrets and domains. A protected environment accepts deployments from administrators only, and a push to GitHub does not deploy there by itself.
 - **Server**: a machine you own that runs the Shipkeep agent, enrolled in one organization. The control plane places applications on the servers that have room for them, and a server builds the images of the applications it runs.
@@ -65,7 +65,7 @@ Secrets are set per environment, by name, and are write-only: nobody reads a val
 ## Roles and safety
 
 - Organization roles are `owner`, `admin` and `member`. Members get `admin`, `developer` or `viewer` on a project or an environment. [People and roles](/guides/people-and-roles/) says what each one may do.
-- Only an owner connects the organization's GitHub App.
+- Only an owner connects a GitHub account, or removes one.
 - Every change is recorded in the audit log, with who made it.
 - Anything destructive, such as deleting an application or removing a server, asks you to confirm it by typing its name.
 - [API tokens](/guides/account-and-tokens/#create-an-api-token) carry scopes, which can only narrow what their owner may do.

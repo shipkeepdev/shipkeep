@@ -171,7 +171,7 @@ describe('deploying a repository in Chromium', () => {
     });
     await owner.getByRole('link', { name: 'Connect GitHub', exact: true }).click();
     await owner.getByRole('button', { name: 'Create the GitHub App', exact: true }).click();
-    await owner.waitForURL(`**/integrations?connected=github`);
+    await owner.waitForURL('**/integrations?app=*');
     const work = fixture.app.get(PrismaUnitOfWork);
     const now = new Date();
     await work.runTenant(organizationId, async () =>
