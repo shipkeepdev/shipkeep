@@ -42,6 +42,8 @@ var failureTexts = withPortTexts(withControlPlaneTexts(withTransferTexts(map[str
 	docker.CauseImageNotFound:       "image not found in the registry",
 	docker.CauseRegistryUnreachable: "registry unreachable from the server",
 	docker.CauseRegistryUntrusted:   "registry certificate not trusted by the server",
+	docker.CauseRegistryRateLimited: "registry pull limit reached",
+	docker.CauseRegistryUnavailable: "registry answered with a server error",
 	docker.CauseDiskFull:            "no space left on the server",
 	causeCommandNotFound:            "the container's command is not in its image",
 	causeCommandNotExecutable:       "the container's command is not executable",

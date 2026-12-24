@@ -52,6 +52,8 @@ describe('summarizeAction', () => {
       'image not found in the registry': 'image_not_found',
       'registry unreachable from the server': 'registry_unreachable',
       'registry certificate not trusted by the server': 'registry_untrusted',
+      'registry pull limit reached': 'registry_rate_limited',
+      'registry answered with a server error': 'registry_unavailable',
       'no space left on the server': 'disk_full',
       "the server's Docker does not go through its egress proxy": 'egress_unguarded',
       'a container with this name already exists on the server': 'container_name_taken',

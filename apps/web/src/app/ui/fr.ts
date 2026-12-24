@@ -1820,6 +1820,10 @@ export const FR: Readonly<Record<string, string>> = {
     "Le serveur a refusé de récupérer l'image : son démon Docker ne passe pas par le proxy de sortie de Shipkeep, qui empêche un registre d'atteindre le réseau du serveur lui-même. Relancez l'installeur du serveur avec --migrate yes pour le rétablir.",
   'The server could not pull the image: its disk is full.':
     "Le serveur n'a pas pu récupérer l'image : son disque est plein.",
+  'The server could not pull the image: the registry answered with an error of its own. Try again in a few minutes.':
+    "Le serveur n'a pas pu récupérer l'image : le registre a répondu par une erreur de son côté. Réessayez dans quelques minutes.",
+  'The server could not pull the image: the registry limits how many pulls it accepts, and this server reached the limit. Wait, then try again.':
+    "Le serveur n'a pas pu récupérer l'image : le registre limite le nombre de téléchargements qu'il accepte, et ce serveur a atteint la limite. Attendez, puis réessayez.",
   'The server could not pull the image: the registry does not have it.':
     "Le serveur n'a pas pu récupérer l'image : le registre ne l'a pas.",
   'The server could not pull the image: the registry refused it. The image is private, the stored credentials are wrong, or it does not exist.':
@@ -2238,6 +2242,8 @@ export const FR: Readonly<Record<string, string>> = {
     "Une réplique n'est pas devenue saine : le chemin de son contrôle de santé a répondu avec un statut 5xx. Ses journaux, sur la page de son application, disent pourquoi.",
   'A replica could not be checked: its image exposes no single port. Set run.port in shipkeep.yml.':
     "Une réplique n'a pas pu être contrôlée : son image n'expose pas un seul port. Indiquez run.port dans shipkeep.yml.",
+  'registry error': 'erreur du registre',
+  'registry pull limit reached': 'limite de téléchargements du registre atteinte',
   'registry unreachable': 'registre injoignable',
   releasing: 'release',
   removed: 'retiré',

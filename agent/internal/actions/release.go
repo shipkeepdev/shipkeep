@@ -102,6 +102,9 @@ func releaseTask(engine Engine, req *agentv1.ActionRequest, workloads Workloads,
 				if err := onRoutedNetwork(ctx, engine, &config); err != nil {
 					return journal.Outcome{}, err
 				}
+				if err := inSlice(ctx, engine, &config); err != nil {
+					return journal.Outcome{}, err
+				}
 				id, err := engine.CreateContainer(ctx, name, config)
 				if err != nil {
 					return journal.Outcome{}, fmt.Errorf("create release task: %w", err)

@@ -52,6 +52,9 @@ type fakeEngine struct {
 	// proxies are what the daemon reports; the egress proxy by default (ADR 0023).
 	proxies    docker.Proxies
 	proxiesErr error
+	// cgroupDriver is what the daemon reports; empty, as a daemon that does not say.
+	cgroupDriver    string
+	cgroupDriverErr error
 
 	// output is what a container printed, which FollowLogs sends from since on.
 	output []docker.LogLine
@@ -121,6 +124,12 @@ func (f *fakeEngine) Proxies(context.Context) (docker.Proxies, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.proxies, f.proxiesErr
+}
+
+func (f *fakeEngine) CgroupDriver(context.Context) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.cgroupDriver, f.cgroupDriverErr
 }
 
 func (f *fakeEngine) NetworkByName(_ context.Context, name string) (docker.Network, error) {
@@ -524,6 +533,8 @@ func TestFailedPullReportsItsCauseAsAFixedText(t *testing.T) {
 		docker.CauseImageNotFound:       "image not found in the registry",
 		docker.CauseRegistryUnreachable: "registry unreachable from the server",
 		docker.CauseRegistryUntrusted:   "registry certificate not trusted by the server",
+		docker.CauseRegistryRateLimited: "registry pull limit reached",
+		docker.CauseRegistryUnavailable: "registry answered with a server error",
 		docker.CauseDiskFull:            "no space left on the server",
 		// Not a cause this agent lists, or not a code at all: the generic text.
 		"made_up_cause":                  errFailed,

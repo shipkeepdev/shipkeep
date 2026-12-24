@@ -35,6 +35,7 @@ type Engine interface {
 	ImageUsed(ctx context.Context, id string) (bool, error)
 	RemoveImage(ctx context.Context, ref string) error
 	Proxies(ctx context.Context) (docker.Proxies, error)
+	CgroupDriver(ctx context.Context) (string, error)
 	Container(ctx context.Context, ref string) (docker.Container, error)
 	CreateContainer(ctx context.Context, name string, config docker.ContainerConfig) (string, error)
 	StartContainer(ctx context.Context, id string) error
@@ -109,10 +110,32 @@ type handlerOptions struct {
 // in a slice whose memory the installer limits, and first in the kernel's kill order. The values
 // come from the agent's local configuration, never from the control plane.
 type Workloads struct {
-	// Slice is the systemd slice of every container the agent creates; empty keeps Docker's default.
+	// Slice is the systemd slice of every container the agent creates; empty takes workloadsSlice.
 	Slice string
 	// OOMScoreAdj is the containers' oom_score_adj; nil keeps the kernel's default.
 	OOMScoreAdj *int
+}
+
+// workloadsSlice holds the containers of a server whose configuration names no slice. Together they
+// then weigh as much CPU as the system's services, Caddy and the agent among them, where each
+// container used to weigh as much as Caddy (ADR 0041). Its dash makes it a child of shipkeep.slice,
+// Docker's own: systemd makes both without a unit, with the default weight and no limit.
+const workloadsSlice = "shipkeep-workloads.slice"
+
+// inSlice puts a container in the workloads' slice just before it is created, unless its
+// configuration names one. With the cgroupfs driver a parent is a plain path: Docker's default stays.
+func inSlice(ctx context.Context, engine Engine, config *docker.ContainerConfig) error {
+	if config.HostConfig.CgroupParent != "" {
+		return nil
+	}
+	driver, err := engine.CgroupDriver(ctx)
+	if err != nil {
+		return fmt.Errorf("read the daemon's cgroup driver: %w", err)
+	}
+	if driver == "systemd" {
+		config.HostConfig.CgroupParent = workloadsSlice
+	}
+	return nil
 }
 
 // WithWorkloads creates every application and release-task container under w.

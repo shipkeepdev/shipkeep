@@ -185,6 +185,26 @@ func TestLogsSayWhatWasNotKept(t *testing.T) {
 	}
 }
 
+// An empty answer says so, apart from the lines a script reads, and how to look further.
+func TestLogsSayThatThereIsNoLine(t *testing.T) {
+	t.Parallel()
+	for want, args := range map[string][]string{
+		"No line in the last 1h. --since looks further back, up to 720h.\n":            logsArgs(),
+		"No line in the last 720h.\n":                                                  logsArgs("--since", "720h"),
+		"No line matches in the last 1h30m. --since looks further back, up to 720h.\n": logsArgs("--since", "90m", "--text", "boom"),
+	} {
+		h, _, ctx := logsServer(t, logsOf())
+		if code := h.app.Run(ctx, args); code != 0 || h.out.String() != "" || h.err.String() != want {
+			t.Fatalf("exit %d, stdout %q, stderr %q, want %q", code, h.out, h.err, want)
+		}
+	}
+	// A follow waits for the first line instead.
+	h, _, ctx := logsServer(t, logsOf(), logsOf())
+	if code := h.app.Run(ctx, logsArgs("--follow")); code != 0 || strings.Contains(h.err.String(), "No line") {
+		t.Fatalf("exit %d, stderr %q", code, h.err)
+	}
+}
+
 func TestDatabaseLogsAreShown(t *testing.T) {
 	t.Parallel()
 	h, _, ctx := logsServer(t, logsOf(aLine("2026-12-22T10:00:00.000000000Z", "LOG:  ready")))

@@ -42,5 +42,23 @@ Allocations store the limits, as before. The factor applies when they are added 
 - With the defaults, memory decides how many applications a server takes: 512 MiB each.
 - When many containers are busy at once, they share the CPU and all slow down. Before, limits that added up to the server's CPU prevented this between applications. A deployment that starts too slowly for its deadline because of it fails (two minutes, plus `run.healthcheck.start_period`). The previous release then keeps serving, or starts again with `deploy.strategy: recreate`.
 - On a single machine, the control plane keeps its priority: its slice has twice the CPU weight of the applications' (ADR 0021).
-- On another server, the agent, Caddy and each container have the same CPU weight. The agent and Caddy need little CPU and get their turn, but a server where many containers are busy also routes more slowly. A higher weight for the two, or capacity kept back for them, stays open in `docs/SPEC.md`.
+- On another server, the agent, Caddy and each container have the same CPU weight. The agent and Caddy need little CPU and get their turn, but a server where many containers are busy also routes more slowly. See the update below.
 - An application that needs a CPU to itself cannot reserve one. It goes on a server of its own, with `scale.placement.nodes`.
+
+## Update, 2026-12-23: the applications share one slice on every server (#953)
+
+On a server with three CPUs, 20 containers that use all they can and Caddy as the installer runs it, 40 connections at a time ask Caddy for a page over HTTPS, each with a new connection:
+
+| Setting                                           | Requests per second | Median | 99th percentile |
+| ------------------------------------------------- | ------------------- | ------ | --------------- |
+| No busy container                                 | 414                 | 91 ms  | 162 ms          |
+| As before: each container weighs as much as Caddy | 76                  | 481 ms | 1009 ms         |
+| Every container in `shipkeep-workloads.slice`     | 298                 | 131 ms | 183 ms          |
+| Each container with a quarter of the weight       | 189                 | 193 ms | 434 ms          |
+| `CPUWeight=1000` for Caddy                        | 380                 | 101 ms | 185 ms          |
+
+One request at a time takes 1 to 2 ms in every case: only a proxy that needs CPU itself waits for it.
+
+**The agent creates every container in `shipkeep-workloads.slice`,** the slice that ADR 0021 gave the single machine. It is a child of `shipkeep.slice`, Docker's own, so all the applications together weigh as much as the system's services. Without the installer's unit, systemd makes the slice with the default weight and no memory limit. With Docker's `cgroupfs` driver a parent is not a slice, and nothing changes.
+
+It needs no change on the server itself: it arrives with the agent, and each application moves at its next deployment. A higher weight for Caddy does slightly better but only reaches new installations, since the units are the installer's. It can still be added.
