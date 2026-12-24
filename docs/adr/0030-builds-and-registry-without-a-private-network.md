@@ -8,6 +8,7 @@
 - Amended: 2026-12-20, servers remove the images nothing needs (issue #217)
 - Amended: 2026-12-20, a rollback to an image the registry no longer holds is refused before it starts (issue #729)
 - Amended: 2026-12-23, a rollback names its image again when retention removed its tag (issue #888)
+- Amended: 2026-12-24, a Dockerfile build can name its stage
 
 ## Context
 
@@ -42,7 +43,7 @@ What changes is the network. ADR 0023's kernel rule only keeps loopback away, an
 
 The three of ADR 0012:
 
-- **`dockerfile`**: BuildKit's own frontend. A Dockerfile's `# syntax=` can name the official Dockerfile frontend (`docker/dockerfile:…`) or Railpack's (`ghcr.io/railwayapp/railpack-frontend:…`), the only two gateway frontends the builder allows (`allowedRepositories`): naming any other refuses the build (#544).
+- **`dockerfile`**: BuildKit's own frontend. A Dockerfile's `# syntax=` can name the official Dockerfile frontend (`docker/dockerfile:…`) or Railpack's (`ghcr.io/railwayapp/railpack-frontend:…`), the only two gateway frontends the builder allows (`allowedRepositories`): naming any other refuses the build (#544). `build.target` names the stage to build, for a Dockerfile that makes several images, as repositories with several applications do; without it, the last stage is built. It reaches the agent as `BuildImage.dockerfile_stage`, and is only a name: it chooses among what the Dockerfile already says, so it opens nothing that a Dockerfile could not do. An agent that does not know the field would build another image without a word, so the control plane refuses the deployment instead.
 - **`railpack`**: Railpack (MIT) writes its plan in a container, and BuildKit builds it with Railpack's frontend image. That frontend reads the repository and the plan only from directories the build's client serves, never from a source BuildKit fetched. So BuildKit fetches the repository and writes it, with the plan, to a directory of the agent's on the server (mode 0700, under its state directory); the agent serves both to the frontend through the build's session, without the Git token, and deletes them after the build. One build runs at a time on a server (ADR 0032), so a Railpack build first deletes whatever an interrupted one left. The build arguments reach it as build secrets, Railpack's way of passing them: they are not in the image. They are not secret values (`shipkeep.yml` says so), and may show in the build output, as any build argument.
 - **`nixpacks`**: Nixpacks (MIT) writes its Dockerfile in a container, without network, and BuildKit builds it over the repository with the Dockerfile frontend. Nixpacks writes no plan file: the build arguments it would pass to `docker build` are read from the script it writes beside its Dockerfile, keeping only environment variable names and never BuildKit's own (`BUILDKIT_…`). It declares the application's arguments in its Dockerfile, which also sets them in the image's environment.
 
@@ -96,7 +97,7 @@ The build's output goes through the log stream of ADR 0029, under the deployment
 - An image that a server had before Shipkeep asked for it, pulled by digest and without a tag, cannot be told from one that Shipkeep pulled. It goes like one once nothing needs it.
 - A server that cannot reach the control plane cannot pull a new image. Running workloads keep running, as they do with any other registry (CLAUDE.md rule 10).
 - A Railpack build keeps a copy of the repository while it runs, outside BuildKit's own cache bounds but on the builds' filesystem.
-- `actions.proto` is unchanged for builds: `BuildImage` already has `push_credentials`, `git_token`, `build_type` and limits, and `PullImage` has its credentials.
+- `actions.proto` was unchanged for builds at first, and `BuildImage` has gained `dockerfile_stage` since: it already had `push_credentials`, `git_token`, `build_type` and limits, and `PullImage` has its credentials.
 - The control plane publishes one more endpoint, the registry's token endpoint, which takes only action credentials.
 
 ## Alternatives considered
