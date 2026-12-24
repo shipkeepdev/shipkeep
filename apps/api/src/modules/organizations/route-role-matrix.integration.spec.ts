@@ -98,7 +98,8 @@ describe('registered tenant routes for every role', () => {
       .replace(':projectId', fixture.projectId)
       .replace(':environmentId', fixture.environmentId)
       .replace(':membershipId', fixture.actors.member.membershipId)
-      .replace(':nodeId', nodeId)
+      // Asking whether a server answers from the internet accepts no body, and would call out.
+      .replace(':nodeId', route.path.endsWith('/reachability') ? 'invalid' : nodeId)
       .replace(':volumeId', route.method === 'POST' ? 'invalid' : volumeId)
       .replace(':applicationId', route.method === 'POST' ? 'invalid' : applicationId)
       .replace(':databaseId', route.method === 'POST' ? 'invalid' : databaseId)
