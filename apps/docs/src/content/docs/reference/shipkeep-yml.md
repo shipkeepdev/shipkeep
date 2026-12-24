@@ -73,7 +73,7 @@ Path of the Dockerfile inside build.context, with the same characters as build.c
 
 Stage of the Dockerfile to build, by its name after `AS`. Its last stage by default.
 
-> Dockerfile builds only. For a Dockerfile that makes several images, one per application: each `shipkeep.yml` names its stage. The server that builds needs an agent newer than `v0.1.0-beta.10`: with an older one, the deployment stops before its build and says so.
+> Dockerfile builds only. For a Dockerfile that makes several images, one per application: each `shipkeep.yml` names its stage. It comes with the release after `v0.1.0-beta.10`: earlier ones refuse the field. The server that builds needs an agent of that release too: with an older one, the deployment stops before its build and says so.
 
 ### `build.args`
 

@@ -32,7 +32,7 @@ const NOTES = {
   'build.dockerfile':
     'Dockerfile builds only: Railpack and Nixpacks write their own, and the schema refuses this field with them. The same limits as `build.context`: `.docker/Dockerfile` is refused.',
   'build.target':
-    'Dockerfile builds only. For a Dockerfile that makes several images, one per application: each `shipkeep.yml` names its stage. The server that builds needs an agent newer than `v0.1.0-beta.10`: with an older one, the deployment stops before its build and says so.',
+    'Dockerfile builds only. For a Dockerfile that makes several images, one per application: each `shipkeep.yml` names its stage. It comes with the release after `v0.1.0-beta.10`: earlier ones refuse the field. The server that builds needs an agent of that release too: with an older one, the deployment stops before its build and says so.',
   'build.args':
     "Passed to the build. Railpack reads them as build secrets; Nixpacks also sets them in the image's environment, where the running container sees them. Names starting with `BUILDKIT_` are refused: they are BuildKit's own settings.",
   'run.healthcheck':
