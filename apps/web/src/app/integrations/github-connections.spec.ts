@@ -47,16 +47,25 @@ describe('the applications to connect again', () => {
       await fixture.whenStable();
     };
     const connect = async (name: string) => {
-      (fixture.nativeElement as HTMLElement)
-        .querySelector<HTMLButtonElement>(`button[aria-label="Connect ${name} again"]`)
-        ?.click();
-      await fixture.whenStable();
+      const reads = answers.length;
+      const button = () =>
+        (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>(
+          `button[aria-label="Connect ${name} again"]`,
+        );
+      // One at a time: the button waits for the connection before it.
+      await vi.waitFor(() => {
+        fixture.detectChanges();
+        expect(button()?.disabled).toBe(false);
+      });
+      button()?.click();
+      await vi.waitFor(() => {
+        expect(answers).toHaveLength(reads + 1);
+      });
     };
     await fixture.whenStable();
     await settle(0, false, false);
     await connect('billing');
     await connect('blog');
-    expect(answers).toHaveLength(3);
 
     await settle(2, true, true);
     await settle(1, true, false);
