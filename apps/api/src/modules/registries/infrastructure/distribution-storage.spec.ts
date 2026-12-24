@@ -116,7 +116,7 @@ describe('the registry as retention reads it (ADR 0030)', () => {
   });
 
   /** A registry that holds one manifest by its digest, and `tags`, and takes a manifest put. */
-  function holding(tags: Record<string, string>, put = 201) {
+  function holding(tags: Record<string, string | undefined>, put = 201) {
     const manifest = JSON.stringify({ schemaVersion: 2, layers: [{ size: 1 }] });
     const digest = `sha256:${createHash('sha256').update(manifest).digest('hex')}`;
     const type = 'application/vnd.oci.image.manifest.v1+json';
