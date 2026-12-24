@@ -32,7 +32,7 @@
           <h2 id="connect-title" class="card-title">{{ 'Connect GitHub first' | t }}</h2>
           <p class="mt-1.5 text-[13px] leading-normal text-mute2">
             {{
-              'An owner creates the GitHub App of the organization, once. It then reads only the repositories you give it access to.'
+              'An owner connects a GitHub account, once. Shipkeep then reads only the repositories you give it access to.'
                 | t
             }}
           </p>
@@ -43,7 +43,7 @@
       </section>
     }
     @default {
-      @if (store.app(); as app) {
+      @if (store.apps().length) {
         @if (store.listing(); as listing) {
           @if (store.repository(); as repository) {
             <section class="card px-5 py-4" [attr.aria-label]="'Repository' | t">
@@ -406,10 +406,17 @@
           } @else {
             @if (unreachable()) {
               <div class="alert" role="alert">
-                {{ 'The GitHub App does not reach this repository: choose another one.' | t }}
+                {{
+                  'No GitHub App of the organization reaches this repository: choose another one.'
+                    | t
+                }}
               </div>
             }
-            <sk-repository-picker [app]="app" [listing]="listing" />
+            <sk-repository-picker
+              [organizationId]="organizationId()"
+              [apps]="store.apps()"
+              [listing]="listing"
+            />
           }
         }
       }

@@ -89,7 +89,7 @@ describe('the page GitHub sends an owner back to', () => {
       expect(page.api.checkInstallation).not.toHaveBeenCalled();
       expect(page.navigate).toHaveBeenCalledWith(['/orgs', ORG, 'integrations'], {
         replaceUrl: true,
-        queryParams: { connected: 'github' },
+        queryParams: { app: app.appId },
       });
     });
 

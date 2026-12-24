@@ -17,7 +17,7 @@ export interface FirstStartRead {
   readonly applications: number | null;
   /** Whether any application served once; null when that could not be read. */
   readonly deployed: boolean | null;
-  /** The organization has its GitHub App; false when that could not be read. */
+  /** The organization has a GitHub App; false when that could not be read. */
   readonly github: boolean;
 }
 
@@ -47,10 +47,10 @@ export class FirstStartStore {
   async load(organizationId: string): Promise<void> {
     const revision = ++this.revision;
     this.loading.set(true);
-    const [nodes, applications, app] = await Promise.allSettled([
+    const [nodes, applications, apps] = await Promise.allSettled([
       this.fleet.nodes(organizationId),
       this.applications(organizationId),
-      this.integrations.app(organizationId),
+      this.integrations.apps(organizationId),
     ]);
     const deployed =
       applications.status === 'fulfilled'
@@ -64,7 +64,7 @@ export class FirstStartStore {
       readyServers: servers?.filter((node) => node.status === 'ready').length ?? 0,
       applications: applications.status === 'fulfilled' ? applications.value.length : null,
       deployed,
-      github: app.status === 'fulfilled' && app.value !== null,
+      github: apps.status === 'fulfilled' && apps.value.length > 0,
     });
     this.loading.set(false);
   }

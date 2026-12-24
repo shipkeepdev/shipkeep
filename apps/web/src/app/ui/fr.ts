@@ -2600,34 +2600,76 @@ export const FR: Readonly<Record<string, string>> = {
   'You no longer have access to this container.': 'Vous n’avez plus accès à ce conteneur.',
   'The control plane restarted: the session was closed.':
     'Le control plane a redémarré : la session a été fermée.',
-  'A private GitHub App of this organization: it sends signed pushes and reads only the repositories you install it on.':
-    'Une App GitHub privée de cette organisation : elle envoie des pushs signés et ne lit que les dépôts sur lesquels vous l’installez.',
+  'One private GitHub App for each GitHub account you deploy from. It reads only the repositories you install it on, and tells Shipkeep of their pushes.':
+    'Une App GitHub privée pour chaque compte GitHub depuis lequel vous déployez. Elle ne lit que les dépôts sur lesquels vous l’installez, et prévient Shipkeep de leurs pushs.',
+  '{name} is removed from Shipkeep. It is still on GitHub: delete it there, in its settings.':
+    '{name} est retirée de Shipkeep. Elle existe encore sur GitHub : supprimez-la là-bas, dans ses paramètres.',
+  'GitHub account': 'Compte GitHub',
+  'no application': 'aucune application',
+  'Not installed yet': 'Pas encore installée',
+  'Suspended on GitHub': 'Suspendue sur GitHub',
+  'GitHub does not answer': 'GitHub ne répond pas',
+  'Not checked': 'Non vérifiée',
+  'Checking…': 'Vérification…',
+  'One step is left: choose on GitHub the repositories this App may read.':
+    'Il reste une étape : choisir sur GitHub les dépôts que cette App peut lire.',
+  'connected on {date}': 'connectée le {date}',
+  'None is deployed from its repositories.': 'Aucune n’est déployée depuis ses dépôts.',
+  'They could not all be read.': 'Elles n’ont pas toutes pu être lues.',
+  'They could not be read.': 'Ils n’ont pas pu être lus.',
+  'Choose repositories': 'Choisir des dépôts',
+  'GitHub refuses this App, or did not answer. If the App was deleted on GitHub, replace it or remove it here.':
+    'GitHub refuse cette App, ou n’a pas répondu. Si l’App a été supprimée sur GitHub, remplacez-la ou retirez-la ici.',
+  'Remove {name}?': 'Retirer {name} ?',
+  'Remove the App': 'Retirer l’App',
+  'Shipkeep erases its key and its secrets, and no longer reaches the repositories of {account}.':
+    'Shipkeep efface sa clé et ses secrets, et n’atteint plus les dépôts de {account}.',
+  'Applications deployed from its repositories stop following them.':
+    'Les applications déployées depuis ses dépôts cessent de les suivre.',
+  'These stop following their repository:': 'Celles-ci cessent de suivre leur dépôt :',
+  'No application is deployed from its repositories.':
+    'Aucune application n’est déployée depuis ses dépôts.',
+  'The App stays on GitHub: delete it there afterwards.':
+    'L’App reste sur GitHub : supprimez-la là-bas ensuite.',
+  'Connect a GitHub account': 'Connecter un compte GitHub',
+  'Connect another GitHub account': 'Connecter un autre compte GitHub',
+  'GitHub creates an App on that account, private to it, in about a minute. You then choose the repositories it may read.':
+    'GitHub crée une App sur ce compte, privée, en une minute environ. Vous choisissez ensuite les dépôts qu’elle peut lire.',
+  'The one you are signed in to on GitHub.': 'Celui auquel vous êtes connecté sur GitHub.',
+  'One you own on GitHub.': 'Une organisation qui vous appartient sur GitHub.',
+  'An account that belongs to someone else? They connect it themselves, once they are an owner of this organization.':
+    'Le compte de quelqu’un d’autre ? Cette personne le connecte elle-même, une fois propriétaire de cette organisation.',
+  'No GitHub account yet. An owner of the organization connects one.':
+    'Aucun compte GitHub pour l’instant. Un propriétaire de l’organisation en connecte un.',
+  'This organization already has 10 GitHub Apps. Remove one first.':
+    'Cette organisation a déjà 10 Apps GitHub. Retirez-en une d’abord.',
+  'GitHub knows no such installation of this organization’s Apps. If the App was deleted on GitHub, replace it from the integrations.':
+    'GitHub ne connaît pas cette installation parmi les Apps de cette organisation. Si l’App a été supprimée sur GitHub, remplacez-la depuis les intégrations.',
+  'This GitHub App was just replaced or removed. Install the one in place.':
+    'Cette App GitHub vient d’être remplacée ou retirée. Installez celle qui est en place.',
+  'An owner connects a GitHub account, once. Shipkeep then reads only the repositories you give it access to.':
+    'Un propriétaire connecte un compte GitHub, une seule fois. Shipkeep ne lit ensuite que les dépôts auxquels vous lui donnez accès.',
+  'No GitHub App of the organization reaches this repository: choose another one.':
+    'Aucune App GitHub de l’organisation n’atteint ce dépôt : choisissez-en un autre.',
+  'Open the Git sources': 'Ouvrir les sources Git',
   'The GitHub integration could not be read.': 'L’intégration GitHub n’a pas pu être lue.',
   Connected: 'Connectée',
-  'On the GitHub account {owner}': 'Sur le compte GitHub {owner}',
   'Install on repositories': 'Installer sur des dépôts',
   'Open on GitHub': 'Ouvrir sur GitHub',
   Repositories: 'Dépôts',
   'GitHub could not be reached. Try again in a moment.':
     'GitHub n’a pas pu être joint. Réessayez dans un instant.',
-  'GitHub did not answer for {n} installation(s), removed or suspended there.':
-    'GitHub n’a pas répondu pour {n} installation(s), retirée(s) ou suspendue(s) là-bas.',
   'default branch {branch}': 'branche par défaut {branch}',
   private: 'privé',
   'Only the first 500 repositories are listed.': 'Seuls les 500 premiers dépôts sont listés.',
-  'No repository yet: install the App on the repositories Shipkeep may deploy from.':
-    'Aucun dépôt pour l’instant : installez l’App sur les dépôts depuis lesquels Shipkeep peut déployer.',
   'Reading the repositories…': 'Lecture des dépôts…',
   'GitHub App': 'App GitHub',
-  'GitHub creates it in about a minute, then you choose the repositories it may read.':
-    'GitHub la crée en une minute environ, puis vous choisissez les dépôts qu’elle peut lire.',
   'Where GitHub creates the App': 'Où GitHub crée l’App',
   'My GitHub account': 'Mon compte GitHub',
   'A GitHub organization': 'Une organisation GitHub',
   'GitHub organization': 'Organisation GitHub',
   'Opening GitHub…': 'Ouverture de GitHub…',
   'Create the GitHub App': 'Créer l’App GitHub',
-  'An owner of the organization creates it.': 'Un propriétaire de l’organisation la crée.',
   'GitLab, Gitea and Bitbucket are planned.': 'GitLab, Gitea et Bitbucket sont prévus.',
   'Connecting the App GitHub created…': 'Connexion de l’App créée par GitHub…',
   'This link expired or was already used. Start again from the integrations.':
@@ -2655,12 +2697,8 @@ export const FR: Readonly<Record<string, string>> = {
     'Vous êtes déconnecté. Connectez-vous, puis rouvrez cette page.',
   'This organization has no GitHub App. Create it from the integrations.':
     'Cette organisation n’a pas d’App GitHub. Créez-la depuis les intégrations.',
-  'GitHub knows no such installation of this organization’s App. If the App was deleted on GitHub, replace it from the integrations.':
-    'GitHub ne connaît pas cette installation de l’App de cette organisation. Si l’App a été supprimée sur GitHub, remplacez-la depuis les intégrations.',
   'GitHub no longer accepts this App: it was deleted there, or its key was revoked. Replace it from the integrations.':
     'GitHub n’accepte plus cette App : elle y a été supprimée, ou sa clé révoquée. Remplacez-la depuis les intégrations.',
-  'The GitHub App was just replaced. Install the new one.':
-    'L’App GitHub vient d’être remplacée. Installez la nouvelle.',
   'Shipkeep now uses {name}': 'Shipkeep utilise maintenant {name}',
   'The key and the secrets of {name} are erased here. Two steps are left on GitHub:':
     'La clé et les secrets de {name} sont effacés ici. Il reste deux étapes sur GitHub :',
@@ -2683,8 +2721,6 @@ export const FR: Readonly<Record<string, string>> = {
     'Celles-ci cessent de suivre leur dépôt jusqu’à ce que vous y installiez la nouvelle App et les reconnectiez ici :',
   'Applications deployed from a repository stop following it until you install the new App there and connect them again here.':
     'Les applications déployées depuis un dépôt cessent de le suivre jusqu’à ce que vous y installiez la nouvelle App et les reconnectiez ici.',
-  'No application is deployed from a repository.':
-    'Aucune application n’est déployée depuis un dépôt.',
   'The old App stays on your GitHub account: delete it there afterwards.':
     'L’ancienne App reste sur votre compte GitHub : supprimez-la là-bas ensuite.',
   'The applications of the GitHub App could not be read.':
@@ -3199,8 +3235,6 @@ export const FR: Readonly<Record<string, string>> = {
     'Shipkeep le lit, dit ce qu’il a trouvé, et ne demande que ce qu’il n’a pas pu trouver.',
   'Reading the repositories on GitHub…': 'Lecture des dépôts sur GitHub…',
   'Connect GitHub first': 'Connectez d’abord GitHub',
-  'An owner creates the GitHub App of the organization, once. It then reads only the repositories you give it access to.':
-    'Un propriétaire crée l’App GitHub de l’organisation, une seule fois. Elle ne lit ensuite que les dépôts auxquels vous lui donnez accès.',
   'Connect GitHub': 'Connecter GitHub',
   Read: 'Lire',
   'Another repository': 'Un autre dépôt',
@@ -3245,8 +3279,6 @@ export const FR: Readonly<Record<string, string>> = {
     'Création de l’application. Son déploiement s’ouvre dans un instant.',
   'Writing shipkeep.yml on GitHub. The deployment opens in a moment.':
     'Écriture de shipkeep.yml sur GitHub. Le déploiement s’ouvre dans un instant.',
-  'The GitHub App does not reach this repository: choose another one.':
-    'L’App GitHub n’atteint pas ce dépôt : choisissez-en un autre.',
   'No record answers under this domain yet. A new one can take a few minutes to be seen.':
     'Aucun enregistrement ne répond encore sous ce domaine. Un nouveau peut mettre quelques minutes à être visible.',
   'The record leads to a private address, which visitors cannot reach.':

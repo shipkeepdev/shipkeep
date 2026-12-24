@@ -26,7 +26,7 @@ export interface FirstStartFacts {
   readonly applications: number | null;
   /** Whether an application served once; null when that could not be read. */
   readonly deployed: boolean | null;
-  /** The organization has its GitHub App. */
+  /** The organization has a GitHub App. */
   readonly github: boolean;
 }
 

@@ -21,7 +21,7 @@ import { inputText } from './field-text';
 /** More than anyone reads: the search finds the others. */
 const SHOWN = 50;
 
-/** The repositories the organization's GitHub App reaches, found by a few letters of their name. */
+/** The repositories the organization's GitHub Apps reach, found by a few letters of their name. */
 @Component({
   selector: 'sk-repository-picker',
   imports: [Count, Icon, RouterLink, ScrollRegion, T],
@@ -96,12 +96,20 @@ const SHOWN = 50;
         }
         <span class="ml-auto"
           >{{ 'One is missing?' | t }}
+          @if (app(); as only) {
+            <a
+              class="text-fg2 underline underline-offset-2 hover:text-fg"
+              [href]="only.url + '/installations/new'"
+              target="_blank"
+              rel="noopener"
+              >{{ 'Give the GitHub App access to it' | t }}</a
+            >
+            ·
+          }
           <a
             class="text-fg2 underline underline-offset-2 hover:text-fg"
-            [href]="app().url + '/installations/new'"
-            target="_blank"
-            rel="noopener"
-            >{{ 'Give the GitHub App access to it' | t }}</a
+            [routerLink]="['/orgs', organizationId(), 'integrations']"
+            >{{ (app() ? 'Connect another GitHub account' : 'Open the Git sources') | t }}</a
           ></span
         >
       </div>
@@ -110,8 +118,11 @@ const SHOWN = 50;
 })
 export class RepositoryPicker {
   protected readonly i18n = inject(I18n);
-  readonly app = input.required<GithubApp>();
+  readonly organizationId = input.required<string>();
+  readonly apps = input.required<readonly GithubApp[]>();
   readonly listing = input.required<GithubRepositories>();
+  /** The only App: with several, the repository tells nobody which one to give access to it. */
+  protected readonly app = computed(() => (this.apps().length === 1 ? this.apps().at(0) : null));
   protected readonly search = signal('');
   protected readonly key = repositoryKey;
   protected readonly inputText = inputText;

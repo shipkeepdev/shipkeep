@@ -48,7 +48,7 @@ export const repositoryKey = (repository: GithubRepository): string =>
   `${String(repository.installationId)}:${String(repository.id)}`;
 
 /**
- * One-click deployment (ADR 0039): the repositories the GitHub App reaches, what one of them holds,
+ * One-click deployment (ADR 0039): the repositories the GitHub Apps reach, what one of them holds,
  * the answers to what was not recognised, and the one request that deploys it. Component-scoped.
  */
 @Injectable()
@@ -62,7 +62,8 @@ export class LaunchStore {
 
   private readonly organizationId = signal('');
   readonly sources = signal<'loading' | 'unread' | 'no-app' | 'ready'>('loading');
-  readonly app = signal<GithubApp | null>(null);
+  /** The organization's Apps, one for each GitHub account (ADR 0042). */
+  readonly apps = signal<readonly GithubApp[]>([]);
   readonly listing = signal<GithubRepositories | null>(null);
 
   readonly asked = signal<Reading | null>(null);
@@ -184,10 +185,10 @@ export class LaunchStore {
     this.close();
     this.sources.set('loading');
     try {
-      const app = await this.github.app(organizationId);
-      const listing = app ? await this.github.repositories(organizationId) : null;
+      const apps = await this.github.apps(organizationId);
+      const listing = apps.length ? await this.github.repositories(organizationId) : null;
       if (revision !== this.sourcesRead) return;
-      this.app.set(app);
+      this.apps.set(apps);
       this.listing.set(listing);
       this.sources.set(listing ? 'ready' : 'no-app');
     } catch {

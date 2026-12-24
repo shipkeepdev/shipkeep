@@ -191,9 +191,9 @@ export class GithubApplicationForm {
     const organizationId = this.organizationId();
     this.state.set('loading');
     try {
-      const app = await this.github.app(organizationId);
+      const apps = await this.github.apps(organizationId);
       if (revision !== this.revision) return;
-      if (!app) {
+      if (!apps.length) {
         this.state.set('no-app');
         return;
       }

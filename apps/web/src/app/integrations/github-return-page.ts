@@ -37,12 +37,13 @@ const REFUSALS: Readonly<Record<string, string>> = {
   github_app_flow_invalid:
     'This link expired or was already used. Start again from the integrations.',
   github_app_exists: 'This link expired or was already used. Start again from the integrations.',
+  github_app_limit: 'This organization already has 10 GitHub Apps. Remove one first.',
   github_app_missing: 'This organization has no GitHub App. Create it from the integrations.',
   github_installation_unknown:
-    'GitHub knows no such installation of this organization’s App. If the App was deleted on GitHub, replace it from the integrations.',
+    'GitHub knows no such installation of this organization’s Apps. If the App was deleted on GitHub, replace it from the integrations.',
   github_app_refused:
     'GitHub no longer accepts this App: it was deleted there, or its key was revoked. Replace it from the integrations.',
-  github_app_replaced: 'The GitHub App was just replaced. Install the new one.',
+  github_app_replaced: 'This GitHub App was just replaced or removed. Install the one in place.',
 };
 
 /**
@@ -302,7 +303,7 @@ export class GithubReturnPage implements OnInit {
     // The code and state leave the address bar with the page.
     await this.router.navigate(['/orgs', this.organizationId(), 'integrations'], {
       replaceUrl: true,
-      queryParams: { connected: 'github' },
+      queryParams: { app: app.appId },
     });
   }
 }

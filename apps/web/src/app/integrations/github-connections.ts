@@ -5,6 +5,7 @@ import {
   effect,
   inject,
   input,
+  output,
   signal,
   untracked,
 } from '@angular/core';
@@ -25,8 +26,8 @@ const REFUSALS: Readonly<Record<string, string>> = {
 };
 
 /**
- * The applications deployed from a repository the organization's GitHub App no longer reaches
- * (#844): it was replaced, or removed and installed again. They keep running; connecting one again
+ * The applications deployed from a repository no GitHub App of the organization reaches any more
+ * (#844): it was replaced or removed, or installed again. They keep running; connecting one again
  * points it at the installation that reaches its repository now. For owners; shows nothing when
  * every application is connected.
  */
@@ -108,6 +109,8 @@ export class GithubConnections {
   private readonly api = inject(GithubApi);
 
   readonly organizationId = input.required<string>();
+  /** Every application deployed from a repository, each time they are read. */
+  readonly listed = output<{ items: readonly RepositoryConnection[]; truncated: boolean }>();
 
   private readonly connections = signal<readonly RepositoryConnection[]>([]);
   protected readonly rows = computed(() => this.connections().filter((row) => !row.connected));
@@ -139,8 +142,20 @@ export class GithubConnections {
       this.connections.set(items);
       this.truncated.set(truncated);
       this.unread.set(false);
+      this.listed.emit({ items, truncated });
     } catch {
       if (revision === this.revision) this.unread.set(true);
+    }
+  }
+
+  /** What changed for the page around: the rows here stay as they are, saying what was done. */
+  private async tell(): Promise<void> {
+    const organizationId = this.organizationId();
+    try {
+      const read = await this.api.connections(organizationId);
+      if (organizationId === this.organizationId()) this.listed.emit(read);
+    } catch {
+      // Only counts are late: the next visit reads them again.
     }
   }
 
@@ -152,7 +167,10 @@ export class GithubConnections {
     problems.delete(row.id);
     try {
       await this.api.connectApplication(this.organizationId(), row);
-      if (revision === this.revision) this.done.update((done) => new Set(done).add(row.id));
+      if (revision === this.revision) {
+        this.done.update((done) => new Set(done).add(row.id));
+        void this.tell();
+      }
     } catch (error: unknown) {
       problems.set(row.id, problemOf(error));
     } finally {

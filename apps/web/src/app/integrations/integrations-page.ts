@@ -1,7 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
-import { map } from 'rxjs';
 
 import { Icon } from '../shell/icon';
 import { type IconName } from '../shell/icons';
@@ -56,7 +55,7 @@ const SECTIONS: readonly { readonly k: string; readonly label: string; readonly 
             <h2 class="sec-title">{{ 'S3 storage' | t }}</h2>
             <sk-backup-targets [organizationId]="organizationId()" />
           } @else {
-            <sk-github-section [organizationId]="organizationId()" />
+            <sk-github-section [organizationId]="organizationId()" [first]="app()" />
           }
         </div>
       </div>
@@ -66,8 +65,10 @@ const SECTIONS: readonly { readonly k: string; readonly label: string; readonly 
 export class IntegrationsPage {
   readonly organizationId = input.required<string>();
   protected readonly sections = SECTIONS;
-  private readonly query = toSignal(
-    inject(ActivatedRoute).queryParamMap.pipe(map((query) => query.get('section'))),
+  private readonly query = toSignal(inject(ActivatedRoute).queryParamMap);
+  protected readonly section = computed(() =>
+    this.query()?.get('section') === 's3' ? 's3' : 'git',
   );
-  protected readonly section = computed(() => (this.query() === 's3' ? 's3' : 'git'));
+  /** The App just connected, which the page opens. */
+  protected readonly app = computed(() => Number(this.query()?.get('app')) || null);
 }

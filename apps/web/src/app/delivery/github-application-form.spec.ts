@@ -36,9 +36,9 @@ const listing: GithubRepositories = {
   unreachable: [],
 };
 
-function setup(options: { app?: GithubApp | null; repositories?: GithubRepositories }) {
+function setup(options: { apps?: GithubApp[]; repositories?: GithubRepositories }) {
   const github = {
-    app: vi.fn(() => Promise.resolve(options.app === undefined ? app : options.app)),
+    apps: vi.fn(() => Promise.resolve(options.apps ?? [app])),
     repositories: vi.fn(() => Promise.resolve(options.repositories ?? listing)),
   };
   const delivery = {
@@ -123,7 +123,7 @@ describe('an application from a GitHub repository', () => {
   });
 
   it('sends an organization without a GitHub App to the integrations', async () => {
-    const form = setup({ app: null });
+    const form = setup({ apps: [] });
     await form.settle();
     expect(form.text()).toContain('Connect GitHub first');
     expect(form.root().querySelector('a')?.getAttribute('href')).toBe(

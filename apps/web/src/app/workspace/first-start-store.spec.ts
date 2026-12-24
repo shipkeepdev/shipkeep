@@ -43,7 +43,7 @@ describe('first start facts (#269)', () => {
             deployments,
           },
         },
-        { provide: GithubApi, useValue: { app: () => Promise.reject(new Error('down')) } },
+        { provide: GithubApi, useValue: { apps: () => Promise.reject(new Error('down')) } },
         {
           provide: FleetApi,
           useValue: { nodes: () => Promise.resolve([{ status: 'ready', facts: {} }]) },

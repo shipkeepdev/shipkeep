@@ -1,0 +1,459 @@
+<div>
+  <h2 class="sec-title flex items-center gap-2"><sk-brand name="github" class="size-4" />GitHub</h2>
+  <p class="sec-desc">
+    {{
+      'One private GitHub App for each GitHub account you deploy from. It reads only the repositories you install it on, and tells Shipkeep of their pushes.'
+        | t
+    }}
+  </p>
+</div>
+
+@if (removed(); as gone) {
+  <div
+    id="github-removed"
+    tabindex="-1"
+    role="status"
+    class="note flex-wrap items-center justify-between focus:outline-none"
+  >
+    <span class="min-w-0 flex-[1_1_260px]">{{
+      '{name} is removed from Shipkeep. It is still on GitHub: delete it there, in its settings.'
+        | t: { name: gone.name }
+    }}</span>
+    <a class="btn btn-sm" [href]="gone.url" target="_blank" rel="noopener"
+      ><sk-icon name="external-link" />{{ 'Open the App on GitHub' | t }}</a
+    >
+  </div>
+}
+
+@if (unread()) {
+  <div class="alert flex-wrap items-center justify-between" role="alert">
+    <span>{{ 'The GitHub integration could not be read.' | t }}</span>
+    <button type="button" class="btn btn-sm" (click)="load()">{{ 'Try again' | t }}</button>
+  </div>
+} @else if (!loaded()) {
+  <p class="text-[12.5px] text-mute2">{{ 'Loading…' | t }}</p>
+}
+
+@if (loaded()) {
+  @if (reposUnread()) {
+    <div class="alert flex-wrap items-center justify-between" role="alert">
+      <span>{{ 'GitHub could not be reached. Try again in a moment.' | t }}</span>
+      <button type="button" class="btn btn-sm" (click)="loadRepositories()">
+        {{ 'Try again' | t }}
+      </button>
+    </div>
+  }
+  @if (apps().length) {
+    <div class="card overflow-hidden">
+      <div class="grid-table th px-[18px] py-[11px] max-sm:hidden" [class]="columns()">
+        <span>{{ 'GitHub account' | t }}</span>
+        <span>{{ 'Repositories' | t }}</span>
+        @if (owner()) {
+          <span>{{ 'Used by' | t }}</span>
+        }
+        <span>{{ 'State' | t }}</span>
+        <span class="sr-only">{{ 'Actions' | t }}</span>
+      </div>
+      @for (row of rows(); track row.app.appId) {
+        @let open = opened()?.appId === row.app.appId ? opened() : null;
+        <div
+          class="border-t border-line2 max-sm:first-of-type:border-t-0"
+          role="group"
+          [attr.aria-label]="row.app.ownerLogin"
+        >
+          <div class="grid-table px-[18px] py-3 text-[12.5px] max-sm:gap-1.5" [class]="columns()">
+            <span class="flex min-w-0 items-center gap-2.5">
+              <sk-brand name="github" class="size-[17px] shrink-0 text-fg3" />
+              <span class="min-w-0">
+                <span class="block truncate text-[13px] font-medium">{{ row.app.ownerLogin }}</span>
+                <span class="mt-0.5 block truncate text-[11.5px] text-dim">{{ row.app.name }}</span>
+              </span>
+            </span>
+            <span class="truncate text-[#C8C8CF]"
+              ><span class="text-mute2 sm:hidden">{{ 'Repositories' | t }} · </span
+              >{{ row.repositories?.length ?? '—' }}</span
+            >
+            @if (owner()) {
+              <span class="truncate text-[#C8C8CF]"
+                ><span class="text-mute2 sm:hidden">{{ 'Used by' | t }} · </span
+                >{{
+                  row.applications?.length === 0
+                    ? ('no application' | t)
+                    : (row.applications?.length | count: '{n} application' : '{n} applications')
+                }}</span
+              >
+            }
+            <span class="flex min-w-0 items-center gap-1.5 text-fg2">
+              <span class="dot shrink-0" [style.background]="row.status.color"></span>
+              <span class="truncate">{{ row.status.label | t }}</span>
+            </span>
+            <span class="flex justify-end max-sm:mt-1.5 max-sm:justify-start">
+              <button
+                class="btn btn-sm"
+                type="button"
+                [disabled]="runner.busy()"
+                [attr.aria-expanded]="!!open"
+                [attr.aria-label]="'Manage {name}' | t: { name: row.app.ownerLogin }"
+                (click)="toggle(row.app)"
+              >
+                {{ (open ? 'Close' : 'Manage') | t }}
+              </button>
+            </span>
+          </div>
+
+          @switch (open?.mode) {
+            @case ('details') {
+              <div class="border-t border-line2 bg-[#0a0a0b] px-[18px] py-2">
+                @if (!row.installed) {
+                  <div class="note note-warn my-3 flex-wrap items-center justify-between">
+                    <span class="min-w-0 flex-[1_1_260px]">{{
+                      'One step is left: choose on GitHub the repositories this App may read.' | t
+                    }}</span>
+                    <a class="btn btn-sm btn-primary" [href]="installUrl(row.app)" rel="noopener"
+                      ><sk-icon name="plus" />{{ 'Install on repositories' | t }}</a
+                    >
+                  </div>
+                }
+                <dl class="m-0">
+                  <div class="field-row py-2.5">
+                    <dt class="field-label text-mute2">{{ 'GitHub App' | t }}</dt>
+                    <dd class="m-0 text-[12.5px] break-words text-fg2">
+                      {{ row.app.name }}
+                      <span class="block text-[11.5px] text-dim">{{
+                        'connected on {date}'
+                          | t: { date: row.app.createdAt | localDate: 'mediumDate' }
+                      }}</span>
+                    </dd>
+                  </div>
+                  @if (owner()) {
+                    <div class="field-row py-2.5">
+                      <dt class="field-label text-mute2">{{ 'Applications' | t }}</dt>
+                      <dd class="m-0 text-[12.5px] text-fg2">
+                        @for (one of row.applications; track one.id; let last = $last) {
+                          <a
+                            class="underline-offset-2 hover:underline"
+                            [routerLink]="[
+                              '/orgs',
+                              organizationId(),
+                              'projects',
+                              one.projectId,
+                              'environments',
+                              one.environmentId,
+                              'applications',
+                              one.id,
+                            ]"
+                            >{{ one.name }}</a
+                          >{{ last ? '' : ', ' }}
+                        } @empty {
+                          {{
+                            (row.applications
+                              ? 'None is deployed from its repositories.'
+                              : 'They could not all be read.'
+                            ) | t
+                          }}
+                        }
+                      </dd>
+                    </div>
+                  }
+                  @if (row.installed) {
+                    <div class="border-t border-line2 py-3">
+                      <dt class="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+                        <span class="field-label text-mute2">{{ 'Repositories' | t }}</span>
+                        <a class="btn btn-sm" [href]="installUrl(row.app)" rel="noopener"
+                          ><sk-icon name="plus" />{{ 'Choose repositories' | t }}</a
+                        >
+                      </dt>
+                      <dd class="m-0">
+                        @if (row.repositories; as list) {
+                          @if (list.length) {
+                            <div
+                              class="max-h-[340px] overflow-y-auto"
+                              [skScrollRegion]="i18n.t('Repositories')"
+                            >
+                              <sk-github-repository-list
+                                [repositories]="list"
+                                [truncated]="!!repositories()?.truncated"
+                              />
+                            </div>
+                          } @else {
+                            <p class="text-[12.5px] text-mute2">
+                              {{ 'It includes no repository.' | t }}
+                            </p>
+                          }
+                        } @else {
+                          <p class="text-[12.5px] leading-[1.5] text-mute2">
+                            {{ unlisted(row.status.label) | t }}
+                          </p>
+                        }
+                      </dd>
+                    </div>
+                  }
+                </dl>
+                <div class="flex flex-wrap gap-2.5 border-t border-line2 py-3.5">
+                  <a class="btn btn-sm" [href]="row.app.url" target="_blank" rel="noopener"
+                    ><sk-icon name="external-link" />{{ 'Open on GitHub' | t }}</a
+                  >
+                  @if (owner()) {
+                    <button
+                      type="button"
+                      class="btn btn-sm"
+                      (click)="show({ appId: row.app.appId, mode: 'replace' })"
+                    >
+                      {{ 'Replace' | t }}
+                    </button>
+                    <button
+                      type="button"
+                      class="btn btn-danger"
+                      (click)="show({ appId: row.app.appId, mode: 'remove' })"
+                    >
+                      {{ 'Remove' | t }}
+                    </button>
+                  }
+                </div>
+              </div>
+            }
+            @case ('replace') {
+              <div class="flex flex-col gap-4 border-t border-line2 bg-[#0a0a0b] px-[18px] py-4">
+                @if (problem(); as text) {
+                  <div class="alert max-w-[640px]" role="alert">{{ text | t }}</div>
+                }
+                <form [formGroup]="form" (submit)="$event.preventDefault()">
+                  <ng-container *ngTemplateOutlet="where" />
+                </form>
+                <sk-confirm-by-name
+                  [heading]="'Replace {name}?' | t: { name: row.app.name }"
+                  [resourceName]="row.app.name"
+                  [fieldLabel]="'The name of the App' | t"
+                  [actionLabel]="'Replace it on GitHub' | t"
+                  [busyLabel]="'Opening GitHub…' | t"
+                  [keepLabel]="'Keep it' | t"
+                  [typeLabel]="'Type its name to confirm:' | t"
+                  [busy]="runner.busy()"
+                  [blocked]="!!runner.cooldown()"
+                  (confirmed)="replace(row.app, $event)"
+                  (cancelled)="show({ appId: row.app.appId, mode: 'details' })"
+                >
+                  <p class="mb-2">
+                    {{
+                      'For an App deleted on GitHub, or whose key may be known to someone else. It stays in place until GitHub has created the new one; Shipkeep then erases its key and its secrets.'
+                        | t
+                    }}
+                  </p>
+                  <ng-container
+                    *ngTemplateOutlet="
+                      consequences;
+                      context: { $implicit: row.applications, removing: false }
+                    "
+                  />
+                </sk-confirm-by-name>
+              </div>
+            }
+            @case ('remove') {
+              <div class="flex flex-col gap-3 border-t border-line2 bg-[#0a0a0b] px-[18px] py-4">
+                @if (problem(); as text) {
+                  <div class="alert max-w-[640px]" role="alert">{{ text | t }}</div>
+                }
+                <sk-confirm-by-name
+                  [heading]="'Remove {name}?' | t: { name: row.app.name }"
+                  [resourceName]="row.app.name"
+                  [fieldLabel]="'The name of the App' | t"
+                  [actionLabel]="'Remove the App' | t"
+                  [busyLabel]="'Removing…' | t"
+                  [keepLabel]="'Keep it' | t"
+                  [typeLabel]="'Type its name to confirm:' | t"
+                  [busy]="runner.busy()"
+                  [blocked]="!!runner.cooldown()"
+                  (confirmed)="remove(row.app, $event)"
+                  (cancelled)="show({ appId: row.app.appId, mode: 'details' })"
+                >
+                  <p class="mb-2">
+                    {{
+                      'Shipkeep erases its key and its secrets, and no longer reaches the repositories of {account}.'
+                        | t: { account: row.app.ownerLogin }
+                    }}
+                  </p>
+                  <ng-container
+                    *ngTemplateOutlet="
+                      consequences;
+                      context: { $implicit: row.applications, removing: true }
+                    "
+                  />
+                </sk-confirm-by-name>
+              </div>
+            }
+          }
+        </div>
+      }
+      @if (owner()) {
+        <div
+          class="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-line2 px-[18px] py-3"
+        >
+          <button
+            id="github-add"
+            type="button"
+            class="btn btn-sm"
+            [disabled]="runner.busy() || adding() || full()"
+            [attr.aria-describedby]="full() ? 'github-full' : null"
+            (click)="add()"
+          >
+            <sk-icon name="plus" />{{ 'Connect another GitHub account' | t }}
+          </button>
+          @if (full()) {
+            <span id="github-full" class="field-hint mt-0">{{
+              'This organization already has 10 GitHub Apps. Remove one first.' | t
+            }}</span>
+          }
+        </div>
+      }
+    </div>
+  }
+
+  @if (owner() && (adding() || !apps().length)) {
+    <form
+      [formGroup]="form"
+      (ngSubmit)="create()"
+      class="card flex max-w-[640px] flex-col gap-4 p-5"
+      aria-labelledby="github-add-title"
+    >
+      <div>
+        <h3 id="github-add-title" tabindex="-1" class="text-[15px] font-medium focus:outline-none">
+          {{ (apps().length ? 'Connect another GitHub account' : 'Connect a GitHub account') | t }}
+        </h3>
+        <p class="mt-1.5 text-[12.5px] leading-[1.5] text-mute2">
+          {{
+            'GitHub creates an App on that account, private to it, in about a minute. You then choose the repositories it may read.'
+              | t
+          }}
+        </p>
+      </div>
+      <ng-container *ngTemplateOutlet="where" />
+      @if (problem(); as text) {
+        <div class="alert" role="alert">{{ text | t }}</div>
+      }
+      <div class="flex flex-wrap gap-2.5">
+        <button
+          class="btn btn-primary"
+          type="submit"
+          [disabled]="runner.busy() || !!runner.cooldown()"
+        >
+          {{ (runner.busy() ? 'Opening GitHub…' : 'Create the GitHub App') | t
+          }}<sk-icon name="arrow-right" />
+        </button>
+        @if (apps().length) {
+          <button class="btn" type="button" [disabled]="runner.busy()" (click)="cancel()">
+            {{ 'Cancel' | t }}
+          </button>
+        }
+      </div>
+      <p class="border-t border-line2 pt-3.5 text-[12px] leading-[1.5] text-mute2">
+        {{
+          'An account that belongs to someone else? They connect it themselves, once they are an owner of this organization.'
+            | t
+        }}
+        <a
+          class="text-fg2 underline underline-offset-2 hover:text-fg"
+          [routerLink]="['/orgs', organizationId(), 'members']"
+          >{{ 'Members' | t }}</a
+        >
+      </p>
+    </form>
+  } @else if (!apps().length) {
+    <div class="card p-5 text-[12.5px] text-mute2">
+      {{ 'No GitHub account yet. An owner of the organization connects one.' | t }}
+    </div>
+  }
+
+  @if (owner() && (apps().length || removed())) {
+    <sk-github-connections [organizationId]="organizationId()" (listed)="followed($event)" />
+  }
+}
+
+<div class="note text-[12px] text-mute2">
+  <sk-icon name="info-circle" class="text-[15px]" />
+  <span>{{ 'GitLab, Gitea and Bitbucket are planned.' | t }}</span>
+</div>
+
+<ng-template #where>
+  <fieldset class="m-0 min-w-0 border-0 p-0" [formGroup]="form">
+    <legend class="mb-2.5 p-0 text-[12.5px] text-fg3">
+      {{ 'Where GitHub creates the App' | t }}
+    </legend>
+    <div class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,230px),1fr))] gap-2.5">
+      @for (place of places; track place.id) {
+        @let chosen = form.controls.owner.value === place.id;
+        <label
+          class="flex min-w-0 cursor-pointer items-start gap-3 rounded-[14px] border p-3.5 transition-[border-color] duration-200 hover:border-[#3A3A40]"
+          [class.border-line]="!chosen"
+          [class.border-[#3A3A42]]="chosen"
+          [class.bg-sel]="chosen"
+        >
+          <input type="radio" class="mt-0.5 shrink-0" formControlName="owner" [value]="place.id" />
+          <span class="min-w-0">
+            <span class="block text-[13px] font-medium">{{ place.title | t }}</span>
+            <span class="mt-1 block text-[12px] leading-normal text-mute2">{{
+              place.detail | t
+            }}</span>
+          </span>
+        </label>
+      }
+    </div>
+    @if (form.controls.owner.value === 'organization') {
+      <div class="mt-3.5 flex flex-col gap-1.5">
+        <label for="github-organization" class="text-[12px] text-fg3">{{
+          'GitHub organization' | t
+        }}</label>
+        <input
+          id="github-organization"
+          class="input max-w-xs font-mono text-[12.5px]"
+          formControlName="githubOrganization"
+          placeholder="acme-corp"
+          autocomplete="off"
+          autocapitalize="none"
+          spellcheck="false"
+          maxlength="39"
+        />
+      </div>
+    }
+  </fieldset>
+</ng-template>
+
+<ng-template #consequences let-applications let-removing="removing">
+  <ul class="mb-2 flex list-disc flex-col gap-1 pl-5">
+    <li>
+      {{
+        'Your applications keep running, and a build under way finishes. A deployment that still has to fetch its repository fails.'
+          | t
+      }}
+    </li>
+    @if (applications === null) {
+      <li>
+        {{
+          (removing
+            ? 'Applications deployed from its repositories stop following them.'
+            : 'Applications deployed from a repository stop following it until you install the new App there and connect them again here.'
+          ) | t
+        }}
+      </li>
+    } @else if (applications.length) {
+      <li>
+        {{
+          (removing
+            ? 'These stop following their repository:'
+            : 'These stop following their repository until you install the new App there and connect them again here:'
+          ) | t
+        }}
+        <span class="text-fg">{{ names(applications) }}</span>
+      </li>
+    } @else {
+      <li>{{ 'No application is deployed from its repositories.' | t }}</li>
+    }
+    <li>
+      {{
+        (removing
+          ? 'The App stays on GitHub: delete it there afterwards.'
+          : 'The old App stays on your GitHub account: delete it there afterwards.'
+        ) | t
+      }}
+    </li>
+  </ul>
+</ng-template>
