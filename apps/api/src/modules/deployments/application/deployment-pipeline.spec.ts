@@ -1951,7 +1951,7 @@ describe('DeploymentPipeline', () => {
       expect(JSON.stringify(w.events)).not.toContain('fixture');
     });
 
-    it('runs elsewhere once the private network joins both servers', async () => {
+    it('runs elsewhere, without room beside it, once the private network joins both servers', async () => {
       const joined = (id: string, name: string, third: number, facts = {}) =>
         node(id, name, {
           wireguardIp: `10.210.3.${String(third)}`,
@@ -1959,18 +1959,23 @@ describe('DeploymentPipeline', () => {
           privateNetworkUnready: '',
           facts: { ...READY_FACTS, agent_version: '0.1.0', ...facts },
         });
-      const placed = async (first: NodeView) => {
+      const placed = async (first: NodeView, room = {}) => {
         const w = queries({
           pool: '10.216.0.0/13',
-          nodes: [first, joined(OTHER, 'edge-2', 2, { memory_bytes: 2 ** 20 })],
+          nodes: [first, joined(OTHER, 'edge-2', 2, room)],
         });
         w.given.set('the-database', { nodeId: OTHER, index: 0, host: 2 });
         await w.subject.run(ORG, w.deployment.id, () => NOW);
         return w;
       };
-      const w = await placed(joined(NODE, 'edge-1', 1));
+      // The server of its database comes first while it has room: elsewhere, each query crosses
+      // the network.
+      const near = await placed(joined(NODE, 'edge-1', 1));
+      expect(near.allocations.map((a) => a.nodeId)).toEqual([OTHER]);
+      const full = { memory_bytes: 2 ** 20 };
+      const w = await placed(joined(NODE, 'edge-1', 1), full);
       expect(w.allocations.map((a) => a.nodeId)).toEqual([NODE]);
-      const old = await placed(joined(NODE, 'edge-1', 1, { agent_version: '0.1.0-beta.3' }));
+      const old = await placed(joined(NODE, 'edge-1', 1, { agent_version: '0.1.0-beta.3' }), full);
       expect(old.deployment.error).toMatch(/edge-1: it does not reach the databases/);
       expect(old.allocations).toEqual([]);
     });
