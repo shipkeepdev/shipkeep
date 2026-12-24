@@ -17,6 +17,31 @@ single_signing_key() {
   rm -rf -- "$home"
   return "$status"
 }
+# Runs "$@", a command of apt or dpkg, and keeps what it said in apt_said. While another program holds
+# their locks, it waits: a server that just started installs its own updates, and both give up at once.
+once_free() {
+  local until=$((SECONDS + 900)) told='' status
+  while true; do
+    status=0
+    apt_said=$(LC_ALL=C "$@" </dev/null 2>&1) || status=$?
+    ((status)) || return 0
+    [[ $apt_said == *'Could not get lock'* || $apt_said == *'lock was locked by another process'* ]] && ((SECONDS < until)) || return "$status"
+    [[ -n $told ]] || printf 'Another program installs packages on this server, often its own updates. Waiting until it is done.\n' >&2
+    told=yes
+    sleep "${lock_pause:-3}"
+  done
+}
+# Refreshes the package lists with the options $@.
+refresh_packages() { once_free apt-get update -qq "$@"; }
+# The same for a step that needs them, with what apt said when it fails.
+update_packages() {
+  local status=0
+  refresh_packages || status=$?
+  ((!status)) || printf '%s\n' "$apt_said" >&2
+  return "$status"
+}
+# Installs with the options and the packages $@, once no other program holds apt's locks.
+install_packages() { apt-get install -y -o DPkg::Lock::Timeout=900 --no-install-recommends "$@" </dev/null; }
 # Refuses the Docker repository files that are already in $1, apt's directory: they are someone's.
 refuse_docker_repository() {
   local path sources=$1/sources.list.d/shipkeep-docker.sources keyring=$1/keyrings/shipkeep-docker.gpg
@@ -31,8 +56,8 @@ install_docker_packages() (
   local sources=$apt_dir/sources.list.d/shipkeep-docker.sources keyring=$apt_dir/keyrings/shipkeep-docker.gpg
   local -a repository_paths=("$keyring" "$sources")
   refuse_docker_repository "$apt_dir"
-  apt-get update -qq </dev/null
-  apt-get install -y --no-install-recommends ca-certificates curl gnupg </dev/null
+  update_packages
+  install_packages ca-certificates curl gnupg
   work=$(mktemp -d /tmp/shipkeep-docker.XXXXXX)
   trap '
     if (( ! keep_repository )); then
@@ -69,12 +94,12 @@ REPO
   chmod 0644 "$draft_sources"
   ln -T -- "$draft_keyring" "$keyring" || fail "Cannot create Docker repository file: $keyring"
   ln -T -- "$draft_sources" "$sources" || fail "Cannot create Docker repository file: $sources"
-  apt-get update -qq </dev/null
-  apt-get install -y --download-only --no-install-recommends docker-ce docker-ce-cli containerd.io </dev/null
+  update_packages
+  install_packages --download-only docker-ce docker-ce-cli containerd.io
   # Keep the update source once package application can leave Docker installed.
   # shellcheck disable=SC2034
   keep_repository=1
-  apt-get install -y --no-download --no-install-recommends docker-ce docker-ce-cli containerd.io </dev/null
+  install_packages --no-download docker-ce docker-ce-cli containerd.io
 )
 # The egress proxy of the Docker daemon (ADR 0023). Its address is fixed: the agent checks it
 # (agent/internal/actions EgressProxy) and the proxy listens there (agent/internal/egress).
@@ -295,7 +320,7 @@ egress_proxies_applied() {
 # system changes but the nftables package.
 prepare_egress() {
   daemon_json_without_proxies /etc/docker/daemon.json || fail 'Remove the proxy settings (proxies, http-proxy, https-proxy, no-proxy) from /etc/docker/daemon.json: Docker would apply them instead of the egress proxy.'
-  command -v nft >/dev/null || apt-get install -y --no-install-recommends nftables </dev/null
+  command -v nft >/dev/null || install_packages nftables
   [[ -f /etc/nftables.conf ]] || fail 'nftables has no /etc/nftables.conf; reinstall the nftables package.'
 }
 # The firewall mark Docker accepts on a server (ADR 0034): the agent's table sets it on the
@@ -743,10 +768,10 @@ Components: main
 Signed-By: /etc/apt/keyrings/shipkeep-caddy.gpg
 REPO
   chmod 0644 /etc/apt/sources.list.d/shipkeep-caddy.sources
-  apt-get update -qq </dev/null
+  update_packages
   # Prevent the package's default HTTP listener from starting during installation.
   systemctl mask --runtime caddy.service caddy-api.service
-  apt-get install -y --no-install-recommends caddy </dev/null
+  install_packages caddy
   systemctl disable caddy.service caddy-api.service
   systemctl unmask --runtime caddy.service caddy-api.service
 }
@@ -776,7 +801,7 @@ prepare_builder() {
     aarch64) sha=$buildkit_arm64_sha256 arch=arm64 ;;
     *) fail 'Unsupported architecture.' ;;
   esac
-  apt-get install -y --no-install-recommends rootlesskit slirp4netns uidmap git </dev/null
+  install_packages rootlesskit slirp4netns uidmap git
   curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 600 --max-filesize 134217728 \
     "https://github.com/moby/buildkit/releases/download/$buildkit_version/buildkit-$buildkit_version.linux-$arch.tar.gz" -o "$1/buildkit.tar.gz"
   printf '%s  %s\n' "$sha" "$1/buildkit.tar.gz" | sha256sum --check --status || fail 'BuildKit checksum mismatch.'
@@ -956,8 +981,6 @@ service_to_stop() {
   case $name in '' | -* | ssh.service | sshd.service | ssh@* | sshd@* | docker.service | containerd.service | dbus*.service | systemd-* | shipkeep*) return 1 ;; esac
   printf '%s\n' "$name"
 }
-# Refreshes the package lists with the options $@, and keeps what apt said in apt_said.
-refresh_packages() { apt_said=$(LC_ALL=C apt-get update -qq "$@" </dev/null 2>&1); }
 # True when every error in $1, what apt said, is a repository whose label changed. apt then waits for a
 # yes. Another field, such as the release a repository serves, is for the person to look into.
 only_labels_changed() {
@@ -1542,7 +1565,7 @@ if [[ -n $migrate ]]; then
   # lists whose files its mirror no longer has (nftables, the builder's). A refresh that fails, for
   # one broken source or a release that changed suite, stops nothing: the installs below decide,
   # as they did before, from the lists on disk.
-  apt-get update -qq </dev/null ||
+  update_packages ||
     printf 'shipkeep-install: %s\n' 'The package lists could not be refreshed (see above); going on with the lists on disk.' >&2
   # Caddy's configuration loads reset no waiting connection (#517); Caddy itself needs no restart.
   install_caddy_sysctl
@@ -1645,7 +1668,7 @@ fi
 # Never consume the token until package installation and validation have succeeded.
 export DEBIAN_FRONTEND=noninteractive
 # What a run that stopped left half configured is finished before anything is added to it.
-[[ -z $reached ]] || dpkg --configure -a </dev/null
+[[ -z $reached ]] || once_free dpkg --configure -a || fail "dpkg cannot finish what was left half installed: $apt_said"
 if enter docker; then
   packages=(ca-certificates curl gnupg)
   if [[ -n $again && -e /etc/apt/sources.list.d/shipkeep-docker.sources && -e /etc/apt/keyrings/shipkeep-docker.gpg ]]; then
@@ -1657,8 +1680,8 @@ if enter docker; then
     packages=()
   fi
   if ((${#packages[@]})); then
-    apt-get update -qq </dev/null
-    apt-get install -y --no-install-recommends "${packages[@]}" </dev/null
+    update_packages
+    install_packages "${packages[@]}"
   fi
 fi
 systemctl enable --now docker

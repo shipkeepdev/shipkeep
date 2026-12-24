@@ -492,6 +492,29 @@ create_first_account() {
   printf '%s\n' "$owner_password" | compose run --rm --no-deps -T control-plane node main.js account create --email "$owner_email"
 }
 
+# Runs "$@", a command of apt or dpkg, and keeps what it said in apt_said. While another program holds
+# their locks, it waits: a server that just started installs its own updates, and both give up at once.
+once_free() {
+  local until=$((SECONDS + 900)) told='' status
+  while true; do
+    status=0
+    apt_said=$(LC_ALL=C "$@" </dev/null 2>&1) || status=$?
+    ((status)) || return 0
+    [[ $apt_said == *'Could not get lock'* || $apt_said == *'lock was locked by another process'* ]] && ((SECONDS < until)) || return "$status"
+    [[ -n $told ]] || printf 'Another program installs packages on this server, often its own updates. Waiting until it is done.\n' >&2
+    told=yes
+    sleep "${lock_pause:-3}"
+  done
+}
+update_packages() {
+  local status=0
+  once_free apt-get update -qq || status=$?
+  ((!status)) || printf '%s\n' "$apt_said" >&2
+  return "$status"
+}
+# Installs with the options and the packages $@, once no other program holds apt's locks.
+install_packages() { apt-get install -y -qq -o DPkg::Lock::Timeout=900 --no-install-recommends "$@" </dev/null >/dev/null; }
+
 install_docker_packages() (
   # shellcheck disable=SC2034
   local apt_dir=$1 work path index draft_keyring draft_sources keep_repository=0
@@ -501,8 +524,8 @@ install_docker_packages() (
   for path in "$sources" "$keyring" "$apt_dir/keyrings/shipkeep-docker.asc"; do
     [[ ! -e $path && ! -L $path ]] || fail "Docker repository file already exists: $path. Reconcile $sources and $keyring (and any legacy $apt_dir/keyrings/shipkeep-docker.asc); if confirmed left before package application, remove them and run this installer again. If package application may have started, keep them and repair the package state before retrying."
   done
-  apt-get update -qq </dev/null
-  apt-get install -y -qq --no-install-recommends ca-certificates curl gnupg </dev/null >/dev/null
+  update_packages
+  install_packages ca-certificates curl gnupg
   work=$(mktemp -d /tmp/shipkeep-docker.XXXXXX)
   trap '
     if (( ! keep_repository )); then
@@ -539,12 +562,12 @@ REPO
   chmod 0644 "$draft_sources"
   ln -T -- "$draft_keyring" "$keyring" || fail "Cannot create Docker repository file: $keyring"
   ln -T -- "$draft_sources" "$sources" || fail "Cannot create Docker repository file: $sources"
-  apt-get update -qq </dev/null
-  apt-get install -y -qq --download-only --no-install-recommends docker-ce docker-ce-cli containerd.io docker-compose-plugin </dev/null >/dev/null
+  update_packages
+  install_packages --download-only docker-ce docker-ce-cli containerd.io docker-compose-plugin
   # Keep the update source once package application can leave Docker installed.
   # shellcheck disable=SC2034
   keep_repository=1
-  apt-get install -y -qq --no-download --no-install-recommends docker-ce docker-ce-cli containerd.io docker-compose-plugin </dev/null >/dev/null
+  install_packages --no-download docker-ce docker-ce-cli containerd.io docker-compose-plugin
 )
 
 # Ubuntu 24.04 only, from Docker's own repository, with its signing key pinned (as the server
