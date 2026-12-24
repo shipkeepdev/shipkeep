@@ -55,6 +55,12 @@ export const PERMISSION_LABELS: Readonly<Record<BearerPermission, string>> = {
   'volume.delete': 'Delete volumes and their data',
   'database.delete': 'Delete databases and their data',
 };
+/** What a permission of a token lets it do, in words. An unknown one keeps its own name. */
+export function permissionLabel(permission: string): string {
+  if (permission === 'profile.read') return 'Read account profile';
+  const labels: Partial<Record<string, string>> = PERMISSION_LABELS;
+  return labels[permission] ?? permission;
+}
 /**
  * Permissions a token can use today, each at the one level the tenant policy accepts it: the API
  * refuses the whole token otherwise, even for an owner. The list lives in the domain, and the

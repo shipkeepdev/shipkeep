@@ -2,7 +2,7 @@ import { DestroyRef, inject, Injectable, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, Validators, type ValidatorFn } from '@angular/forms';
 
-import { PERMISSION_LABELS, PROFILE_ONLY, type TokenGrant } from '../access/token-scope-picker';
+import { permissionLabel, PROFILE_ONLY, type TokenGrant } from '../access/token-scope-picker';
 
 import { passwordValidator } from './auth-form-store';
 import { IdentityApi, IdentityRequestError, type IdentitySchema } from './identity-api';
@@ -121,9 +121,8 @@ export class TokenFormStore {
   }
   /** One readable line per scope in the token list: what it does, and where. */
   scopeLabel(scope: Token['scopes'][number]): { does: string; reach: string | null } {
-    if (scope.permission === 'profile.read') return { does: 'Read account profile', reach: null };
-    const labels: Partial<Record<string, string>> = PERMISSION_LABELS;
-    const does = labels[scope.permission] ?? scope.permission;
+    const does = permissionLabel(scope.permission);
+    if (scope.permission === 'profile.read') return { does, reach: null };
     if (scope.environmentId) return { does, reach: 'one environment' };
     if (scope.projectId) return { does, reach: 'one project' };
     // These name the organization by themselves.

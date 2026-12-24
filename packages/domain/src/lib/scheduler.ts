@@ -34,6 +34,11 @@ export interface SchedulableNode {
    */
   readonly databasesUnreachable?: boolean;
   /**
+   * How many of the managed databases the workload refers to run on the node. Each query to one
+   * elsewhere crosses the network, between two providers perhaps: absent, none does.
+   */
+  readonly databases?: number;
+  /**
    * Free disk the node last reported, in bytes (ADR 0022); undefined when it reported none, in
    * which case its disk is not checked.
    */
@@ -326,6 +331,7 @@ function reject(
 /** The node with the most room first, then by name. */
 function compare(a: SchedulableNode, b: SchedulableNode): number {
   return (
+    (b.databases ?? 0) - (a.databases ?? 0) ||
     ratio(
       a.reserved.memoryBytes,
       a.capacity.memoryBytes,
