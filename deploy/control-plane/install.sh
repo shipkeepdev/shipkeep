@@ -84,7 +84,7 @@ own_variables() {
   unset -v SHIPKEEP_IMAGE SHIPKEEP_DOMAIN POSTGRES_ADMIN_PASSWORD POSTGRES_APP_PASSWORD
   # Every SHIPKEEP_* setting: the backup's, the monitoring token, the heartbeats, and those to come.
   unset -v "${!SHIPKEEP_@}"
-  unset -v SMTP_HOST SMTP_PORT SMTP_FROM SMTP_USER SMTP_PASSWORD
+  unset -v SMTP_HOST SMTP_PORT SMTP_FROM SMTP_FROM_NAME SMTP_USER SMTP_PASSWORD
   # Every COMPOSE_* setting: COMPOSE_DISABLE_ENV_FILE alone would make Compose ignore .env.
   unset -v "${!COMPOSE_@}"
 }

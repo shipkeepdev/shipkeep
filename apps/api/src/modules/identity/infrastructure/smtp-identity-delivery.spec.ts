@@ -33,6 +33,61 @@ describe('SMTP delivery deadline and error boundary', () => {
     vi.useRealTimers();
   });
 
+  /** What was handed to the mail library. */
+  const message = () =>
+    transport.send.mock.calls[0]?.[0] as {
+      from: string;
+      to: string;
+      subject: string;
+      text: string;
+      'message-id': string;
+      attachment?: {
+        data: string;
+        alternative: boolean;
+        related: { name: string; type: string; data: string; headers: Record<string, string> }[];
+      };
+    };
+
+  it.each([
+    ['verify', 'verify your email', 'Verify your email', '/verify-email', 'sea.jpg'],
+    ['reset', 'reset your password', 'Reset your password', '/reset-password', 'keys.jpg'],
+  ] as const)(
+    'sends the %s code as text, and as a page that travels with its images',
+    async (purpose, subject, operation, path, image) => {
+      vi.setSystemTime('2026-12-24T21:00:00Z');
+      transport.send.mockResolvedValue({});
+      const token = issueToken();
+      const code = token.expose();
+      await new SmtpIdentityDelivery(config).deliver({
+        email: 'person@example.com',
+        purpose,
+        token,
+        expiresAt: new Date('2026-12-24T21:30:00Z'),
+      });
+      const sent = message();
+      const url = new URL(path, config.get('API_PUBLIC_URL')).href;
+      expect(sent.from).toBe('Shipkeep <mail@example.com>');
+      expect(sent.subject).toBe(`Shipkeep: ${subject}`);
+      expect(sent.text).toBe(
+        `${operation} in Shipkeep.\n\nOpen ${url} and paste this code:\n\n${code}\n\nThis code expires at 2026-12-24T21:30:00.000Z.\nIf you did not request this, you can ignore this email.`,
+      );
+      expect(sent['message-id']).not.toContain(code);
+      const page = sent.attachment;
+      expect(page?.alternative).toBe(true);
+      expect(page?.data).toContain(`href="${url}"`);
+      expect(page?.data).toContain(`>${code}</td>`);
+      expect(page?.data).toContain('expires in 30 minutes');
+      const images = page?.related ?? [];
+      expect(images.map(({ name }) => name)).toEqual(expect.arrayContaining(['logo.png', image]));
+      for (const { name, type, data, headers } of images) {
+        expect(type).toBe(name.endsWith('.jpg') ? 'image/jpeg' : 'image/png');
+        expect(headers).toEqual({ 'content-id': `<${name}@shipkeep>` });
+        expect(page?.data).toContain(`src="cid:${name}@shipkeep"`);
+        expect(Buffer.from(data, 'base64').length).toBeGreaterThan(200);
+      }
+    },
+  );
+
   it('closes a stalled connection after the hard deadline', async () => {
     transport.send.mockImplementation(
       () =>
@@ -76,12 +131,14 @@ describe('SMTP delivery deadline and error boundary', () => {
       expiresAt: new Date(Date.now() + 3600000),
     });
     expect(transport.send).toHaveBeenCalledTimes(1);
-    const sent = transport.send.mock.calls[0]?.[0] as Record<string, string>;
-    expect(sent['to']).toBe('owner@example.com');
-    expect(sent['subject']).toBe('Shipkeep: your account is suspended');
-    expect(sent['text']).toContain('Reason: terms.');
-    expect(sent['text']).toContain('atelier, nord');
-    expect(sent['text']).not.toMatch(/https?:/);
+    const sent = message();
+    expect(sent.to).toBe('owner@example.com');
+    expect(sent.subject).toBe('Shipkeep: your account is suspended');
+    expect(sent.text).toContain('Reason: terms.');
+    for (const words of [sent.text, sent.attachment?.data]) {
+      expect(words).toContain('atelier, nord');
+      expect(words).not.toMatch(/https?:|href=/);
+    }
     expect(transport.close).toHaveBeenCalledWith(true);
   });
 
@@ -104,6 +161,18 @@ describe('SMTP delivery deadline and error boundary', () => {
       ).rejects.toThrow('Identity email delivery failed.');
     }
     expect(transport.send).not.toHaveBeenCalled();
+  });
+
+  it('sends the other notices as text only', async () => {
+    transport.send.mockResolvedValue({});
+    await new SmtpIdentityDelivery(config).deliver({
+      email: 'owner@example.com',
+      purpose: 'notice',
+      notice: { kind: 'account_unsuspended' },
+      expiresAt: new Date(Date.now() + 3600000),
+    });
+    expect(message().attachment).toBeUndefined();
+    expect(message().text).toContain('You can sign in again');
   });
 
   it('has words for each notice', () => {

@@ -69,11 +69,13 @@ describe('parseConfig', () => {
       ...minimal,
       SMTP_HOST: '',
       SMTP_FROM: '',
+      SMTP_FROM_NAME: '',
       SMTP_USER: '',
       SMTP_PASSWORD: '',
     });
     expect(cfg.SMTP_HOST).toBeUndefined();
     expect(cfg.SMTP_FROM).toBeUndefined();
+    expect(cfg.SMTP_FROM_NAME).toBe('Shipkeep');
     expect(cfg.SMTP_USER).toBeUndefined();
     expect(cfg.SMTP_PASSWORD).toBeUndefined();
     // Other values left empty are still refused.
@@ -261,6 +263,23 @@ describe('parseConfig', () => {
     expect(() =>
       parseConfig({ ...minimal, ...smtp, SMTP_FROM: 'mail@example.com\r\nBcc: other@example.com' }),
     ).toThrow();
+    // The name shown next to the address: words only, since it goes in a mail header.
+    for (const name of ['Shipkeep Cloud', 'Atelier Éclair', "L'Atelier & Co. 2-B"])
+      expect(parseConfig({ ...minimal, SMTP_FROM_NAME: name }).SMTP_FROM_NAME).toBe(name);
+    for (const name of [
+      'Shipkeep\r\nBcc: other@example.com',
+      'Shipkeep\nX: y',
+      'Bank <security@example.com>',
+      'a, b',
+      '"quoted"',
+      'someone@example.com',
+      '=?UTF-8?Q?x?=',
+      ' Shipkeep',
+      'x'.repeat(65),
+    ])
+      expect(() => parseConfig({ ...minimal, SMTP_FROM_NAME: name }), name).toThrow(
+        /SMTP_FROM_NAME/,
+      );
   });
   it('asks for no legal document unless both its address and its version are set (#711)', () => {
     const parsed = parseConfig(minimal);

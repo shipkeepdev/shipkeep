@@ -302,7 +302,7 @@ rest=''
 (
   export owner_password=inherited smtp_password=inherited admin_password=inherited app_password=inherited
   export SHIPKEEP_IMAGE=example.com/other:1 SHIPKEEP_DOMAIN=other.example.com POSTGRES_ADMIN_PASSWORD=x POSTGRES_APP_PASSWORD=x
-  export SMTP_HOST=other.example.com SMTP_PORT=25 SMTP_FROM=other@example.com SMTP_USER=other SMTP_PASSWORD=other
+  export SMTP_HOST=other.example.com SMTP_PORT=25 SMTP_FROM=other@example.com SMTP_FROM_NAME=Other SMTP_USER=other SMTP_PASSWORD=other
   export COMPOSE_FILE=/elsewhere.yml COMPOSE_ENV_FILES=/elsewhere.env COMPOSE_PROJECT_NAME=other COMPOSE_PROFILES=other
   export COMPOSE_DISABLE_ENV_FILE=1 COMPOSE_REMOVE_ORPHANS=1
   export backup_secret=inherited SHIPKEEP_MONITOR_TOKEN=inherited SHIPKEEP_BACKUP_S3_BUCKET=other SHIPKEEP_BACKUP_S3_SECRET_ACCESS_KEY=x
@@ -314,7 +314,7 @@ rest=''
   env >"$work/child-environment"
 )
 ! grep -q -- "$passphrase\|$secret" "$work/child-environment" || die 'a password reached the environment of child processes'
-! grep -Eq '^(owner_password|smtp_password|admin_password|app_password|backup_secret|SHIPKEEP_[A-Z0-9_]*|POSTGRES_ADMIN_PASSWORD|POSTGRES_APP_PASSWORD|SMTP_HOST|SMTP_PORT|SMTP_FROM|SMTP_USER|SMTP_PASSWORD|COMPOSE_[A-Z_]*)=' "$work/child-environment" || die 'an inherited variable would override the settings of the installation'
+! grep -Eq '^(owner_password|smtp_password|admin_password|app_password|backup_secret|SHIPKEEP_[A-Z0-9_]*|POSTGRES_ADMIN_PASSWORD|POSTGRES_APP_PASSWORD|SMTP_HOST|SMTP_PORT|SMTP_FROM|SMTP_FROM_NAME|SMTP_USER|SMTP_PASSWORD|COMPOSE_[A-Z_]*)=' "$work/child-environment" || die 'an inherited variable would override the settings of the installation'
 
 # The account is created by the control plane's command line: the address is an argument, the
 # password is not. It goes on standard input, where no other process can read it.

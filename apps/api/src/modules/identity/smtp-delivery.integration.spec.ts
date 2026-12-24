@@ -1,3 +1,6 @@
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+
 import { ConfigService } from '@nestjs/config';
 
 import { AppConfig } from '../../platform/config/app-config';
@@ -60,6 +63,41 @@ describe('SMTP delivery over verified TLS', () => {
     expect(smtp.messages[0]).not.toContain(`/verify-email#${token.expose()}`);
     expect(smtp.commands.some((command) => command.startsWith('AUTH PLAIN '))).toBe(true);
     expect(smtp.commands).toContain('RCPT TO:<person@example.com>');
+  });
+
+  it('sends the words first, then the page with its images inside, from the name that was set', async () => {
+    await delivery({ SMTP_FROM_NAME: 'Atelier Éclair' }).deliver(input);
+    const mail = smtp.messages[0] ?? '';
+    const types = [...mail.matchAll(/^content-type:\s*([^;\s]+)/gim)].map(([, type]) => type);
+    // A client shows the last alternative it can draw: the plain text has to come before the page.
+    expect(types.filter((type) => !type.startsWith('multipart/mixed'))).toEqual([
+      'multipart/alternative',
+      'text/plain',
+      'multipart/related',
+      'text/html',
+      'image/png',
+      'image/jpeg',
+      'image/png',
+      'image/png',
+      'image/png',
+      'image/jpeg',
+    ]);
+    // The picture arrives whole: what follows its headers decodes to the file.
+    const picture = /content-id:\s*<sea\.jpg@shipkeep>[\s\S]*?\n\n([A-Za-z0-9+/=\n]+)/i.exec(
+      mail,
+    )?.[1];
+    expect(Buffer.from(picture ?? '', 'base64')).toEqual(
+      await readFile(join(__dirname, 'infrastructure/mail-images/sea.jpg')),
+    );
+    expect(mail).toMatch(new RegExp(`^${token.expose()}$`, 'm'));
+    expect(mail).toMatch(/^from:.*<notifications@example\.com>$/im);
+    expect(smtp.commands).toContain('mail FROM:<notifications@example.com>');
+    // The address of the page is in the page, once decoded, and the code is not in it.
+    const encoded = /content-type:\s*text\/html[\s\S]*?\n\n([A-Za-z0-9+/=\n]+)/i.exec(mail)?.[1];
+    const page = Buffer.from(encoded ?? '', 'base64').toString('utf8');
+    expect(page).toContain('href="https://shipkeep.example.com/verify-email"');
+    expect(page).toContain('src="cid:logo.png@shipkeep"');
+    expect(page.trimEnd().endsWith('</html>')).toBe(true);
   });
 
   it('rejects an untrusted certificate before authentication or message delivery', async () => {

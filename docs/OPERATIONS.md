@@ -115,6 +115,7 @@ Sign-up and password resets need mail that arrives.
   - an SPF record that names the provider, for example `v=spf1 include:<provider's domain> -all`;
   - the DKIM records the provider gives;
   - a DMARC record, first `v=DMARC1; p=none; rua=mailto:<reports address>` while reports are read, then `p=quarantine` once SPF and DKIM pass for all of it.
+- **Opens and clicks are not tracked**: turn the provider's tracking off. It would rewrite the links of a password reset and add a remote image to messages that load none.
 - **Bounces and complaints** are watched in the provider's console, and the addresses that bounce are not sent to again.
 
 Check a message from sign-up in a mailbox at two large providers before the opening: it should arrive in the inbox, with SPF, DKIM and DMARC passing.

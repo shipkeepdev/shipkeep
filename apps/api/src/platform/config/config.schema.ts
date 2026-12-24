@@ -261,6 +261,15 @@ export const configSchema = z
     ),
     SMTP_PORT: port.default(465),
     SMTP_FROM: z.preprocess(emptyAsUnset, z.email().max(254).optional()),
+    /** The sender's name next to the address: words, and nothing a mail header gives a meaning to. */
+    SMTP_FROM_NAME: z.preprocess(
+      emptyAsUnset,
+      z
+        .string()
+        .max(64)
+        .regex(/^[\p{L}\p{N}][\p{L}\p{N} .'&-]*$/u)
+        .default('Shipkeep'),
+    ),
     SMTP_USER: z.preprocess(emptyAsUnset, z.string().min(1).max(254).optional()),
     SMTP_PASSWORD: z.preprocess(
       emptyAsUnset,

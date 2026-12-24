@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import { isIP } from 'node:net';
+import { join } from 'node:path';
 
 import { Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { SMTPClient } from 'emailjs';
@@ -11,11 +13,20 @@ import { isSuspensionReason } from '@shipkeep/domain';
 import type { OperatorNotice } from '../application/identity-ports';
 import { normalizeEmail, TOKEN_PATTERN } from '../domain/identity-policy';
 
+import { codePage, contentId, MAIL_IMAGES, type MailPage, suspendedPage } from './mail-pages';
 import type { IdentityDelivery, IdentityMessage } from './private-identity-mail';
 
 /** Implicit TLS only: certificate chain and hostname verification cannot be disabled. */
 @Injectable()
 export class SmtpIdentityDelivery implements IdentityDelivery {
+  /** Read at start, whether email is set or not: a build that forgot them never runs. */
+  private readonly images = new Map(
+    MAIL_IMAGES.map((name) => [
+      name,
+      readFileSync(join(__dirname, 'mail-images', name)).toString('base64'),
+    ]),
+  );
+
   constructor(private readonly config: AppConfig) {}
 
   async deliver(input: IdentityMessage): Promise<void> {
@@ -66,6 +77,7 @@ export class SmtpIdentityDelivery implements IdentityDelivery {
         }, 20000);
       });
       let mail: { subject: string; 'message-id': string; text: string };
+      let page: MailPage | undefined;
       if (input.purpose === 'notice') {
         const host = new URL(this.config.get('API_PUBLIC_URL')).hostname;
         const digest = createHash('sha256')
@@ -76,6 +88,8 @@ export class SmtpIdentityDelivery implements IdentityDelivery {
           'message-id': `<${digest}@${host}>`,
           text: message?.text ?? '',
         };
+        const { notice } = input;
+        if (notice.kind === 'account_suspended') page = suspendedPage({ ...notice, recipient });
       } else {
         const url = new URL(
           input.purpose === 'verify' ? '/verify-email' : '/reset-password',
@@ -88,9 +102,22 @@ export class SmtpIdentityDelivery implements IdentityDelivery {
           'message-id': `<${digest}@${url.hostname}>`,
           text: `${operation} in Shipkeep.\n\nOpen ${url.href} and paste this code:\n\n${input.token.expose()}\n\nThis code expires at ${input.expiresAt.toISOString()}.\nIf you did not request this, you can ignore this email.`,
         };
+        page = codePage({
+          purpose: input.purpose,
+          code: input.token.expose(),
+          url: url.href,
+          recipient,
+          expiresAt: input.expiresAt,
+          now: new Date(),
+        });
       }
       await Promise.race([
-        client.sendAsync({ from: normalizeEmail(from), to: recipient, ...mail }),
+        client.sendAsync({
+          from: `${this.config.get('SMTP_FROM_NAME')} <${normalizeEmail(from)}>`,
+          to: recipient,
+          ...mail,
+          ...(page ? { attachment: this.alternative(page) } : {}),
+        }),
         timeout,
       ]);
     } catch {
@@ -99,6 +126,22 @@ export class SmtpIdentityDelivery implements IdentityDelivery {
       if (deadline) clearTimeout(deadline);
       client?.smtp.close(true);
     }
+  }
+
+  /** The page, for clients that draw one, with its images inside the message. */
+  private alternative({ html, images }: MailPage) {
+    return {
+      data: html,
+      alternative: true,
+      related: images.map((name) => ({
+        data: this.images.get(name) ?? '',
+        encoded: true,
+        type: name.endsWith('.jpg') ? 'image/jpeg' : 'image/png',
+        name,
+        inline: true,
+        headers: { 'content-id': `<${contentId(name)}>` },
+      })),
+    };
   }
 }
 

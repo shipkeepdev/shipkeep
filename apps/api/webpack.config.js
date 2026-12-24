@@ -19,6 +19,14 @@ module.exports = {
       tsConfig: './tsconfig.app.json',
       optimization: false,
       outputHashing: 'none',
+      // Embedded in the emails: read next to the bundle, as next to the source in a test.
+      assets: [
+        {
+          input: './src/modules/identity/infrastructure/mail-images',
+          glob: '*',
+          output: './mail-images',
+        },
+      ],
       generatePackageJson: false,
       sourceMap: true,
     }),

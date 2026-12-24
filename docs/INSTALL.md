@@ -170,7 +170,7 @@ sudo docker compose -f compose.yml run --rm --no-deps control-plane node main.js
 
 Its sessions and API tokens stop working at once. A second factor stays as it is: the recovery codes of the account are the way back.
 
-To turn email on later, set `SMTP_HOST` and `SMTP_FROM` in `.env`, and `SMTP_USER` and `SMTP_PASSWORD` if the server asks for a login, then run `sudo docker compose -f compose.yml up -d`. The same accounts keep working, and people can then sign up and reset their password by email.
+To turn email on later, set `SMTP_HOST` and `SMTP_FROM` in `.env`, and `SMTP_USER` and `SMTP_PASSWORD` if the server asks for a login, then run `sudo docker compose -f compose.yml up -d`. The same accounts keep working, and people can then sign up and reset their password by email. `SMTP_FROM_NAME` is the name shown next to the address, `Shipkeep` when it is empty.
 
 ## Terms, privacy policy and DPA
 

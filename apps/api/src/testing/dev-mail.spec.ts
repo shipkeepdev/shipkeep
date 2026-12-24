@@ -111,6 +111,30 @@ describe('development mail server', () => {
     expect(output).toContain('Subject: Shipkeep: verify your email');
     expect(output).toContain('http://localhost:4200/verify-email');
     expect(output).toContain(token.expose());
+    // The words only: neither the HTML page nor its images, which are parts of the same message.
+    expect(output).not.toMatch(/<html|text\/html|image\/|content-type/i);
+    expect(output.split('\n').length).toBeLessThan(25);
+  });
+
+  it('prints the plain text of a message in several parts, and all of one that has none', async () => {
+    const parts = (type: string) => [
+      'DATA',
+      'To: person@example.com',
+      'Content-Type: multipart/alternative; boundary="edge"',
+      '',
+      '--edge',
+      `Content-Type: ${type}`,
+      '',
+      'the words',
+      '--edge--',
+      '.',
+      'QUIT',
+    ];
+    await send(parts('text/plain; charset=utf-8'));
+    expect(printed.at(-1)).toContain('the words');
+    expect(printed.at(-1)).not.toContain('--edge');
+    await send(parts('text/html'));
+    expect(printed.at(-1)).toContain('--edge');
   });
 
   it('removes terminal control characters from what it prints', async () => {

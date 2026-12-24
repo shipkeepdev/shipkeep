@@ -78,6 +78,25 @@ function decodeHeader(value) {
   );
 }
 
+/**
+ * The words of a message. One in several parts also carries an HTML page and an image, which say
+ * nothing more: only its plain text is worth a terminal.
+ */
+function plainText(headers, body) {
+  if (!headers.some((line) => /^content-type:\s*multipart\//i.test(line))) return body;
+  const boundaries = [...headers, ...body].flatMap(
+    (line) => /\bboundary="?([^";]+)"?/i.exec(line)?.[1] ?? [],
+  );
+  const part = body.findIndex((line) => /^content-type:\s*text\/plain\b/i.test(line));
+  const start = part < 0 ? -1 : body.indexOf('', part);
+  if (start < 0) return body;
+  const end = body.findIndex(
+    (line, index) =>
+      index > start && boundaries.some((boundary) => line.startsWith(`--${boundary}`)),
+  );
+  return body.slice(start + 1, end < 0 ? undefined : end);
+}
+
 function render(lines) {
   const end = lines.indexOf('');
   const headers = end < 0 ? lines : lines.slice(0, end);
@@ -91,7 +110,7 @@ function render(lines) {
     `To: ${header('to')}`,
     `Subject: ${decodeHeader(header('subject'))}`,
     '',
-    ...body,
+    ...plainText(headers, body),
   ].join('\n');
   return printable(
     `\n----- Email (not sent) -----\n${text.trim()}\n----------------------------\n`,
