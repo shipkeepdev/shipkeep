@@ -1983,6 +1983,10 @@ type BuildImage struct {
 	TargetRef       string               `protobuf:"bytes,8,opt,name=target_ref,json=targetRef,proto3" json:"target_ref,omitempty"`
 	PushCredentials *RegistryCredentials `protobuf:"bytes,9,opt,name=push_credentials,json=pushCredentials,proto3" json:"push_credentials,omitempty"`
 	Limits          *BuildImage_Limits   `protobuf:"bytes,10,opt,name=limits,proto3" json:"limits,omitempty"`
+	// Stage of the Dockerfile to build; empty for its last one. Dockerfile builds only. An agent of
+	// v0.1.0-beta.10 or before does not know this field and would build the last stage: the control
+	// plane sends it none.
+	DockerfileStage string `protobuf:"bytes,11,opt,name=dockerfile_stage,json=dockerfileStage,proto3" json:"dockerfile_stage,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -2085,6 +2089,13 @@ func (x *BuildImage) GetLimits() *BuildImage_Limits {
 		return x.Limits
 	}
 	return nil
+}
+
+func (x *BuildImage) GetDockerfileStage() string {
+	if x != nil {
+		return x.DockerfileStage
+	}
+	return ""
 }
 
 // Create a container from a typed spec. Does not start it.
@@ -4772,7 +4783,7 @@ const file_shipkeep_agent_v1_actions_proto_rawDesc = "" +
 	"\timage_ref\x18\x01 \x01(\tR\bimageRef\x12Y\n" +
 	"\x14registry_credentials\x18\x02 \x01(\v2&.shipkeep.agent.v1.RegistryCredentialsR\x13registryCredentials\"*\n" +
 	"\vRemoveImage\x12\x1b\n" +
-	"\timage_ref\x18\x01 \x01(\tR\bimageRef\"\xa6\x05\n" +
+	"\timage_ref\x18\x01 \x01(\tR\bimageRef\"\xd1\x05\n" +
 	"\n" +
 	"BuildImage\x12\x19\n" +
 	"\brepo_url\x18\x01 \x01(\tR\arepoUrl\x12\x1d\n" +
@@ -4790,7 +4801,8 @@ const file_shipkeep_agent_v1_actions_proto_rawDesc = "" +
 	"target_ref\x18\b \x01(\tR\ttargetRef\x12Q\n" +
 	"\x10push_credentials\x18\t \x01(\v2&.shipkeep.agent.v1.RegistryCredentialsR\x0fpushCredentials\x12<\n" +
 	"\x06limits\x18\n" +
-	" \x01(\v2$.shipkeep.agent.v1.BuildImage.LimitsR\x06limits\x1a7\n" +
+	" \x01(\v2$.shipkeep.agent.v1.BuildImage.LimitsR\x06limits\x12)\n" +
+	"\x10dockerfile_stage\x18\v \x01(\tR\x0fdockerfileStage\x1a7\n" +
 	"\tArgsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a\x9e\x01\n" +

@@ -88,8 +88,23 @@ run:
 
 - `build.type` is `dockerfile`, `railpack` or `nixpacks`. Railpack and Nixpacks find out how to build the code themselves, and take no `dockerfile`.
 - `build.context` is the directory the build reads, the repository's root by default. `build.dockerfile` is read inside it, `Dockerfile` by default.
+- `build.target` is the stage of the Dockerfile to build, by the name after `AS` in its `FROM` line. Without it, the last stage is built.
 - `build.args` are passed to the build. They are not secrets: their values are in the file.
 - `build.type: image` works too: the application then runs the image the file names, and builds nothing.
+
+**Several applications from one Dockerfile.** Give each its own `shipkeep.yml`, in a directory of its own, such as `apps/api/shipkeep.yml` and `apps/worker/shipkeep.yml`. Both build from the root, and each names its stage:
+
+```yaml
+version: 1
+name: shop-worker
+build:
+  type: dockerfile
+  target: node-app
+  args:
+    APP: worker
+run:
+  port: 3001
+```
 
 The [reference](/reference/shipkeep-yml/) lists every field. For a file with another name, choose the project and the environment, open **The application is in another directory**, then select **Give its path**.
 

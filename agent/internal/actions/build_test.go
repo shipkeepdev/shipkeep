@@ -135,6 +135,21 @@ func TestBuildImageBuildsWithRailpackAndNixpacks(t *testing.T) {
 	}
 }
 
+// A Dockerfile of several images: the stage asked for reaches the build, and none means the last.
+func TestBuildImageBuildsOneStage(t *testing.T) {
+	for _, stage := range []string{"", "node-app", "Web_2.x", "a", "a" + strings.Repeat("b", 127)} {
+		builder := &fakeBuilder{digest: "sha256:" + strings.Repeat("d", 64)}
+		action := validBuild()
+		action.DockerfileStage = stage
+		if update := runBuild(t, builder, &lineRecorder{}, action); !succeeded(update) || len(builder.requests) != 1 {
+			t.Fatalf("%q: %v", stage, update)
+		}
+		if got := builder.requests[0].Stage; got != stage {
+			t.Fatalf("%q: built %q", stage, got)
+		}
+	}
+}
+
 // Every field is checked before anything runs: malicious values never reach BuildKit.
 func TestBuildImageRefusesMaliciousInput(t *testing.T) {
 	for name, change := range map[string]func(*agentv1.BuildImage){
@@ -172,6 +187,19 @@ func TestBuildImageRefusesMaliciousInput(t *testing.T) {
 		"oversized context":    func(b *agentv1.BuildImage) { b.Context = strings.Repeat("a", 256) },
 		"dockerfile traversal": func(b *agentv1.BuildImage) { b.Dockerfile = "../Dockerfile" },
 		"absolute dockerfile":  func(b *agentv1.BuildImage) { b.Dockerfile = "/proc/self/environ" },
+		"railpack stage": func(b *agentv1.BuildImage) {
+			b.BuildType, b.DockerfileStage = agentv1.BuildType_BUILD_TYPE_RAILPACK, "web"
+		},
+		"nixpacks stage": func(b *agentv1.BuildImage) {
+			b.BuildType, b.DockerfileStage = agentv1.BuildType_BUILD_TYPE_NIXPACKS, "web"
+		},
+		"stage traversal":      func(b *agentv1.BuildImage) { b.DockerfileStage = "../web" },
+		"option as stage":      func(b *agentv1.BuildImage) { b.DockerfileStage = "--build-arg=X=y" },
+		"numbered stage":       func(b *agentv1.BuildImage) { b.DockerfileStage = "0" },
+		"stage with a space":   func(b *agentv1.BuildImage) { b.DockerfileStage = "web AS root" },
+		"stage with a break":   func(b *agentv1.BuildImage) { b.DockerfileStage = "web\nUSER root" },
+		"stage not ASCII":      func(b *agentv1.BuildImage) { b.DockerfileStage = "wéb" },
+		"oversized stage":      func(b *agentv1.BuildImage) { b.DockerfileStage = strings.Repeat("a", 129) },
 		"lower-case arg":       func(b *agentv1.BuildImage) { b.Args = map[string]string{"node_env": "x"} },
 		"injected arg name":    func(b *agentv1.BuildImage) { b.Args = map[string]string{"A=B C": "x"} },
 		"NUL in arg":           func(b *agentv1.BuildImage) { b.Args = map[string]string{"A": "x\x00y"} },

@@ -15,6 +15,8 @@ export const FR: Readonly<Record<string, string>> = {
   'Edit settings': 'Modifier les réglages',
   'Empty: the image default. No shell reads it: quote an argument that has a space':
     'Vide : celle de l’image. Aucun shell ne la lit : mettez entre guillemets un argument qui contient une espace',
+  'For a Dockerfile with several FROM lines, the name after AS. Empty builds the last one':
+    'Pour un Dockerfile à plusieurs lignes FROM, le nom après AS. Vide : la dernière est construite',
   'Good answers in a row': 'Bonnes réponses d’affilée',
   'Inside the build context': 'Dans le contexte de build',
   'Latest version loaded, with your changes on it. Review them again.':
@@ -763,6 +765,7 @@ export const FR: Readonly<Record<string, string>> = {
   Breadcrumb: "Fil d'Ariane",
   Build: 'Build',
   'Build context': 'Contexte de build',
+  Stage: 'Étape',
   CPU: 'CPU',
   Cancel: 'Annuler',
   'Cancel deployment': 'Annuler le déploiement',
@@ -1985,6 +1988,8 @@ export const FR: Readonly<Record<string, string>> = {
     "Aucun serveur ne peut faire tourner la réplique {replica} sur {replicas}. {server} n'a pas de CPU pour les applications : son agent n'en a pas signalé, ou le plan de contrôle garde tout.",
   'No server can run replica {replica} of {replicas}. {server} has no memory for applications: its agent reported none, or the control plane keeps all of it.':
     "Aucun serveur ne peut faire tourner la réplique {replica} sur {replicas}. {server} n'a pas de mémoire pour les applications : son agent n'en a pas signalé, ou le plan de contrôle garde tout.",
+  "The agent of {server} is too old for build.target: it would build the Dockerfile's last stage. Upgrade it under Servers, then deploy again.":
+    "L'agent de {server} est trop ancien pour build.target : il construirait la dernière étape du Dockerfile. Mettez-le à jour dans Serveurs, puis déployez de nouveau.",
   'The data of this application is on a server that was removed. It was not started on another one, where it would start without that data. To start it empty, give its volumes other names in the configuration.':
     "Les données de cette application sont sur un serveur qui a été retiré. Elle n'a pas été démarrée sur un autre, où elle démarrerait sans ces données. Pour la démarrer vide, donnez d'autres noms à ses volumes dans la configuration.",
   'The volumes of this application are on different servers, so no server can run it with all its data. Remove one of them from the configuration, or give it another name to start with it empty.':

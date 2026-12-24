@@ -27,6 +27,7 @@ How the settings of a Compose service map:
 | `image: ghcr.io/acme/web:1.4.2`          | `build: { type: image, image: ghcr.io/acme/web:1.4.2 }`                                                                                                   |
 | `build:` with `context` and `dockerfile` | `build: { type: dockerfile, context: ., dockerfile: Dockerfile }`, in an application from its GitHub repository                                           |
 | `build.args`                             | `build.args`, which are not secret                                                                                                                        |
+| `build.target`                           | `build.target`, the stage of the Dockerfile to build                                                                                                      |
 | `ports: ["8080:3000"]`                   | `run.port: 3000`: the port inside the container. Nothing is published on the server; Caddy routes the domains.                                            |
 | `command: ["node", "server.js"]`         | `run.command: [node, server.js]`, always a list: no shell is involved.                                                                                    |
 | `environment:` that are not secret       | `env:`                                                                                                                                                    |

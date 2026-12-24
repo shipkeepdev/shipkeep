@@ -169,6 +169,8 @@ export type PipelineStep = { readonly key: string; readonly nodeId: string } & (
       readonly context: string;
       /** The Dockerfile's path, for a Dockerfile build; empty for Railpack and Nixpacks. */
       readonly dockerfile: string;
+      /** The Dockerfile's stage to build; empty for its last one, and for Railpack and Nixpacks. */
+      readonly stage: string;
       readonly args: Readonly<Record<string, string>>;
     }
   | {
@@ -655,6 +657,7 @@ function build(context: PipelineContext): Progress | PipelineDecision {
     context: repositoryPath(config?.context),
     // Railpack and Nixpacks write their own build: they take no Dockerfile.
     dockerfile: builder === 'dockerfile' ? repositoryPath(config?.dockerfile) || 'Dockerfile' : '',
+    stage: builder === 'dockerfile' ? (config?.target ?? '') : '',
     args: Object.fromEntries(
       Object.entries(config?.args ?? {}).filter(
         (entry): entry is [string, string] => typeof entry[1] === 'string',

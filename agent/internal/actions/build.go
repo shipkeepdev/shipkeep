@@ -67,7 +67,9 @@ var (
 	// A path inside the repository: relative segments of safe characters, never `.` or `..`.
 	buildPathSegment = regexp.MustCompile(`^[A-Za-z0-9_@+-][A-Za-z0-9._@+-]*$`)
 	buildArgName     = regexp.MustCompile(`^[A-Z_][A-Z0-9_]*$`)
-	commitHash       = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
+	// A stage's name, as `FROM … AS` takes it, in either case.
+	buildStage = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9._-]{0,127}$`)
+	commitHash = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
 	// A push target in the installation's registry: host[:port], lower-case path components, a tag.
 	pushTarget = regexp.MustCompile(`^([a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?(?::[0-9]{1,5})?)/([a-z0-9]+(?:[._-][a-z0-9]+)*(?:/[a-z0-9]+(?:[._-][a-z0-9]+)*){0,2}):([A-Za-z0-9_][A-Za-z0-9_.-]{0,127})$`)
 	// Git hosts: a DNS name of two labels or more, and an optional port.
@@ -160,6 +162,10 @@ func buildRequest(action *agentv1.BuildImage) (buildkit.Request, time.Duration, 
 			return buildkit.Request{}, 0, errInput
 		}
 	}
+	stage := action.GetDockerfileStage()
+	if stage != "" && (kind != buildkit.Dockerfile || !buildStage.MatchString(stage)) {
+		return buildkit.Request{}, 0, errInput
+	}
 	args := action.GetArgs()
 	if len(args) > maxBuildArgs {
 		return buildkit.Request{}, 0, errInput
@@ -191,6 +197,7 @@ func buildRequest(action *agentv1.BuildImage) (buildkit.Request, time.Duration, 
 		Token:      secret.NewString(token),
 		Context:    context,
 		Dockerfile: dockerfile,
+		Stage:      stage,
 		Args:       args,
 		Target:     action.GetTargetRef(),
 		Registry:   buildkit.Credentials{Host: registry.Server, Username: registry.Username, Password: registry.Password},

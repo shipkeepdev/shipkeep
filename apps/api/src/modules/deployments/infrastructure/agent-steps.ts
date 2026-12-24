@@ -94,6 +94,7 @@ export function agentAction(
           buildType: BUILD_TYPES[step.builder],
           context: step.context,
           dockerfile: step.dockerfile,
+          dockerfileStage: step.stage,
           args: { ...step.args },
           targetRef: step.target,
           pushCredentials: create(RegistryCredentialsSchema, {

@@ -18,6 +18,10 @@ type Build struct {
 	// Image corresponds to the JSON schema field "image".
 	Image *ImageRef `json:"image,omitempty,omitzero" yaml:"image,omitempty" mapstructure:"image,omitempty"`
 
+	// Stage of the Dockerfile to build, by its name after `AS`. Its last stage by
+	// default.
+	Target *string `json:"target,omitempty,omitzero" yaml:"target,omitempty" mapstructure:"target,omitempty"`
+
 	// How the image is produced.
 	Type BuildType `json:"type" yaml:"type" mapstructure:"type"`
 }

@@ -335,6 +335,65 @@ describe('deployments built from a repository', () => {
     }
   });
 
+  it('builds the stage the file names, and refuses a server whose agent would build the last one', async () => {
+    served = CONFIG.replace('name: built-api', 'name: staged-api').replace(
+      '  context: ./services/api\n',
+      '  context: ./services/api\n  target: node-app\n',
+    );
+    // A server of its own: the other tests' replicas fill the first one.
+    const builder = await enrollTestNode(fixture, {
+      facts: {
+        hostname: 'stages.example.com',
+        architecture: 'amd64',
+        cpu_count: 2,
+        memory_bytes: 2 ** 32,
+      },
+      heartbeatAt: new Date(),
+    });
+    const reports = (version: string) =>
+      admin.query(
+        `UPDATE nodes SET facts = facts || jsonb_build_object('agent_version', $2::text) WHERE id = $1`,
+        [builder, version],
+      );
+    try {
+      const created = await fixture
+        .post(`${fixture.environment}/applications/github`, 'owner', {
+          installationId: 41,
+          repositoryId: 781,
+          branch: 'main',
+        })
+        .expect(201);
+      const applicationId = (created.body as { id: string }).id;
+      const deploy = async () => {
+        const deployed = await fixture
+          .post(`${fixture.environment}/applications/${applicationId}/deployments`, 'owner', {})
+          .expect(201);
+        const { deployment } = deployed.body as { deployment: { id: string } };
+        await fixture.app.get(DeploymentPipeline).run(fixture.organizationId, deployment.id);
+        const row = await admin.query<{ state: string; error: string | null }>(
+          'SELECT state, error FROM deployments WHERE id = $1',
+          [deployment.id],
+        );
+        return { build: await queued(`d:${deployment.id}:build`, builder), ...row.rows[0] };
+      };
+      await reports('0.1.0-beta.10');
+      const refused = await deploy();
+      expect(refused.build).toBeUndefined();
+      expect(refused.state).toBe('failed');
+      expect(refused.error).toContain('is too old for build.target');
+      await reports('0.1.0-beta.11');
+      const accepted = await deploy();
+      if (accepted.build?.case !== 'buildImage') throw new Error('no build was queued');
+      expect(accepted.build.value).toMatchObject({
+        dockerfile: 'Dockerfile',
+        dockerfileStage: 'node-app',
+      });
+    } finally {
+      served = CONFIG;
+      await admin.query(`UPDATE nodes SET status = 'removed' WHERE id = $1`, [builder]);
+    }
+  });
+
   it('revokes the token of a build that failed, as the deployment fails', async () => {
     served = CONFIG.replace('name: built-api', 'name: failed-api');
     // A server of its own: the other tests' replicas fill the first one.

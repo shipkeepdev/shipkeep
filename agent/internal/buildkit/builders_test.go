@@ -222,6 +222,17 @@ func TestTheCacheKeyIsTheAgentsOwn(t *testing.T) {
 }
 
 // Every build type keeps its cache mounts in the application's namespace.
+func TestADockerfileBuildNamesItsStage(t *testing.T) {
+	request := testRequest(Dockerfile)
+	if target, named := SolveOptions(request, "token", "header").FrontendAttrs["target"]; named {
+		t.Fatalf("a build without a stage names %q", target)
+	}
+	request.Stage = "node-app"
+	if target := SolveOptions(request, "token", "header").FrontendAttrs["target"]; target != "node-app" {
+		t.Fatalf("target = %q", target)
+	}
+}
+
 func TestDockerfileCachesAreNamespaced(t *testing.T) {
 	options := SolveOptions(testRequest(Dockerfile), "token", "header")
 	if options.FrontendAttrs["build-arg:BUILDKIT_CACHE_MOUNT_NS"] != "sk-test" {

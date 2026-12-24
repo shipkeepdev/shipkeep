@@ -252,6 +252,12 @@ export const CONFIG_FORMS: Readonly<Record<string, readonly ConfigField[]>> = {
       placeholder: 'Dockerfile',
       hint: 'Inside the build context',
     }),
+    textField('/build/target', 'Stage', {
+      when: (config) => config.build?.type === 'dockerfile',
+      placeholder: 'runtime',
+      hint: 'For a Dockerfile with several FROM lines, the name after AS. Empty builds the last one',
+      expected: 'must be the name of a stage, as in runtime',
+    }),
   ],
   domains: [
     toggleField('/auto_domain', 'Automatic address', {

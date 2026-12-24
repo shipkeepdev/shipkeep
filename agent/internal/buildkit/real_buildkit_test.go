@@ -90,6 +90,41 @@ func TestRealBuildKitBuildsAndPushesARepositoryAtItsCommit(t *testing.T) {
 	build.pushed(ctx, t, "it/app", build.commit[:12], digest)
 }
 
+// A Dockerfile of several images (`build.target`): the stage asked for is built and no other, in
+// either case, the last one when none is asked for, and an unknown one is named in the error.
+func TestRealBuildKitBuildsOneStage(t *testing.T) {
+	build := realBuildKit(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	run := func(stage string) (string, string, error) {
+		var lines []string
+		digest, err := Client{Address: build.address, CacheSecret: []byte("shipkeep real build test key 32b")}.Build(ctx, Request{
+			Repository: build.repository,
+			Commit:     build.commit,
+			Context:    "agent/internal/buildkit/testdata/stages",
+			Dockerfile: "Dockerfile",
+			Stage:      stage,
+			Target:     build.registry + "/it/stages:" + build.commit[:12],
+			Registry:   Credentials{Host: build.registry, Username: "it", Password: secret.NewString("it-password")},
+		}, func(line string) { lines = append(lines, line) })
+		return digest, strings.Join(lines, "\n"), err
+	}
+	for stage, built := range map[string]string{"api": "api", "console": "console", "": "console"} {
+		digest, output, err := run(stage)
+		if err != nil {
+			t.Fatalf("%q: %v\n%s", stage, err, output)
+		}
+		other := map[string]string{"api": "console", "console": "api"}[built]
+		if !strings.Contains(output, "built the stage "+built) && !strings.Contains(output, "CACHED") || strings.Contains(output, "built the stage "+other) {
+			t.Fatalf("%q:\n%s", stage, output)
+		}
+		build.pushed(ctx, t, "it/stages", build.commit[:12], digest)
+	}
+	if _, _, err := run("missing"); err == nil || !strings.Contains(err.Error(), "missing") {
+		t.Fatalf("an unknown stage: %v", err)
+	}
+}
+
 // ADR 0030: a Node application without a Dockerfile, built by Railpack and by Nixpacks from the
 // repository at its commit, and pushed. Railpack's copy of the repository is gone afterwards.
 func TestRealBuildKitBuildsWithRailpackAndNixpacks(t *testing.T) {

@@ -31,6 +31,8 @@ const NOTES = {
     'Checked when the file is saved or read: at most 255 bytes, in parts of letters, digits and `. _ @ + -` that do not start with a dot. `.docker`, or a path with a space, is refused. Empty and `.` parts are dropped first, so `./api/` is `api`.',
   'build.dockerfile':
     'Dockerfile builds only: Railpack and Nixpacks write their own, and the schema refuses this field with them. The same limits as `build.context`: `.docker/Dockerfile` is refused.',
+  'build.target':
+    'Dockerfile builds only. For a Dockerfile that makes several images, one per application: each `shipkeep.yml` names its stage. The server that builds needs an agent newer than `v0.1.0-beta.10`: with an older one, the deployment stops before its build and says so.',
   'build.args':
     "Passed to the build. Railpack reads them as build secrets; Nixpacks also sets them in the image's environment, where the running container sees them. Names starting with `BUILDKIT_` are refused: they are BuildKit's own settings.",
   'run.healthcheck':
@@ -86,6 +88,7 @@ const NOTES = {
 const DEFAULTS = {
   'build.context': "the repository's root",
   'build.dockerfile': '`Dockerfile`',
+  'build.target': "the Dockerfile's last stage",
   'run.healthcheck.interval': '`5s`',
   'run.healthcheck.timeout': '`2s`',
   'run.healthcheck.start_period': '`0s`',

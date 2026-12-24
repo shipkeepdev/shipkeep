@@ -355,6 +355,10 @@ message BuildImage {
   string target_ref = 8;
   RegistryCredentials push_credentials = 9;
   Limits limits = 10;
+  // Stage of the Dockerfile to build; empty for its last one. Dockerfile builds only. An agent of
+  // v0.1.0-beta.10 or before does not know this field and would build the last stage: the control
+  // plane sends it none.
+  string dockerfile_stage = 11;
 
   message Limits {
     uint32 cpu_millis = 1;

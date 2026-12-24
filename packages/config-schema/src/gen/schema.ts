@@ -247,6 +247,12 @@ export const shipkeepSchema = {
           "description": "Path of the Dockerfile inside build.context, with the same characters as build.context. No parent directory segments.",
           "$ref": "#/$defs/relativePath"
         },
+        "target": {
+          "description": "Stage of the Dockerfile to build, by its name after `AS`. Its last stage by default.",
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[A-Za-z][A-Za-z0-9._-]*$"
+        },
         "args": {
           "description": "Build arguments. Non-secret values only.",
           "type": "object",
@@ -290,6 +296,11 @@ export const shipkeepSchema = {
                 },
                 {
                   "required": [
+                    "target"
+                  ]
+                },
+                {
+                  "required": [
                     "args"
                   ]
                 }
@@ -317,8 +328,17 @@ export const shipkeepSchema = {
           },
           "then": {
             "not": {
-              "required": [
-                "dockerfile"
+              "anyOf": [
+                {
+                  "required": [
+                    "dockerfile"
+                  ]
+                },
+                {
+                  "required": [
+                    "target"
+                  ]
+                }
               ]
             }
           }

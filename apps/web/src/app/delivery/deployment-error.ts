@@ -19,6 +19,9 @@ const ABOVE =
 const NONE =
   /^No node can run replica (\d+) of (\d+) \(([^\s:]+): it has no (CPU|memory) for applications: [^:]+\)\.$/;
 
+/** The server that builds has an agent that would ignore `build.target` (ADR 0030). */
+const STAGE = /^The agent of (\S+) is too old for build\.target: /;
+
 /**
  * Why a deployment failed, as a text to translate: the name of the server goes into the values,
  * so that the sentence around it has its French copy. Any other message is its own text.
@@ -52,6 +55,13 @@ export function deploymentError(message: string): Text {
           ? 'No server can run replica {replica} of {replicas}. {server} has no CPU for applications: its agent reported none, or the control plane keeps all of it.'
           : 'No server can run replica {replica} of {replicas}. {server} has no memory for applications: its agent reported none, or the control plane keeps all of it.',
       values: { replica, replicas, server },
+    };
+  }
+  const old = STAGE.exec(message)?.[1];
+  if (old) {
+    return {
+      t: message.replace(`The agent of ${old} is`, 'The agent of {server} is'),
+      values: { server: old },
     };
   }
   const server = PINNED.exec(message)?.[1];

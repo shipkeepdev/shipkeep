@@ -248,6 +248,7 @@ describe('a build in the pipeline (ADR 0030)', () => {
       type: 'dockerfile',
       context: './services/api/',
       dockerfile: 'Dockerfile.prod',
+      target: 'node-app',
       args: { NODE_ENV: 'production' },
     },
   };
@@ -279,6 +280,7 @@ describe('a build in the pipeline (ADR 0030)', () => {
         // The paths as the agent reads them: no `.` segment, no empty one.
         context: 'services/api',
         dockerfile: 'Dockerfile.prod',
+        stage: 'node-app',
         args: { NODE_ENV: 'production' },
       },
     ]);
@@ -302,6 +304,7 @@ describe('a build in the pipeline (ADR 0030)', () => {
     expect(world.executed.find((step) => step.kind === 'build_image')).toMatchObject({
       context: '',
       dockerfile: 'Dockerfile',
+      stage: '',
     });
   });
 
@@ -317,6 +320,7 @@ describe('a build in the pipeline (ADR 0030)', () => {
         builder,
         context: 'web',
         dockerfile: '',
+        stage: '',
         args: { NODE_ENV: 'production' },
       });
     }

@@ -1,0 +1,7 @@
+version: 1
+name: shop
+build:
+  type: railpack
+  target: web
+run:
+  port: 3000

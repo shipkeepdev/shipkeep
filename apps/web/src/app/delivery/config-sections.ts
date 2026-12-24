@@ -135,6 +135,7 @@ export function configSection(key: string, data: SectionData): SectionCopy | nul
               field('Image', config.build?.image),
               field('Build context', config.build?.context),
               field('Dockerfile', config.build?.dockerfile),
+              field('Stage', config.build?.target),
               { l: 'Running digest', v: data.release?.imageDigest ?? '—', mono: true },
               { l: 'Configuration version', v: data.configSha.slice(0, 12), mono: true },
             ],

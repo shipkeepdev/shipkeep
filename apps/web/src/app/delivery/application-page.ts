@@ -216,6 +216,7 @@ const IDLE_POLL_MS = 60_000;
             class="btn btn-primary"
             type="button"
             [style.background]="active() ? '#8B8B93' : null"
+            [style.color]="active() ? '#000' : null"
             [disabled]="
               !current || runner.busy() || !!runner.cooldown() || !!active() || maintained()
             "

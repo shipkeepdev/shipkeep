@@ -129,6 +129,10 @@ export interface Build {
    */
   dockerfile?: string;
   /**
+   * Stage of the Dockerfile to build, by its name after `AS`. Its last stage by default.
+   */
+  target?: string;
+  /**
    * Build arguments. Non-secret values only.
    */
   args?: {

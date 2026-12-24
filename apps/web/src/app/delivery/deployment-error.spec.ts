@@ -39,6 +39,16 @@ describe('why a deployment failed, in both languages', () => {
     }
   });
 
+  it('says in French that the agent of the server is too old for a stage of a Dockerfile', () => {
+    const message =
+      "The agent of edge-1 is too old for build.target: it would build the Dockerfile's last stage. Upgrade it under Servers, then deploy again.";
+    const { t, values } = deploymentError(message);
+    expect(values).toEqual({ server: 'edge-1' });
+    expect(t.replace('{server}', 'edge-1')).toBe(message);
+    expect(FR[t]).toContain('{server}');
+    expect(FR[t]).toContain('build.target');
+  });
+
   it('leaves a message of before ADR 0041 as it was written: its replica reserved a whole CPU', () => {
     const before =
       'No node can run replica 1 of 1 (edge-1: not enough free CPU: a replica reserves 1 CPU and 0.05 CPU is left; lower resources.cpu or place the application on another server).';

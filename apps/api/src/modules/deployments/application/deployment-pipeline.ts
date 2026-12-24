@@ -30,6 +30,7 @@ import {
 import { RegistryGrants } from '../../registries/application/registry-grants';
 import { DOCKER_HUB_SERVER, type RegistryLogin } from '../../registries/domain/registry-credential';
 import { SECRET_STORE, type SecretStore } from '../../secrets/application/ports';
+import { buildsStages, stageNeedsUpgrade } from '../domain/build-stage';
 import { containerName, type HealthPlan, healthPlan } from '../domain/container-plan';
 import {
   acceptsDockerHubCredentials,
@@ -563,6 +564,13 @@ export class DeploymentPipeline {
     now: Date,
     source?: { url: string; token: Secret; expiresAt: Date },
   ): Promise<{ failure?: string; queued: boolean }> {
+    const staged = steps.find((step) => step.kind === 'build_image' && step.stage !== '');
+    if (staged) {
+      const nodes = await this.pipeline.nodes(loaded.application.organizationId);
+      const builder = nodes.find((node) => node.id === staged.nodeId);
+      if (builder && !buildsStages(builder.facts['agent_version']))
+        return { failure: stageNeedsUpgrade(builder.name), queued: false };
+    }
     let values: SecretValues;
     try {
       values = await this.secretValues(loaded, steps);
