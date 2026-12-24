@@ -21,7 +21,7 @@ import { IdentityApi, type IdentitySchema } from '../identity/identity-api';
 import { Icon } from '../shell/icon';
 import { type IconName } from '../shell/icons';
 import { ShellContext } from '../shell/shell-context';
-import { T } from '../ui/i18n';
+import { I18n, T } from '../ui/i18n';
 import { SELECT_PARTS } from '../ui/select';
 import { required } from '../workspace/validators';
 
@@ -34,6 +34,7 @@ import {
 } from './access-api';
 import { PagedList } from './paged-list';
 import { ReauthForm, reauthControls } from './reauth-form';
+import { permissionLabel } from './token-scope-picker';
 
 const email: ValidatorFn = (control) => Validators.email(control);
 
@@ -330,8 +331,8 @@ const ROLE_CELL: Record<string, { icon: IconName; color: string }> = {
               </div>
               <div class="min-w-0">
                 <div class="truncate font-mono text-[12px]">{{ token.name }}</div>
-                <div class="mt-0.5 truncate text-[11px] text-dim">
-                  {{ token.scopes.join(', ') }} ·
+                <div class="mt-0.5 text-[11px] leading-[1.5] text-dim">
+                  {{ allowed(token) }} ·
                   {{ 'expires {date}' | t: { date: token.expiresAt.slice(0, 10) } }}
                 </div>
               </div>
@@ -354,6 +355,7 @@ export class MembersPage {
   private readonly api = inject(AccessApi);
   private readonly identity = inject(IdentityApi);
   private readonly shell = inject(ShellContext);
+  private readonly i18n = inject(I18n);
   protected readonly columns = COLUMNS;
   protected readonly inviting = signal(false);
   protected readonly tokens = signal<readonly IdentitySchema<'ApiTokenDto'>[]>([]);
@@ -439,6 +441,12 @@ export class MembersPage {
       .catch(() => {
         this.tokens.set([]);
       });
+  }
+
+  /** What a token may do, each permission once: its reach is on the account's own page. */
+  protected allowed(token: IdentitySchema<'ApiTokenDto'>): string {
+    const labels = token.scopes.map((scope) => this.i18n.t(permissionLabel(scope.permission)));
+    return [...new Set(labels)].join(', ');
   }
 
   protected projectsOf(member: Member): readonly string[] {
