@@ -425,6 +425,7 @@ describe('a build as its agent action (ADR 0030)', () => {
     commit: 'f'.repeat(40),
     context: 'services/api',
     dockerfile: 'Dockerfile',
+    stage: 'node-app',
     args: { NODE_ENV: 'production' },
   };
   const access = {
@@ -448,6 +449,7 @@ describe('a build as its agent action (ADR 0030)', () => {
       buildType: BuildType.DOCKERFILE,
       context: 'services/api',
       dockerfile: 'Dockerfile',
+      dockerfileStage: 'node-app',
       args: { NODE_ENV: 'production' },
       targetRef: 'cp.example.com/org/app:7',
       pushCredentials: { server: 'cp.example.com', username: 'org.grant' },
@@ -471,13 +473,18 @@ describe('a build as its agent action (ADR 0030)', () => {
       ['nixpacks', BuildType.NIXPACKS],
     ] as const) {
       const action = agentAction(
-        { ...step, builder, dockerfile: '' },
+        { ...step, builder, dockerfile: '', stage: '' },
         new Map(),
         undefined,
         access,
       );
       if (action.case !== 'buildImage') throw new Error('not a build');
-      expect(action.value).toMatchObject({ buildType, dockerfile: '', context: 'services/api' });
+      expect(action.value).toMatchObject({
+        buildType,
+        dockerfile: '',
+        dockerfileStage: '',
+        context: 'services/api',
+      });
     }
   });
 
