@@ -50,7 +50,7 @@ The routes live on the servers. If the control plane goes down, applications kee
 
 ## Private network between servers
 
-New in `v0.1.0-beta.3` ([ADR 0033](https://github.com/shipkeepdev/shipkeep/blob/main/docs/adr/0033-wireguard-mesh.md), [ADR 0034](https://github.com/shipkeepdev/shipkeep/blob/main/docs/adr/0034-private-traffic-between-servers.md)). It ran between two servers of a test lab, not yet between real servers.
+New in `v0.1.0-beta.3` ([ADR 0033](https://github.com/shipkeepdev/shipkeep/blob/main/docs/adr/0033-wireguard-mesh.md), [ADR 0034](https://github.com/shipkeepdev/shipkeep/blob/main/docs/adr/0034-private-traffic-between-servers.md)). It ran between two real servers of two hosting providers, on two continents.
 
 - The servers of an organization are joined in a WireGuard network. They need UDP port 51820 open between them, as [Add a server](/start/install/#add-a-server) says.
 - The containers of one environment reach each other across servers by name, as `<application>.<environment>.<project>.internal`.

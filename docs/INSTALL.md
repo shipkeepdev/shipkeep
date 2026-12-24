@@ -1,6 +1,6 @@
 # Installing Shipkeep
 
-> **Status: a prerelease.** A control plane installed with [`v0.1.0-beta.3`](https://github.com/shipkeepdev/shipkeep/releases/tag/v0.1.0-beta.3) runs on a real server with a public certificate, upgraded since to [`v0.1.0-beta.9`](https://github.com/shipkeepdev/shipkeep/releases/tag/v0.1.0-beta.9), from its own web interface or by hand. A server attached to it over the internet runs applications and databases, with encrypted backups to a real bucket and restores, and a single machine was installed from scratch at another provider (see [What has been tested](#what-has-been-tested)). The private network between servers of two providers and a real mail provider have not been tried yet. Use it on servers you can afford to lose, and please [report](https://github.com/shipkeepdev/shipkeep/issues) where it breaks.
+> **Status: a prerelease.** A control plane installed with [`v0.1.0-beta.3`](https://github.com/shipkeepdev/shipkeep/releases/tag/v0.1.0-beta.3) runs on a real server with a public certificate, upgraded since to [`v0.1.0-beta.10`](https://github.com/shipkeepdev/shipkeep/releases/tag/v0.1.0-beta.10), from its own web interface or by hand. Two servers of two other providers, attached to it over the internet and joined by the private network, run applications and databases, with encrypted backups to a real bucket and restores, and a single machine was installed from scratch (see [What has been tested](#what-has-been-tested)). A real mail provider has not been tried yet. Use it on servers you can afford to lose, and please [report](https://github.com/shipkeepdev/shipkeep/issues) where it breaks.
 
 A Shipkeep installation has two kinds of machines:
 
@@ -639,6 +639,9 @@ With the published artifacts of `v0.1.0-beta.9`, on 23 December 2026:
 
 - The bundle, the checksums and the image verified with cosign as written above. The control plane below went from `0.1.0-beta.8` to `0.1.0-beta.9` with `upgrade.sh`, in 38 seconds in all. The web interface answered 502 for part of them, and three sites on its servers answered each time they were asked.
 - `shipkeep logs` and `shipkeep db logs` of that release showed the lines of two applications and of a PostgreSQL there, one replica alone, and an error for a name that does not exist. `--follow` waited for new lines until it was stopped; none came meanwhile.
+- **Two servers of two providers,** on two continents, joined by the private network: each answered the other in about 220 ms, and an application on one read its MongoDB on the other through the internal DNS. The port of a database there stayed closed to the internet.
+- **Moving data between them,** from backups in a real bucket: PostgreSQL, MySQL, MariaDB, Redis and MongoDB were each restored on the other server and read back there, a PostgreSQL was restored in place on the other server in 109 seconds, and an application with a volume moved in 68 seconds with the same file.
+- **What that showed:** with two servers, a new deployment could send an application to the other one, away from the address its domain points at. Fixed in `v0.1.0-beta.10`.
 
 With the published artifacts of `v0.1.0-beta.8`, on 23 December 2026:
 
@@ -742,7 +745,6 @@ The control plane installer, on 15 November 2026, from a bundle built with `depl
 
 Not tested yet:
 
-- The private network between servers of different providers, and moving a database or an application with files from one real server to another.
 - A real SMTP provider.
 - Railpack and Nixpacks on a real server: they build in continuous integration.
 - arm64 at run time, an agent upgrade from a release before `v0.1.0-alpha.8` (servers installed with `v0.1.0-alpha.4` to `v0.1.0-alpha.7`), removing a server, and the released CLI against an installation.
