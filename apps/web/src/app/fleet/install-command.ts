@@ -52,6 +52,8 @@ export async function pinsDigest(
 export interface PairingInstall {
   /** The lines to run on the server. They hold no secret. */
   readonly command: string;
+  /** The same lines as a first-boot script, for a server that a provider is about to create. */
+  readonly firstBoot: string;
   /** The address of the script they run, which a browser displays. */
   readonly script: string;
 }
@@ -67,15 +69,14 @@ export async function pairingCommand(
   const script = `${origin}/install/${pins.installer.slice(0, 12)}.sh`;
   // Some shells read the brackets of an IPv6 address as a file pattern.
   const word = (value: string) => (value.includes('[') ? `'${value}'` : value);
-  return {
-    script,
-    command: [
-      'cd "$(mktemp -d)"',
-      `curl -fsSo install.sh ${word(script)}`,
-      `echo '${pins.installer}  install.sh' | sha256sum -c &&`,
-      `sudo bash install.sh --origin ${word(origin)} --pairing ${opened.reference}.${await pinsDigest(opened, pins)}`,
-    ].join('\n'),
-  };
+  const command = [
+    'cd "$(mktemp -d)"',
+    `curl -fsSo install.sh ${word(script)}`,
+    `echo '${pins.installer}  install.sh' | sha256sum -c &&`,
+    `sudo bash install.sh --origin ${word(origin)} --pairing ${opened.reference}.${await pinsDigest(opened, pins)}`,
+  ].join('\n');
+  // cloud-init runs what starts with an interpreter, as root, once.
+  return { script, command, firstBoot: `#!/bin/bash\n${command}` };
 }
 
 /** The command that asks for a join token, for scripts. */

@@ -27,7 +27,10 @@ describe('the command of a pairing', () => {
   });
 
   it('is four readable lines, which check the script before running it', async () => {
-    expect(await pairingCommand(origin, manifest, opened)).toEqual({
+    const { script, command, firstBoot } = await pairingCommand(origin, manifest, opened);
+    // cloud-init runs what starts with an interpreter: the same lines, and nothing more.
+    expect(firstBoot).toBe(`#!/bin/bash\n${command}`);
+    expect({ script, command }).toEqual({
       script: 'https://panel.example.com/install/0123456789ab.sh',
       command: `cd "$(mktemp -d)"
 curl -fsSo install.sh https://panel.example.com/install/0123456789ab.sh

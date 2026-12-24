@@ -21,6 +21,7 @@ import { recoverOnEdit } from '../workspace/form-recovery';
 import { required } from '../workspace/validators';
 
 import { FleetApi, type PairingServer } from './fleet-api';
+import { OpenPairings } from './open-pairings';
 import type { Text } from './server-view';
 
 type Field = 'code' | 'name' | 'address' | 'password' | 'totp';
@@ -79,7 +80,7 @@ function refusedField(code: string): Errors | undefined {
     <ng-template #codeField>
       <div class="flex min-w-0 flex-col gap-1.5">
         <label for="pairing-code" class="text-[13px] text-fg">{{
-          'Code shown in your terminal' | t
+          (firstBoot() ? 'Code of the server' : 'Code shown in your terminal') | t
         }}</label>
         <input
           id="pairing-code"
@@ -93,7 +94,10 @@ function refusedField(code: string): Errors | undefined {
           [attr.aria-invalid]="errors().code ? 'true' : null"
         />
         <span id="pairing-code-hint" class="field-hint mt-0">{{
-          'Six letters. It proves that this server is yours.' | t
+          (firstBoot()
+            ? 'Six letters, at the end of /var/log/cloud-init-output.log on the server. They prove that it is yours.'
+            : 'Six letters. It proves that this server is yours.'
+          ) | t
         }}</span>
         <p id="pairing-code-error" class="field-error mt-0" role="alert">
           @if (errors().code; as error) {
@@ -269,6 +273,9 @@ export class ServerAcceptance {
   private readonly i18n = inject(I18n);
   protected readonly shell = inject(ShellContext);
   protected readonly runner = inject(MutationRunner);
+  private readonly pairings = inject(OpenPairings);
+  /** The code of a server that is being created is in its log: there is no terminal to look at. */
+  protected readonly firstBoot = computed(() => this.pairings.place() === 'first-boot');
   readonly organizationId = input.required<string>();
   readonly pairingId = input.required<string>();
   readonly servers = input.required<readonly PairingServer[]>();

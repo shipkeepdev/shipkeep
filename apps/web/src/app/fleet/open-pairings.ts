@@ -1,4 +1,4 @@
-import { Injectable } from '@angular/core';
+import { Injectable, signal } from '@angular/core';
 
 import type { PairingInstall } from './install-command';
 
@@ -6,6 +6,8 @@ interface OpenPairing {
   readonly id: string;
   readonly install: PairingInstall;
 }
+/** Where the command runs: on a server that exists, or as the first-boot script of a new one. */
+export type Place = 'here' | 'first-boot';
 
 /**
  * The commands this tab made, by organization: the API answers a command once, and leaving the page
@@ -14,6 +16,8 @@ interface OpenPairing {
 @Injectable({ providedIn: 'root' })
 export class OpenPairings {
   readonly #kept = new Map<string, OpenPairing>();
+  /** What was chosen last, which also says where the code is to be read. */
+  readonly place = signal<Place>('here');
 
   keep(organizationId: string, pairing: OpenPairing): void {
     this.#kept.set(organizationId, pairing);

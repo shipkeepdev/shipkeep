@@ -20,8 +20,8 @@ import { Icon } from '../shell/icon';
 import { I18n, T } from '../ui/i18n';
 
 import { FleetApi, type NodeReachability, type Pairing } from './fleet-api';
-import { InstallCommand } from './install-command';
-import { OpenPairings } from './open-pairings';
+import { InstallCommand, type PairingInstall } from './install-command';
+import { OpenPairings, type Place } from './open-pairings';
 import { ServerAcceptance } from './server-acceptance';
 import { installationRows, overReason, pairingView, reachRow } from './server-pairing-view';
 import type { Text } from './server-view';
@@ -96,26 +96,44 @@ const POLL_MS = 2500;
           @case ('command') {
             <div class="flex flex-col gap-4">
               @if (install(); as shown) {
+                <div
+                  class="seg self-start max-sm:self-stretch"
+                  role="group"
+                  [attr.aria-label]="'Where the command runs' | t"
+                >
+                  @for (choice of places; track choice.key) {
+                    <button
+                      type="button"
+                      class="text-[12.5px]! max-sm:flex-1"
+                      [attr.aria-pressed]="place() === choice.key"
+                      (click)="choose(choice.key)"
+                    >
+                      {{ choice.label | t }}
+                    </button>
+                  }
+                </div>
                 <p class="m-0 text-[13.5px] leading-[1.55] text-fg2">
                   {{
-                    'Run these lines on the server: Ubuntu 24.04, with an account that can use sudo.'
-                      | t
+                    (firstBoot()
+                      ? 'At your provider, choose Ubuntu 24.04 and paste this script where it asks for a first-boot script. It may call it cloud-init or user data.'
+                      : 'Run these lines on the server: Ubuntu 24.04, with an account that can use sudo.'
+                    ) | t
                   }}
                 </p>
                 <pre
                   class="code-box"
                   tabindex="0"
                   role="region"
-                  [attr.aria-label]="'Install command' | t"
-                  >{{ shown.command }}</pre>
+                  [attr.aria-label]="(firstBoot() ? 'First-boot script' : 'Install command') | t"
+                  >{{ lines(shown) }}</pre>
                 <div
                   class="flex flex-wrap items-center gap-2.5 max-sm:flex-col max-sm:items-stretch"
                 >
-                  <button type="button" class="btn btn-primary" (click)="copy(shown.command)">
-                    {{ 'Copy the command' | t }}
+                  <button type="button" class="btn btn-primary" (click)="copy(lines(shown))">
+                    {{ (firstBoot() ? 'Copy the script' : 'Copy the command') | t }}
                   </button>
                   <a class="btn" [href]="shown.script" target="_blank" rel="noopener">{{
-                    'Read the script' | t
+                    (firstBoot() ? 'Read what it runs' : 'Read the script') | t
                   }}</a>
                   <span class="text-[12.5px] text-mute sm:ml-1.5" role="status">
                     @if (copyMessage(); as message) {
@@ -128,7 +146,7 @@ const POLL_MS = 2500;
                 <div
                   class="grid grid-cols-2 gap-x-8 gap-y-5 border-t border-line2 pt-4 text-[13px] leading-[1.55] max-md:grid-cols-1"
                 >
-                  @for (part of explained; track part.title) {
+                  @for (part of explained(); track part.title) {
                     <div>
                       <div class="text-fg">{{ part.title | t }}</div>
                       <ul class="m-0 mt-1.5 flex list-none flex-col gap-1 p-0 text-mute">
@@ -169,7 +187,12 @@ const POLL_MS = 2500;
                     </div>
                     @if (pairing()) {
                       <div class="text-mute">
-                        {{ 'It appears here as soon as the command runs.' | t }}
+                        {{
+                          (firstBoot()
+                            ? 'It appears here once your provider created it and it started.'
+                            : 'It appears here as soon as the command runs.'
+                          ) | t
+                        }}
                       </div>
                     }
                   </div>
@@ -180,7 +203,7 @@ const POLL_MS = 2500;
                 class="cursor-pointer self-start text-[12.5px] text-mute underline decoration-ctl2 underline-offset-4 hover:text-fg"
                 (click)="manual.emit()"
               >
-                {{ 'Use a token, for a script' | t }}
+                {{ 'Use a token instead' | t }}
               </button>
             </div>
           }
@@ -361,15 +384,30 @@ export class ServerPairing {
     const at = ['command', 'presents', 'installing'].indexOf(this.stage());
     return at < 0 ? null : at;
   });
-  protected readonly explained = [
-    {
-      title: 'What the command does',
-      lines: [
-        'It downloads the script and checks its fingerprint.',
-        'The script examines the server, then waits for your confirmation here.',
-        'Nothing is installed before.',
-      ],
-    },
+  protected readonly places: readonly { readonly key: Place; readonly label: string }[] = [
+    { key: 'here', label: 'Existing server' },
+    { key: 'first-boot', label: 'Server to create' },
+  ];
+  protected readonly place = this.pairings.place;
+  protected readonly firstBoot = computed(() => this.place() === 'first-boot');
+  protected readonly explained = computed(() => [
+    this.firstBoot()
+      ? {
+          title: 'Where you read the code',
+          lines: [
+            'On the server: sudo tail /var/log/cloud-init-output.log',
+            'Often in the console of your provider’s site too.',
+            'Nothing is installed before you type it here.',
+          ],
+        }
+      : {
+          title: 'What the command does',
+          lines: [
+            'It downloads the script and checks its fingerprint.',
+            'The script examines the server, then waits for your confirmation here.',
+            'Nothing is installed before.',
+          ],
+        },
     {
       title: 'What is installed then',
       lines: [
@@ -378,7 +416,7 @@ export class ServerPairing {
         'The Shipkeep agent. The panel has no SSH access.',
       ],
     },
-  ];
+  ]);
   protected readonly install = computed(() => {
     const id = this.pairing()?.id;
     return id ? this.pairings.install(this.organizationId(), id) : null;
@@ -411,7 +449,8 @@ export class ServerPairing {
   /** The clipboard speaks of secrets elsewhere; there is none here. */
   protected readonly copyMessage = computed(() => {
     const message = this.clipboard.message();
-    return message?.startsWith('Copied') ? 'Command copied.' : message;
+    if (!message?.startsWith('Copied')) return message;
+    return this.firstBoot() ? 'Script copied.' : 'Command copied.';
   });
   private readonly nodeId = computed(() => this.view().accepted?.nodeId ?? null);
   private readonly settled = computed(() => ['joined', 'over'].includes(this.stage()));
@@ -557,6 +596,13 @@ export class ServerPairing {
     if (revision === this.#revision) this.reach.set(reach);
   }
 
+  protected lines(install: PairingInstall): string {
+    return this.firstBoot() ? install.firstBoot : install.command;
+  }
+  protected choose(place: Place): void {
+    this.place.set(place);
+    this.clipboard.reset();
+  }
   protected copy(command: string): Promise<void> {
     return this.clipboard.copy(command);
   }

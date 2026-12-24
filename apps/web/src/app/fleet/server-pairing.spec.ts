@@ -74,6 +74,7 @@ describe('adding a server', () => {
       Promise.resolve(() =>
         Promise.resolve({
           command: COMMAND,
+          firstBoot: `#!/bin/bash\n${COMMAND}`,
           script: 'https://panel.example.com/install/0123456789ab.sh',
         }),
       );
@@ -178,6 +179,31 @@ describe('adding a server', () => {
     requests.filter((one) => one.method === 'POST' && one.path === path).map(({ body }) => body);
   const error = (field: string) =>
     element().querySelector(`#pairing-${field}-error`)?.textContent.trim();
+
+  it('gives the same command as a first-boot script, and says where its code is', async () => {
+    await show();
+    const pressed = () =>
+      [...element().querySelectorAll('.seg [aria-pressed="true"]')].map((one) =>
+        one.textContent.trim(),
+      );
+    expect(pressed()).toEqual(['Existing server']);
+    await press('Server to create');
+    expect(pressed()).toEqual(['Server to create']);
+    expect(element().querySelector('pre')?.textContent).toBe(`#!/bin/bash\n${COMMAND}`);
+    expect(words()).toContain('sudo tail /var/log/cloud-init-output.log');
+    await press('Copy the script');
+    expect(copied).toEqual([`#!/bin/bash\n${COMMAND}`]);
+    expect(words()).toContain('Script copied.');
+
+    // Nobody has a terminal of that server open: the field says where its code is.
+    await becomes({ servers: [mine] });
+    expect(element().querySelector('label[for="pairing-code"]')?.textContent.trim()).toBe(
+      'Code of the server',
+    );
+    expect(element().querySelector('#pairing-code-hint')?.textContent).toContain(
+      '/var/log/cloud-init-output.log',
+    );
+  });
 
   it('shows a command without a secret, then the server that ran it', async () => {
     await show();

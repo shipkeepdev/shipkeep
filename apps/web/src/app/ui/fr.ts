@@ -3378,16 +3378,37 @@ export const FR: Readonly<Record<string, string>> = {
   '{name} is ready, but closed to visitors': '{name} est prêt, mais fermé aux visiteurs',
   'This command is over': 'Cette commande ne sert plus',
   'Add a server with a token': 'Ajouter un serveur avec un jeton',
-  'Use a token, for a script': 'Utiliser un jeton, pour un script',
+  'Use a token instead': 'Utiliser plutôt un jeton',
   Steps: 'Étapes',
   Confirmation: 'Confirmation',
   Installation: 'Installation',
   'Run these lines on the server: Ubuntu 24.04, with an account that can use sudo.':
     'Lancez ces lignes sur le serveur : un Ubuntu 24.04, avec un compte qui peut utiliser sudo.',
   'Read the script': 'Lire le script',
-  'No secret in it. It works until {time}.': 'Aucun secret dedans. Elle sert jusqu’à {time}.',
+  'No secret in it. It works until {time}.': 'Aucun secret dedans. Valable jusqu’à {time}.',
   'It works until {time}.': 'Elle sert jusqu’à {time}.',
   'What the command does': 'Ce que fait la commande',
+  'Where the command runs': 'Où la commande tourne',
+  'Existing server': 'Serveur existant',
+  'Server to create': 'Serveur à créer',
+  'At your provider, choose Ubuntu 24.04 and paste this script where it asks for a first-boot script. It may call it cloud-init or user data.':
+    'Chez votre hébergeur, choisissez Ubuntu 24.04 et collez ce script là où il demande un script de premier démarrage. Il peut l’appeler cloud-init ou « user data ».',
+  'First-boot script': 'Script de premier démarrage',
+  'Copy the script': 'Copier le script',
+  'Read what it runs': 'Lire ce qu’il lance',
+  'Script copied.': 'Script copié.',
+  'It appears here once your provider created it and it started.':
+    'Il apparaît ici une fois créé par votre hébergeur et démarré.',
+  'Where you read the code': 'Où lire le code',
+  'On the server: sudo tail /var/log/cloud-init-output.log':
+    'Sur le serveur : sudo tail /var/log/cloud-init-output.log',
+  'Often in the console of your provider’s site too.':
+    'Souvent aussi dans la console du site de votre hébergeur.',
+  'Nothing is installed before you type it here.':
+    'Rien n’est installé avant que vous le tapiez ici.',
+  'Code of the server': 'Code du serveur',
+  'Six letters, at the end of /var/log/cloud-init-output.log on the server. They prove that it is yours.':
+    'Six lettres, à la fin de /var/log/cloud-init-output.log sur le serveur. Elles prouvent qu’il est à vous.',
   'It downloads the script and checks its fingerprint.':
     'Elle télécharge le script et vérifie son empreinte.',
   'The script examines the server, then waits for your confirmation here.':

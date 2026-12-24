@@ -258,9 +258,23 @@ New after `v0.1.0-beta.12`; an older control plane gives a command and [a token 
 
 **If the installation stops**, the terminal says why and the page says where. Settle it, then run the same command again: it goes on from there. For an hour after the confirmation, it asks for nothing more; after that, make another command, which also goes on from what is already installed.
 
+### When you create the server
+
+Most hosting providers run a script the first time a server starts, and call it cloud-init, user data or a startup script. In **Add a server**, choose **Server to create**, copy the script and paste it there, with Ubuntu 24.04 as the system. Create the server within the hour that the page shows.
+
+The server then runs the same command by itself, and waits for its code. Nobody has its terminal open, so read the code at the end of its log, over SSH or in the console of your provider's site:
+
+```sh
+sudo tail /var/log/cloud-init-output.log
+```
+
+A provider keeps the scripts it is given, which is why this one holds no secret. When something on the server is in the way, the log says what and nothing is installed: settle it, then run the command from **Existing server** there.
+
+A new server often installs its own updates while it starts. The installer waits for them, 15 minutes at most.
+
 ### With a join token
 
-For a script. In **Servers**, open **Add a server**, then **Use a token, for a script**, type your password and choose **Create a join token**. The token is shown once and expires after 15 minutes. Run the command of that page on the server, and paste the token when it asks: its input is hidden, and it never appears in the command. The server then takes its host name, and you set its public address on its page.
+For a script. In **Servers**, open **Add a server**, then **Use a token instead**, type your password and choose **Create a join token**. The token is shown once and expires after 15 minutes. Run the command of that page on the server, and paste the token when it asks: its input is hidden, and it never appears in the command. The server then takes its host name, and you set its public address on its page.
 
 ### When the server is not ready
 
@@ -566,7 +580,7 @@ A server's agent can replace itself with a signed release (ADR 0028). After a co
   It takes the server installer and the agent of the image that runs, and migrates this machine's server part as described below. It asks for no join token. Add `--build-disk <GiB>` to size the builds' filesystem. It accepts only a finished single machine whose agent configuration and units are the ones the installers wrote, and it can run again.
 
 - **Servers installed with `v0.1.0-alpha.3` or earlier.** Their agent does not know the upgrade: the rollout stops on its server with "not supported by this agent", and nothing changes there. Until it is migrated, that agent keeps running applications for the upgraded control plane. Migrate it in place, keeping its identity, its applications, their routes and Caddy's certificates:
-  1. In **Servers**, open **Add a server**, then **Use a token, for a script**, and choose **Create a join token**. The page then shows the installation command. The migration does not ask for the token, which expires after 15 minutes.
+  1. In **Servers**, open **Add a server**, then **Use a token instead**, and choose **Create a join token**. The page then shows the installation command. The migration does not ask for the token, which expires after 15 minutes.
   2. Run that command on the server, with `--migrate yes` added at the end of the `sudo bash` line.
   3. Refresh **Servers**: the server is `ready` again, on the control plane's version, and can be upgraded from then on.
 
