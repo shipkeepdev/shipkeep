@@ -1,20 +1,25 @@
 import { type Actor, createEvent, type DomainEvent, SYSTEM_ACTOR } from '@shipkeep/domain';
 
 import type { NodeVolume } from './node-volumes';
-import type { CandidateFacts } from './server-pairing';
+import type { CandidateFacts, PairingStep } from './server-pairing';
 
 export function joinTokenIssued(input: {
   organizationId: string;
   tokenId: string;
   expiresAt: Date;
   actor: Actor;
+  /** The pairing whose accepted server exchanged its secret for it (ADR 0043). */
+  pairingId?: string;
 }): DomainEvent {
   return createEvent({
     type: 'fleet.join_token.issued',
     organizationId: input.organizationId,
     actor: input.actor,
     target: { type: 'join_token', id: input.tokenId },
-    payload: { expiresAt: input.expiresAt.toISOString() },
+    payload: {
+      expiresAt: input.expiresAt.toISOString(),
+      ...(input.pairingId ? { pairingId: input.pairingId } : {}),
+    },
   });
 }
 
@@ -88,6 +93,18 @@ export function serverPairingConfirmed(input: {
   });
 }
 
+/** The installer of an accepted server reached a step, or stopped at it. */
+export function serverPairingProgressed(input: {
+  organizationId: string;
+  pairingId: string;
+  serverId: string;
+  step: PairingStep;
+  stopped: boolean;
+}): DomainEvent {
+  const { serverId, step, stopped } = input;
+  return pairingEvent('progressed', { ...input, actor: SYSTEM_ACTOR }, { serverId, step, stopped });
+}
+
 /** A pairing ended without a server: refused by an administrator, or by too many wrong codes. */
 export function serverPairingEnded(input: {
   organizationId: string;
@@ -108,6 +125,8 @@ export function nodeEnrolled(input: {
   ip?: string;
   /** Its address in the organization's WireGuard range (ADR 0033). */
   wireguardIp?: string;
+  /** What an administrator accepted it with (ADR 0043). */
+  accepted?: { pairingId: string; publicAddress: string | null };
 }): DomainEvent {
   return createEvent({
     type: 'fleet.node.enrolled',
@@ -120,6 +139,7 @@ export function nodeEnrolled(input: {
       certificateSerial: input.certificateSerial,
       certificateNotAfter: input.certificateNotAfter.toISOString(),
       ...(input.wireguardIp ? { wireguardIp: input.wireguardIp } : {}),
+      ...input.accepted,
     },
   });
 }

@@ -30,6 +30,8 @@ import {
   PairingAnswerDto,
   PairingCodeDto,
   PairingCodeResultDto,
+  PairingJoinTokenDto,
+  PairingProgressDto,
   PairingSecretDto,
   PresentServerDto,
   ServerPairingDto,
@@ -160,7 +162,10 @@ export class ServerPairingController {
 @ApiTags('fleet')
 @Controller('server-pairings')
 export class PairingRequestController {
-  constructor(private readonly requests: PairingRequests) {}
+  constructor(
+    private readonly requests: PairingRequests,
+    private readonly config: AppConfig,
+  ) {}
 
   /** A server asks to join. The code is for its own terminal: an administrator types it. */
   @Post('present')
@@ -168,17 +173,18 @@ export class PairingRequestController {
   @AllowServerCredential()
   @IdentityAttemptLimit('pairing')
   @ApiOkResponse({ type: ServerPresentedDto })
-  presentServer(
+  async presentServer(
     @Req() request: IdentityRequest,
     @Body() body: PresentServerDto,
   ): Promise<ServerPresentedDto> {
     const sourceAddress = publicPeerAddress(clientIp(request), () => true);
-    return this.requests.present({
+    const presented = await this.requests.present({
       reference: new Secret(body.reference),
       secretHash: body.secretHash,
       facts: Object.fromEntries(Object.entries(body.facts)),
       ...(sourceAddress ? { sourceAddress } : {}),
     });
+    return { ...presented, gatewayAddress: gatewayAddress(this.config) };
   }
 
   /** What became of the request of the server that holds this secret. */
@@ -189,5 +195,26 @@ export class PairingRequestController {
   @ApiOkResponse({ type: PairingAnswerDto })
   readPairingAnswer(@Body() body: PairingSecretDto): Promise<PairingAnswerDto> {
     return this.requests.answer(new Secret(body.secret));
+  }
+
+  /** The installer of an accepted server says where it is, or that it stops there. */
+  @Post('progress')
+  @HttpCode(204)
+  @AllowServerCredential()
+  @IdentityAttemptLimit('pairing')
+  @ApiNoContentResponse()
+  reportPairingProgress(@Body() body: PairingProgressDto): Promise<void> {
+    return this.requests.progress(new Secret(body.secret), body.step, body.stopped ?? false);
+  }
+
+  /** The accepted server gets the join token its agent enrolls with. */
+  @Post('join-token')
+  @HttpCode(200)
+  @AllowServerCredential()
+  @IdentityAttemptLimit('pairing')
+  @ApiOkResponse({ type: PairingJoinTokenDto })
+  async exchangePairingSecret(@Body() body: PairingSecretDto): Promise<PairingJoinTokenDto> {
+    const { value, expiresAt } = await this.requests.joinToken(new Secret(body.secret));
+    return { token: value.expose(), expiresAt: expiresAt.toISOString() };
   }
 }

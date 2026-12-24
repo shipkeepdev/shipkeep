@@ -8,6 +8,7 @@ import { QuotaLimits } from '../../quotas/application/quota-limits';
 import { QuotaRefusals } from '../../quotas/application/quota-refusals';
 import { UNLIMITED } from '../../quotas/domain/quota';
 import { JoinTokenRejectedError } from '../domain/join-token';
+import type { PairingCandidate } from '../domain/server-pairing';
 import {
   DEFAULT_WIREGUARD_POOL,
   parseWireGuardPool,
@@ -70,6 +71,8 @@ function setup(
   const pool = parseWireGuardPool(DEFAULT_WIREGUARD_POOL);
   if (!pool) throw new Error('no pool');
   const addresses = new WireGuardAddresses(wireguard, pool, bus, mode);
+  /** The servers an administrator accepted (ADR 0043), by the join token each was given. */
+  const accepted = new Map<string, PairingCandidate>();
   const enroll = new EnrollNode(
     tokens,
     nodes,
@@ -81,8 +84,21 @@ function setup(
     quotas,
     refusals,
     legal as LegalAcceptances,
+    { byToken: (_organizationId, id) => Promise.resolve(accepted.get(id)) },
   );
-  return { bus, published, tokens, nodes, ca, issue, enroll, transaction, wireguard, world };
+  return {
+    bus,
+    published,
+    tokens,
+    nodes,
+    ca,
+    issue,
+    enroll,
+    transaction,
+    wireguard,
+    world,
+    accepted,
+  };
 }
 
 describe('IssueJoinToken', () => {
@@ -505,6 +521,29 @@ describe('EnrollNode', () => {
       }),
     ).rejects.toMatchObject({ kind: 'invalid', code: 'csr_too_large' });
     expect(tokens.records.get(second.id)?.usedAt).toBeNull();
+  });
+
+  it('gives a server that was accepted its name and its address, whatever it says (ADR 0043)', async () => {
+    const { issue, enroll, nodes, accepted, published } = setup();
+    const token = await issue.execute({ organizationId: org, actor, pairingId: 'pairing-1' });
+    accepted.set(token.id, {
+      pairingId: 'pairing-1',
+      name: 'web-10',
+      publicAddress: '8.8.4.4',
+    } as PairingCandidate);
+    await enroll.execute({
+      joinToken: token.value,
+      csrPem: FAKE_CSR,
+      facts: { hostname: 'ubuntu-noble-latest' },
+      name: 'another-name',
+      agentVersion: '0.1.0',
+    });
+    expect(nodes.nodes).toMatchObject([{ name: 'web-10', publicAddresses: ['8.8.4.4'] }]);
+    expect(published.map(({ type, payload }) => [type, payload])).toMatchObject([
+      ['fleet.join_token.issued', { pairingId: 'pairing-1' }],
+      ['fleet.wireguard_range.assigned', {}],
+      ['fleet.node.enrolled', { pairingId: 'pairing-1', publicAddress: '8.8.4.4' }],
+    ]);
   });
 
   it('falls back to a generated name when the hostname is unusable', async () => {

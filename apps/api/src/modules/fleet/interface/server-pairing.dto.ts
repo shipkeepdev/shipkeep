@@ -1,6 +1,7 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
+  IsBoolean,
   IsDefined,
   IsIn,
   IsInt,
@@ -30,7 +31,9 @@ import {
   MAX_CANDIDATES,
   MAX_PROCESSORS,
   MAX_WRONG_CODES,
+  PAIRING_STEPS,
   type PairingCandidate,
+  type PairingStep,
 } from '../domain/server-pairing';
 
 import { FleetOrganizationPathDto } from './fleet-administration.dto';
@@ -122,6 +125,26 @@ export class PairingServerDto {
   name!: string | null;
   @ApiProperty({ type: String, nullable: true }) publicAddress!: string | null;
   @ApiProperty({ format: 'date-time' }) presentedAt!: string;
+  @ApiProperty({
+    type: String,
+    enum: PAIRING_STEPS,
+    nullable: true,
+    description: 'What its installer puts in place now, in that order; null before it began.',
+  })
+  step!: PairingStep | null;
+  @ApiProperty({
+    description:
+      'The installer stopped at that step, and its terminal says why. The same command, run ' +
+      'again, goes on from there.',
+  })
+  stopped!: boolean;
+  @ApiProperty({
+    type: String,
+    format: 'uuid',
+    nullable: true,
+    description: 'The server it became, once its agent joined.',
+  })
+  nodeId!: string | null;
 }
 export class ServerPairingDto {
   @ApiProperty({ format: 'uuid' }) id!: string;
@@ -211,6 +234,15 @@ export class PresentServerDto {
 export class ServerPresentedDto {
   @ApiProperty({ pattern: '^[B-Z]{3}-[B-Z]{3}$', description: "For the server's terminal alone." })
   code!: string;
+  @ApiProperty({
+    pattern: '^sha256:[0-9a-f]{64}$',
+    description:
+      'Installation CA fingerprint. The installer compares it, and the next field, with what its ' +
+      'command pins.',
+  })
+  caFingerprint!: string;
+  @ApiProperty({ description: 'host:port of the agent gateway.' })
+  gatewayAddress!: string;
 }
 export class PairingSecretDto {
   @ApiProperty({
@@ -222,8 +254,23 @@ export class PairingSecretDto {
   @Matches(/^[A-Za-z0-9_-]{43}$/)
   secret!: string;
 }
+export class PairingProgressDto extends PairingSecretDto {
+  @ApiProperty({ enum: PAIRING_STEPS }) @IsIn(PAIRING_STEPS) step!: PairingStep;
+  @ApiPropertyOptional({ default: false, description: 'The installer stops at this step.' })
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsBoolean()
+  stopped?: boolean;
+}
+export class PairingJoinTokenDto {
+  @ApiProperty({ minLength: 43, maxLength: 43, description: 'Single-use enrollment secret.' })
+  token!: string;
+  @ApiProperty({ format: 'date-time' }) expiresAt!: string;
+}
 export class PairingAnswerDto {
-  @ApiProperty({ enum: ['waiting', 'confirmed', 'refused', 'expired'] })
+  @ApiProperty({
+    enum: ['waiting', 'confirmed', 'refused', 'joined', 'expired'],
+    description: 'joined: its agent enrolled, and the installer has nothing left to ask.',
+  })
   state!: PairingAnswer['state'];
   @ApiProperty({ type: String, nullable: true, description: 'The name it was accepted under.' })
   name!: string | null;
@@ -266,5 +313,8 @@ function pairingServerDto(server: PairingCandidate): PairingServerDto {
     name: server.name,
     publicAddress: server.publicAddress,
     presentedAt: server.presentedAt.toISOString(),
+    step: server.step,
+    stopped: server.stopped,
+    nodeId: server.nodeId,
   };
 }

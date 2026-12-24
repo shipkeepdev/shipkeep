@@ -4,6 +4,7 @@ import {
   closedToServers,
   freshPairingCode,
   generatePairingReference,
+  installs,
   isPairingReference,
   MAX_WRONG_CODES,
   type PairingCandidate,
@@ -108,6 +109,21 @@ describe('server pairing', () => {
       { ...pairing, expiresAt: now },
     ])
       expect(resolveCode(closed, servers, 'KTR-HXB', now)).toEqual({ kind: 'closed' });
+  });
+
+  it('lets only the accepted server install, within its hour, until it joined', () => {
+    const confirmed = { ...pairing, state: 'confirmed' as const };
+    const accepted = { ...candidate('BCDFGH', 'confirmed'), nodeId: null };
+    expect(installs(confirmed, accepted, now)).toBe(true);
+    expect(installs(confirmed, accepted, new Date(confirmed.expiresAt.getTime() - 1))).toBe(true);
+    expect(installs(confirmed, accepted, confirmed.expiresAt)).toBe(false);
+    expect(installs(confirmed, { ...accepted, nodeId: 'node' }, now)).toBe(false);
+    for (const state of ['open', 'ended'] as const)
+      expect(installs({ ...pairing, state }, accepted, now)).toBe(false);
+    for (const state of ['waiting', 'refused'] as const)
+      expect(installs(confirmed, { ...accepted, state }, now)).toBe(false);
+    expect(installs(undefined, accepted, now)).toBe(false);
+    expect(installs(confirmed, undefined, now)).toBe(false);
   });
 
   it('keeps what a server says of itself bounded and printable', () => {

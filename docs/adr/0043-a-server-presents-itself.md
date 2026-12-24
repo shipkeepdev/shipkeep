@@ -35,7 +35,7 @@ A server that joins receives applications and their secrets. The danger is an ad
 - The page shows the address the request came from, which the server cannot choose, apart from what the server says of itself.
 - Confirming takes the password and the second factor, and the page says that a machine is about to join.
 - The routes a server calls take no account. They answer nothing useful without a live reference or the server's own secret, both stored hashed. They have a limit per network, a body of 4 KiB at most and a closed schema. What the server says of itself is bounded, printable text.
-- The secret never appears in an argument, a URL or a log. A pairing ends with its server's enrollment, its refusal or its hour. Its rows are deleted when the organization opens the next one; the audit log keeps what was confirmed.
+- The secret never appears in an argument, a URL or a log. A pairing ends with its server's enrollment, its refusal or its hour. Its rows are deleted when the organization opens another one later; the audit log keeps what was confirmed.
 
 ## Alternatives considered
 

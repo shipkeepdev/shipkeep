@@ -1,21 +1,34 @@
 import { createHash, randomBytes } from 'node:crypto';
 
+import { Secret } from '@shipkeep/domain';
+
 import { auditLog } from '../../testing/audit-log';
-import { enrollTestNode } from '../../testing/enroll-test-node';
+import { agentCsr, enrollTestNode } from '../../testing/enroll-test-node';
 import { tenantHttpFixture } from '../../testing/tenant-http';
 
+import { EnrollNode } from './application/enroll-node';
 import { ServerPairings } from './application/server-pairings';
 
 interface Opened {
   id: string;
   reference: string;
   expiresAt: string;
+  caFingerprint: string;
+  gatewayAddress: string;
 }
 interface Shown {
   state: string;
   expiresAt: string;
   attemptsLeft: number;
-  servers: { id: string; state: string; suggestedName: string | null; name: string | null }[];
+  servers: {
+    id: string;
+    state: string;
+    suggestedName: string | null;
+    name: string | null;
+    step: string | null;
+    stopped: boolean;
+    nodeId: string | null;
+  }[];
 }
 
 const facts = {
@@ -44,7 +57,8 @@ describe('adding a server over HTTP', () => {
       secretHash: hashOf(secret),
       facts: { ...facts, ...more },
     }).expect(200);
-    return { secret, code: (answer.body as { code: string }).code };
+    const { code, ...pins } = answer.body as { code: string };
+    return { secret, code, pins };
   };
   const read = async (id: string) =>
     (await fixture.get(`${root()}/${id}`, 'admin').expect(200)).body as Shown;
@@ -73,7 +87,10 @@ describe('adding a server over HTTP', () => {
       caFingerprint: expect.stringMatching(/^sha256:[0-9a-f]{64}$/) as string,
       gatewayAddress: expect.stringMatching(/^[^\s:]+:\d+$/) as string,
     });
-    const { secret, code } = await present(opened.reference);
+    const { secret, code, pins } = await present(opened.reference);
+    // What the installer compares with the pins of its command.
+    const { caFingerprint, gatewayAddress } = opened;
+    expect(pins).toEqual({ caFingerprint, gatewayAddress });
     expect(await answered(secret)).toEqual({ state: 'waiting', name: null });
 
     const page = await fixture.get(`${root()}/${opened.id}`, 'admin').expect(200);
@@ -266,6 +283,102 @@ describe('adding a server over HTTP', () => {
         where: { targetId: opened.id, action: 'fleet.server_pairing.ended' },
       }),
     ).toBe(1);
+  });
+
+  it('follows the installation, and joins with the name and the address accepted', async () => {
+    const opened = await open();
+    const { secret, code } = await present(opened.reference);
+    const progress = (step: string, more: object = {}) =>
+      server('progress', { secret, step, ...more });
+    const where = async () => {
+      const [shown] = (await read(opened.id)).servers;
+      return { step: shown.step, stopped: shown.stopped, nodeId: shown.nodeId };
+    };
+    // Nothing is given to a server that nobody accepted.
+    await progress('docker').expect(409);
+    await server('join-token', { secret }).expect(409);
+    await accept(opened.id, { code, name: 'web-10', publicAddress: '8.8.4.4' }).expect(200);
+    expect(await where()).toEqual({ step: null, stopped: false, nodeId: null });
+    for (const body of [{}, { step: 'reboot' }, { step: 'docker', stopped: 'yes' }])
+      await server('progress', { secret, ...body }).expect(400);
+
+    await progress('docker').expect(204);
+    await progress('docker', { stopped: true }).expect(204);
+    expect(await where()).toEqual({ step: 'docker', stopped: true, nodeId: null });
+    // Run again, it goes on; the same news twice is recorded once.
+    for (const step of ['docker', 'docker', 'caddy', 'builds', 'agent'])
+      await progress(step).expect(204);
+    expect(await where()).toEqual({ step: 'agent', stopped: false, nodeId: null });
+
+    const exchange = async () =>
+      ((await server('join-token', { secret }).expect(200)).body as { token: string }).token;
+    const enroll = async (token: string) =>
+      fixture.app.get(EnrollNode).execute({
+        joinToken: new Secret(token),
+        csrPem: await agentCsr(),
+        // What the agent says of itself changes nothing to what was accepted.
+        facts: { hostname: 'ubuntu-noble-latest' },
+        name: 'another-name',
+        agentVersion: '0.1.0',
+      });
+    const lost = await exchange();
+    const token = await exchange();
+    expect(token).not.toBe(lost);
+    await expect(enroll(lost)).rejects.toMatchObject({ code: 'join_token_rejected' });
+    const { nodeId } = await enroll(token);
+
+    expect(await where()).toEqual({ step: 'agent', stopped: false, nodeId });
+    const node = await fixture.get(`${fixture.root}/nodes/${nodeId}`, 'admin').expect(200);
+    expect(node.body).toMatchObject({ name: 'web-10', publicAddresses: ['8.8.4.4'] });
+    expect(await answered(secret)).toEqual({ state: 'joined', name: 'web-10' });
+    // It joined: nothing more is given, and it is removed from its own page.
+    await server('join-token', { secret }).expect(409);
+    await progress('docker').expect(409);
+    await fixture
+      .post(`${root()}/${opened.id}/refuse`, 'admin', {})
+      .expect(409)
+      .expect((response) => {
+        expect(response.body).toMatchObject({ code: 'pairing_joined' });
+      });
+
+    const events = await auditLog().findMany({ orderBy: { createdAt: 'asc' } });
+    expect(
+      events
+        .filter(({ action }) => action === 'fleet.server_pairing.progressed')
+        .map(({ metadata }) => metadata),
+    ).toMatchObject([
+      { step: 'docker', stopped: false },
+      { step: 'docker', stopped: true },
+      { step: 'docker', stopped: false },
+      { step: 'caddy' },
+      { step: 'builds' },
+      { step: 'agent' },
+    ]);
+    expect(events.find((event) => event.targetId === nodeId)?.metadata).toMatchObject({
+      name: 'web-10',
+      pairingId: opened.id,
+      publicAddress: '8.8.4.4',
+    });
+    for (const kept of [secret, token, lost]) expect(JSON.stringify(events)).not.toContain(kept);
+  });
+
+  it('gives a server refused after its acceptance no way in', async () => {
+    const opened = await open();
+    const { secret, code } = await present(opened.reference);
+    await accept(opened.id, { code, name: 'web-11' }).expect(200);
+    const { token } = (await server('join-token', { secret }).expect(200)).body as {
+      token: string;
+    };
+    await fixture.post(`${root()}/${opened.id}/refuse`, 'admin', {}).expect(204);
+    await expect(
+      fixture.app.get(EnrollNode).execute({
+        joinToken: new Secret(token),
+        csrPem: await agentCsr(),
+        facts: { hostname: 'web-11' },
+        agentVersion: '0.1.0',
+      }),
+    ).rejects.toMatchObject({ code: 'join_token_rejected' });
+    await server('join-token', { secret }).expect(409);
   });
 
   it('is over after an hour, and deleted when the next one opens', async () => {

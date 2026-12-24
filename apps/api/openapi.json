@@ -2807,6 +2807,61 @@
         ]
       }
     },
+    "/api/v1/server-pairings/progress": {
+      "post": {
+        "operationId": "reportPairingProgress",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PairingProgressDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
+    "/api/v1/server-pairings/join-token": {
+      "post": {
+        "operationId": "exchangePairingSecret",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PairingSecretDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PairingJoinTokenDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
     "/api/v1/organizations/{organizationId}/confirmations": {
       "post": {
         "operationId": "requestConfirmation",
@@ -13798,6 +13853,32 @@
           "presentedAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "step": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "docker",
+              "caddy",
+              "builds",
+              "agent",
+              null
+            ],
+            "description": "What its installer puts in place now, in that order; null before it began."
+          },
+          "stopped": {
+            "type": "boolean",
+            "description": "The installer stopped at that step, and its terminal says why. The same command, run again, goes on from there."
+          },
+          "nodeId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The server it became, once its agent joined."
           }
         },
         "required": [
@@ -13809,7 +13890,10 @@
           "suggestedPublicAddress",
           "name",
           "publicAddress",
-          "presentedAt"
+          "presentedAt",
+          "step",
+          "stopped",
+          "nodeId"
         ]
       },
       "ServerPairingDto": {
@@ -13983,10 +14067,21 @@
             "type": "string",
             "pattern": "^[B-Z]{3}-[B-Z]{3}$",
             "description": "For the server's terminal alone."
+          },
+          "caFingerprint": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "description": "Installation CA fingerprint. The installer compares it, and the next field, with what its command pins."
+          },
+          "gatewayAddress": {
+            "type": "string",
+            "description": "host:port of the agent gateway."
           }
         },
         "required": [
-          "code"
+          "code",
+          "caFingerprint",
+          "gatewayAddress"
         ]
       },
       "PairingSecretDto": {
@@ -14012,8 +14107,10 @@
               "waiting",
               "confirmed",
               "refused",
+              "joined",
               "expired"
-            ]
+            ],
+            "description": "joined: its agent enrolled, and the installer has nothing left to ask."
           },
           "name": {
             "type": [
@@ -14026,6 +14123,54 @@
         "required": [
           "state",
           "name"
+        ]
+      },
+      "PairingProgressDto": {
+        "type": "object",
+        "properties": {
+          "secret": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43}$",
+            "writeOnly": true,
+            "description": "The secret whose hash the server presented."
+          },
+          "step": {
+            "type": "string",
+            "enum": [
+              "docker",
+              "caddy",
+              "builds",
+              "agent"
+            ]
+          },
+          "stopped": {
+            "type": "boolean",
+            "default": false,
+            "description": "The installer stops at this step."
+          }
+        },
+        "required": [
+          "secret",
+          "step"
+        ]
+      },
+      "PairingJoinTokenDto": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string",
+            "minLength": 43,
+            "maxLength": 43,
+            "description": "Single-use enrollment secret."
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "token",
+          "expiresAt"
         ]
       },
       "RequestConfirmationDto": {

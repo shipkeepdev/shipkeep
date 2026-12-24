@@ -39,6 +39,13 @@ export class PrismaJoinTokenStore implements JoinTokenStore {
           WHERE o.id = t.organization_id AND o.purge_at IS NULL FOR SHARE)`;
     return count === 1;
   }
+
+  async revoke(organizationId: string, id: string): Promise<boolean> {
+    const { count } = await this.database.client.joinToken.deleteMany({
+      where: { organizationId, id, usedAt: null },
+    });
+    return count === 1;
+  }
 }
 
 @Injectable()

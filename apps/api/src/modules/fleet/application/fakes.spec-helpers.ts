@@ -58,6 +58,9 @@ export class MemoryJoinTokenStore implements JoinTokenStore {
     this.records.set(id, { ...record, usedAt, usedByNodeId: nodeId });
     return Promise.resolve(true);
   }
+  revoke(_organizationId: string, id: string): Promise<boolean> {
+    return Promise.resolve(this.records.get(id)?.usedAt === null && this.records.delete(id));
+  }
 }
 
 /** The WireGuard ranges in memory, and the addresses of a MemoryNodeStore's nodes (ADR 0033). */
