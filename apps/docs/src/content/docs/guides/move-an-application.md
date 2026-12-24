@@ -7,7 +7,7 @@ An application moves when it runs from an image or builds from a GitHub reposito
 
 :::caution[What cannot move yet]
 
-- **The data of a database.** Shipkeep does not import an existing database yet. Keep each one where it runs today, and give the application its address in a secret. Or [create an empty one](/guides/databases/) on Shipkeep, and let the application fill it, with its own import or a tool in its image.
+- **The data of a database, in one click.** Shipkeep has no import yet. Keep each database where it runs today, and give the application its address in a secret. Or [copy it](#5-move-its-database) into a new one on Shipkeep with the engine's own tools.
 - **Files that several replicas share.** An application with a volume runs one replica, on one server. To run more, keep the files in an object store.
 - **Builds from another forge.** Shipkeep builds from GitHub only; GitLab, Gitea and Bitbucket are planned. From another forge, build the image in your CI, push it to a registry, and deploy that image.
 - **Compose files.** Shipkeep runs one container per application. Move each service you need as an application of its own.
@@ -85,7 +85,46 @@ Keep the old copy until a [backup](/guides/application-volumes/#back-it-up) of t
 
 From then on, each deployment of this application stops it for a moment: visitors see a maintenance page while the new release starts, since two releases must never write the same files.
 
-## 5. Switch the domain
+## 5. Move its database
+
+Skip this to keep the database where it is. To move a PostgreSQL database, a small application, only there for the time of the copy, reads the old one and fills the new one.
+
+:::note[What has been tested]
+On a real server, a PostgreSQL 17 database of 220,000 rows, with its keys, indexes, view, sequences and an extension, was copied into a PostgreSQL 18 one in 77 seconds, with half a CPU. Both then held the same data. Other engines have not been tried this way yet.
+:::
+
+1. [Create the new database](/guides/databases/#create-a-database), such as `shop-db`, in the environment of the application. Give it the version of the old one, or a newer one.
+2. Let the old database accept connections from the address of your Shipkeep server, and from no other. Your platform's settings or its server's firewall say how.
+3. Under **Variables and secrets**, add the secret `OLD_DATABASE_URL` with the old address, such as `postgresql://user:password@203.0.113.10:5432/shop?sslmode=require`. Without TLS on the old server, `sslmode=require` fails: the password and the data would then cross the internet in clear.
+4. Create and deploy this application, with the version of the new database in its image:
+
+   ```yaml
+   version: 1
+   name: copy-data
+   build: { type: image, image: 'postgres:18' }
+   run: { port: 8080, command: [sleep, infinity] }
+   resources: { cpu: '0.5', memory: 256Mi }
+   secrets: [OLD_DATABASE_URL]
+   databases:
+     - { ref: shop-db, env: DATABASE_URL }
+   ```
+
+5. Stop the old application, and the new one if it already uses the old database, so that nothing changes there any more. To rehearse, leave them running.
+6. Open the **Terminal** of `copy-data`, and run these two commands, the second one once the first has succeeded:
+
+   ```sh
+   pg_dump --format=custom --no-owner --no-privileges --file=/tmp/old.dump "$OLD_DATABASE_URL"
+   pg_restore --no-owner --no-privileges --exit-on-error --single-transaction --dbname="$DATABASE_URL" /tmp/old.dump
+   ```
+
+   If the second one fails, the new database stays as it was: empty. It needs an empty one, so after a rehearsal, delete the new database and create it again.
+
+7. In the `shipkeep.yml` of your application, take `DATABASE_URL` out of `secrets`, name the new database under `databases`, and deploy. Check the application on its new name.
+8. Delete `copy-data` and the secret `OLD_DATABASE_URL`, and close the access you opened in step 2. Set a [backup schedule](/guides/back-up-and-restore/) for the new database.
+
+An extension that the image does not have, such as PostGIS, or that PostgreSQL does not trust, cannot be created there: `pg_restore` then stops and names it. Keep that database where it is.
+
+## 6. Switch the domain
 
 1. A day before, lower the TTL of your domain's DNS record, for example to 300 seconds.
 2. Add your domain to `domains`, and deploy that change:
@@ -94,4 +133,4 @@ From then on, each deployment of this application stops it for a moment: visitor
 3. Point your domain's record at the Shipkeep server. Caddy obtains its certificate as soon as the domain reaches it.
 4. Once the record has propagated and traffic reaches Shipkeep, stop the old application, and raise the TTL again.
 
-To go back, point the record at the old platform again: nothing on it has changed.
+To go back, start the old application again and point the record at the old platform: nothing on it has changed. What the application wrote on Shipkeep since then stays there.
