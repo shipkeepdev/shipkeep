@@ -10,6 +10,7 @@ import { enrollTestNode } from '../../testing/enroll-test-node';
 import { tenantHttpFixture } from '../../testing/tenant-http';
 import { AllocationObservations } from '../deployments/application/allocation-observations';
 import { PIPELINE_STORE, type PipelineStore } from '../deployments/application/ports';
+import { WEB_PORT_PROBE, type WebPortProbe } from '../fleet/application/web-reach';
 
 import { APPLICATION_STORE, type ApplicationStore } from './application/ports';
 
@@ -24,6 +25,15 @@ const ANSWERS: Readonly<Record<string, readonly string[] | undefined>> = {
 };
 const resolver: DomainResolver = {
   addresses: (hostname) => Promise.resolve(ANSWERS[hostname]),
+};
+
+/** Every connection the control plane would open, answered here instead of on the internet. */
+const connected: string[] = [];
+const probe: WebPortProbe = {
+  probe: (address, port) => {
+    connected.push(`${address} ${String(port)}`);
+    return Promise.resolve(port === 80 ? 'open' : 'silent');
+  },
 };
 
 const config = (overrides: Record<string, unknown> = {}) => ({
@@ -51,6 +61,7 @@ describe('application domains over HTTP', () => {
     fixture = await tenantHttpFixture([
       { token: DOMAIN_RESOLVER, value: resolver },
       { token: CONTROL_PLANE_HOST, value: 'shipkeep.example.com' },
+      { token: WEB_PORT_PROBE, value: probe },
     ]);
   });
   afterAll(async () => {
@@ -453,6 +464,21 @@ describe('application domains over HTTP', () => {
       'failed.example.com': 'unknown',
     });
 
+    // Only where a name points at a server running the application is anything asked, and no
+    // address comes back: the viewer of an environment reads no server (#973).
+    const reach = await fixture
+      .post(`${path()}/${applicationId}/reachability`, 'environmentViewer', {})
+      .expect(200);
+    const closed = { state: 'closed', closedPorts: [443] };
+    const notAsked = { state: 'not_asked', closedPorts: [] };
+    expect((reach.body as { items: { hostname: string }[] }).items).toEqual(
+      Object.keys(ANSWERS).map((hostname) => ({
+        hostname,
+        ...(hostname.startsWith('serving') || hostname.startsWith('partial') ? closed : notAsked),
+      })),
+    );
+    expect(connected).toEqual(['8.8.8.8 80', '8.8.8.8 443']);
+
     // Another running node without a declared address makes unmatched answers undecidable.
     await place(1, spare, 'sk-matched-app-spare-1');
     await observe(spare, 'sk-matched-app-spare-1', ContainerStatus_State.RUNNING);
@@ -467,6 +493,7 @@ describe('application domains over HTTP', () => {
     expect(new Set(Object.values(await domains()))).toEqual(new Set(['not_running']));
 
     await fixture.get(`${path()}/${applicationId}/domains`, 'outsider').expect(404);
+    await fixture.post(`${path()}/${applicationId}/reachability`, 'outsider', {}).expect(404);
   });
 
   // Last: it leaves an application in the environment that the tests above would list.

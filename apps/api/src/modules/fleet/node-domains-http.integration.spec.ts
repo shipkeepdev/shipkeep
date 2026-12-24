@@ -9,6 +9,7 @@ import { tenantHttpFixture } from '../../testing/tenant-http';
 
 import { NodeConnections } from './application/node-connections';
 import { NODE_STORE, type NodeStore } from './application/ports';
+import { WEB_PORT_PROBE, type WebPortProbe } from './application/web-reach';
 
 const PANEL = 'panel.shipkeep.example';
 /** Answers by domain, whatever the random label under it; `undefined` is a failed lookup. */
@@ -30,6 +31,15 @@ const resolver: DomainResolver = {
   },
 };
 
+/** Every connection the control plane would open, answered here instead of on the internet. */
+const connected: string[] = [];
+const probe: WebPortProbe = {
+  probe: (address, port) => {
+    connected.push(`${address} ${String(port)}`);
+    return Promise.resolve(address === '8.8.8.8' && port === 443 ? 'silent' : 'refused');
+  },
+};
+
 /** ADR 0039, section 3: the domain of a server's applications, its record, its public address. */
 describe('the domain of a server over HTTP', () => {
   let fixture: Awaited<ReturnType<typeof tenantHttpFixture>>;
@@ -43,6 +53,7 @@ describe('the domain of a server over HTTP', () => {
     fixture = await tenantHttpFixture([
       { token: DOMAIN_RESOLVER, value: resolver },
       { token: CONTROL_PLANE_HOST, value: PANEL },
+      { token: WEB_PORT_PROBE, value: probe },
     ]);
     nodeId = await enrollTestNode(fixture, { name: 'edge-domain', facts: {} });
     other = await enrollTestNode(fixture, { name: 'edge-other', facts: {} });
@@ -166,6 +177,39 @@ describe('the domain of a server over HTTP', () => {
     });
   });
 
+  it('says whether the server answers from the internet, at its declared addresses only', async () => {
+    const declare = (publicAddresses: string[]) =>
+      fixture.post(`${root()}/public-addresses`, 'admin', { publicAddresses }).expect(200);
+    const reach = async () =>
+      (await fixture.post(`${root()}/reachability`, 'admin', {}).expect(200)).body as unknown;
+    await declare([]);
+    expect(await reach()).toEqual({ state: 'not_asked', reason: 'no_address', addresses: [] });
+    expect(connected).toEqual([]);
+    await declare(['1.1.1.1']);
+    // Nothing listens on the server yet, and its firewalls are seen to be open.
+    expect(await reach()).toEqual({
+      state: 'reached',
+      reason: null,
+      addresses: [{ address: '1.1.1.1', http: 'refused', https: 'refused' }],
+    });
+    await declare(['8.8.8.8']);
+    expect(await reach()).toMatchObject({
+      state: 'closed',
+      addresses: [{ address: '8.8.8.8', http: 'refused', https: 'silent' }],
+    });
+    expect(connected).toEqual(['1.1.1.1 80', '1.1.1.1 443', '8.8.8.8 80', '8.8.8.8 443']);
+
+    await fixture.post(`${root()}/reachability`, 'member', {}).expect(404);
+    await fixture
+      .post(`/api/v1/organizations/${fixture.foreignId}/nodes/${nodeId}/reachability`, 'owner', {})
+      .expect(404);
+    // Its own limit, far under the one of the other requests.
+    await fixture.prisma.identityThrottle.deleteMany();
+    for (let i = 0; i < 30; i += 1) await reach();
+    await fixture.post(`${root()}/reachability`, 'admin', {}).expect(429);
+    await fixture.get(root(), 'admin').expect(200);
+  });
+
   it('suggests a public address and declares nothing', async () => {
     const suggested = async () =>
       (await fixture.get(`${root()}/suggested-addresses`, 'admin').expect(200)).body as unknown;
@@ -189,6 +233,11 @@ describe('the domain of a server over HTTP', () => {
       addresses: ['9.9.9.10', '2606:4700:4700::1111'],
       source: 'control_plane',
     });
+    // From its own machine the control plane would cross none of the firewalls in front of it.
+    const before = connected.length;
+    const own = await fixture.post(`${root()}/reachability`, 'admin', {}).expect(200);
+    expect(own.body).toEqual({ state: 'not_asked', reason: 'control_plane', addresses: [] });
+    expect(connected).toHaveLength(before);
     connections.seen(nodeId, '::ffff:9.9.9.9');
     expect(await suggested()).toEqual({ addresses: ['9.9.9.9'], source: 'connection' });
     const node = await fixture.get(root(), 'admin').expect(200);

@@ -15,6 +15,12 @@ describe('authentication throttle policy', () => {
     expect(usesSourceAxis('api')).toBe(false);
   });
 
+  it('bounds the requests that make the control plane connect somewhere, far under the others', () => {
+    expect(throttlePolicy('reach', 'subject')).toMatchObject({ limit: 30, windowMs: 60000 });
+    expect(throttlePolicy('reach', 'ip')).toMatchObject({ limit: 60, windowMs: 60000 });
+    expect(usesSourceAxis('reach')).toBe(false);
+  });
+
   it('caps credential proofs per account and network, never per account alone', () => {
     expect(throttlePolicy('login', 'ip')).toMatchObject({ limit: 100, windowMs: 900000 });
     expect(throttlePolicy('login', 'source')).toMatchObject({

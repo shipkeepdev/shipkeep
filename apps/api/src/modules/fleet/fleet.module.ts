@@ -17,6 +17,7 @@ import { PrismaExecSessionClosingLock } from './infrastructure/prisma-exec-sessi
 import { FleetAdministration } from './application/fleet-administration';
 import { NodeConnections } from './application/node-connections';
 import { NodeDomains } from './application/node-domains';
+import { WEB_PORT_PROBE, WebReach } from './application/web-reach';
 import { NodeConfirmationTarget } from './application/node-confirmation-target';
 import { FleetAdministrationController } from './interface/fleet-administration.controller';
 import { InstallationKeysModule } from './installation-keys.module';
@@ -32,6 +33,7 @@ import { AgentGateway } from './interface/agent-gateway';
 import { EnrollmentAdmission } from './interface/enrollment-admission';
 import { LogStreams } from './interface/log-stream';
 import { NodeStream } from './interface/node-stream';
+import { TcpWebPortProbe } from './infrastructure/tcp-web-port-probe';
 
 import { EnrollNode } from './application/enroll-node';
 import { IssueJoinToken } from './application/issue-join-token';
@@ -116,6 +118,8 @@ import { LegalModule } from '../legal/legal.module';
     FleetAdministration,
     NodeConnections,
     NodeDomains,
+    WebReach,
+    { provide: WEB_PORT_PROBE, useClass: TcpWebPortProbe },
     { provide: DOMAIN_RESOLVER, useClass: DnsDomainResolver },
     controlPlaneHostProvider,
     NodeConfirmationTarget,
@@ -226,6 +230,8 @@ import { LegalModule } from '../legal/legal.module';
     AuthenticateNode,
     RenewNodeCertificate,
     AgentActions,
+    // Whether the servers of an application answer from the internet (#973).
+    WebReach,
     // What each server holds of old images, for the module that knows who needs which (#217).
     NodeImages,
     AgentUpgradeWorker,

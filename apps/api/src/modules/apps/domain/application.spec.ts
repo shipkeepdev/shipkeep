@@ -1,6 +1,7 @@
 import { ConflictError, InvalidInputError } from '@shipkeep/domain';
 
 import {
+  addressesToAsk,
   applicationConfig,
   assertBackupTarget,
   assertConfigEditable,
@@ -11,6 +12,7 @@ import {
   type ApplicationHost,
   domainDns,
   domainMatch,
+  domainReach,
   MAX_APPLICATION_CONFIG_BYTES,
 } from './application';
 
@@ -269,7 +271,13 @@ function nodeAt(
   publicAddresses: readonly string[],
   overrides: Partial<ApplicationHost> = {},
 ): ApplicationHost {
-  return { status: 'ready', lastHeartbeatAt: now, publicAddresses, ...overrides };
+  return {
+    status: 'ready',
+    lastHeartbeatAt: now,
+    publicAddresses,
+    runsControlPlane: false,
+    ...overrides,
+  };
 }
 
 describe('domainMatch', () => {
@@ -315,6 +323,52 @@ describe('domainMatch', () => {
     // A suspect node still serves until its lease expires.
     const suspect = nodeAt(['8.8.8.8'], { lastHeartbeatAt: new Date(now.getTime() - 20_000) });
     expect(domainMatch(['8.8.8.8'], [suspect], now)).toBe('serving');
+  });
+});
+
+describe('whether an address answers from the internet (#973)', () => {
+  const web = nodeAt(['8.8.8.8', '2606:4700:4700::1111']);
+  const panel = nodeAt(['9.9.9.9'], { runsControlPlane: true });
+
+  it('asks where the name points, among the servers running the application only', () => {
+    const gone = nodeAt(['1.1.1.1'], { lastHeartbeatAt: new Date(now.getTime() - 61_000) });
+    expect(
+      addressesToAsk(
+        ['8.8.8.8', '1.1.1.1', '8.8.4.4', '10.0.0.5', 'not an address'],
+        [web, gone],
+        now,
+      ),
+    ).toEqual(['8.8.8.8']);
+    // One spelling for an address, asked once.
+    expect(
+      addressesToAsk(['2606:4700:4700:0:0:0:0:1111', '2606:4700:4700::1111'], [web], now),
+    ).toEqual(['2606:4700:4700::1111']);
+    expect(addressesToAsk([], [web], now)).toEqual([]);
+  });
+
+  it("never asks the control plane's own machine, which no firewall hides from it", () => {
+    expect(addressesToAsk(['9.9.9.9', '8.8.8.8'], [web, panel], now)).toEqual(['8.8.8.8']);
+    expect(domainReach({ hostname: 'a.example.com', https: true }, [])).toEqual({
+      hostname: 'a.example.com',
+      state: 'not_asked',
+      closedPorts: [],
+    });
+  });
+
+  it('names the ports that let no visitor in, 443 only for an address in HTTPS', () => {
+    const asked = [{ address: '8.8.8.8', http: 'open', https: 'silent' }] as const;
+    expect(domainReach({ hostname: 'a.example.com', https: true }, asked)).toEqual({
+      hostname: 'a.example.com',
+      state: 'closed',
+      closedPorts: [443],
+    });
+    expect(domainReach({ hostname: 'a.sslip.io', https: false }, asked)).toEqual({
+      hostname: 'a.sslip.io',
+      state: 'answers',
+      closedPorts: [],
+    });
+    const nothing = [{ address: '8.8.8.8', http: 'unknown', https: 'unknown' }] as const;
+    expect(domainReach({ hostname: 'a.example.com', https: true }, nothing).state).toBe('unknown');
   });
 });
 

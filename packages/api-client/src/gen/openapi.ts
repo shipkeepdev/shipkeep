@@ -1096,6 +1096,22 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/v1/organizations/{organizationId}/nodes/{nodeId}/reachability": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        readonly post: operations["checkNodeReachability"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/v1/organizations/{organizationId}/nodes/{nodeId}/readopt": {
         readonly parameters: {
             readonly query?: never;
@@ -1602,6 +1618,22 @@ export type paths = {
         readonly get: operations["applicationMetrics"];
         readonly put?: never;
         readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/applications/{applicationId}/reachability": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        readonly post: operations["checkReachability"];
         readonly delete?: never;
         readonly options?: never;
         readonly head?: never;
@@ -2594,6 +2626,19 @@ export type components = {
             /** @enum {string} */
             readonly role: "owner" | "admin" | "member";
             readonly totp?: string;
+        };
+        readonly AddressReachDto: {
+            readonly address: string;
+            /**
+             * @description Port 80. open: a connection was accepted. refused: the server answered that nothing listens there. silent: nothing came back, usually because of a firewall. unknown: the control plane could not ask, for instance over IPv6 when it has none.
+             * @enum {string}
+             */
+            readonly http: "open" | "refused" | "silent" | "unknown";
+            /**
+             * @description Port 443, with the same values.
+             * @enum {string}
+             */
+            readonly https: "open" | "refused" | "silent" | "unknown";
         };
         readonly AgentActionDto: {
             readonly attempts: number;
@@ -3676,6 +3721,18 @@ export type components = {
         readonly DomainListDto: {
             readonly items: readonly components["schemas"]["DomainDto"][];
         };
+        readonly DomainReachDto: {
+            readonly closedPorts: readonly (80 | 443)[];
+            readonly hostname: string;
+            /**
+             * @description answers: the control plane got a connection. closed: a port the address needs lets nobody in, usually because of the server's firewall or its provider's. unknown: nothing could be learned. not_asked: the name does not point at a server running the application, or only at the control plane's own machine.
+             * @enum {string}
+             */
+            readonly state: "answers" | "closed" | "unknown" | "not_asked";
+        };
+        readonly DomainReachListDto: {
+            readonly items: readonly components["schemas"]["DomainReachDto"][];
+        };
         readonly DomainRecordCheckDto: {
             /** @description Its public addresses; private ones are left out. */
             readonly addresses: readonly string[];
@@ -4150,6 +4207,20 @@ export type components = {
             readonly items: readonly components["schemas"]["NodeDto"][];
             /** Format: uuid */
             readonly nextCursor: string | null;
+        };
+        readonly NodeReachabilityDto: {
+            /** @description One entry for each declared address. */
+            readonly addresses: readonly components["schemas"]["AddressReachDto"][];
+            /**
+             * @description Why nothing was asked: no public address is declared for the server, or the control plane runs on it, whose own connections cross no firewall. Null otherwise.
+             * @enum {string|null}
+             */
+            readonly reason: "no_address" | "control_plane" | null;
+            /**
+             * @description reached: the server answers on both ports, even if nothing listens on them yet. closed: a port stays silent. unknown: nothing could be learned. not_asked: see `reason`.
+             * @enum {string}
+             */
+            readonly state: "reached" | "closed" | "unknown" | "not_asked";
         };
         readonly NodeReadoptedDto: {
             /** Format: date-time */
@@ -7218,6 +7289,28 @@ export interface operations {
             };
         };
     };
+    readonly checkNodeReachability: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly nodeId: string;
+                readonly organizationId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["NodeReachabilityDto"];
+                };
+            };
+        };
+    };
     readonly readoptNode: {
         readonly parameters: {
             readonly query?: never;
@@ -8206,6 +8299,30 @@ export interface operations {
                 };
                 content: {
                     readonly "application/json": components["schemas"]["ApplicationMetricsDto"];
+                };
+            };
+        };
+    };
+    readonly checkReachability: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly applicationId: string;
+                readonly environmentId: string;
+                readonly organizationId: string;
+                readonly projectId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["DomainReachListDto"];
                 };
             };
         };

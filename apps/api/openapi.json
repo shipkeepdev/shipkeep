@@ -2303,6 +2303,51 @@
         ]
       }
     },
+    "/api/v1/organizations/{organizationId}/nodes/{nodeId}/reachability": {
+      "post": {
+        "operationId": "checkNodeReachability",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "nodeId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NodeReachabilityDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
     "/api/v1/organizations/{organizationId}/nodes/{nodeId}": {
       "get": {
         "operationId": "getNode",
@@ -6319,6 +6364,69 @@
           },
           {
             "apiToken": []
+          }
+        ],
+        "tags": [
+          "applications"
+        ]
+      }
+    },
+    "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/applications/{applicationId}/reachability": {
+      "post": {
+        "operationId": "checkReachability",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "environmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "applicationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DomainReachListDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
           }
         ],
         "tags": [
@@ -13100,6 +13208,78 @@
           "match"
         ]
       },
+      "AddressReachDto": {
+        "type": "object",
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "http": {
+            "type": "string",
+            "enum": [
+              "open",
+              "refused",
+              "silent",
+              "unknown"
+            ],
+            "description": "Port 80. open: a connection was accepted. refused: the server answered that nothing listens there. silent: nothing came back, usually because of a firewall. unknown: the control plane could not ask, for instance over IPv6 when it has none."
+          },
+          "https": {
+            "type": "string",
+            "enum": [
+              "open",
+              "refused",
+              "silent",
+              "unknown"
+            ],
+            "description": "Port 443, with the same values."
+          }
+        },
+        "required": [
+          "address",
+          "http",
+          "https"
+        ]
+      },
+      "NodeReachabilityDto": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "reached",
+              "closed",
+              "unknown",
+              "not_asked"
+            ],
+            "description": "reached: the server answers on both ports, even if nothing listens on them yet. closed: a port stays silent. unknown: nothing could be learned. not_asked: see `reason`."
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "no_address",
+              "control_plane",
+              null
+            ],
+            "description": "Why nothing was asked: no public address is declared for the server, or the control plane runs on it, whose own connections cross no firewall. Null otherwise."
+          },
+          "addresses": {
+            "description": "One entry for each declared address.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AddressReachDto"
+            }
+          }
+        },
+        "required": [
+          "state",
+          "reason",
+          "addresses"
+        ]
+      },
       "NodePageDto": {
         "type": "object",
         "properties": {
@@ -16668,6 +16848,53 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/DomainDto"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "DomainReachDto": {
+        "type": "object",
+        "properties": {
+          "hostname": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "answers",
+              "closed",
+              "unknown",
+              "not_asked"
+            ],
+            "description": "answers: the control plane got a connection. closed: a port the address needs lets nobody in, usually because of the server's firewall or its provider's. unknown: nothing could be learned. not_asked: the name does not point at a server running the application, or only at the control plane's own machine."
+          },
+          "closedPorts": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "enum": [
+                80,
+                443
+              ]
+            }
+          }
+        },
+        "required": [
+          "hostname",
+          "state",
+          "closedPorts"
+        ]
+      },
+      "DomainReachListDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DomainReachDto"
             }
           }
         },

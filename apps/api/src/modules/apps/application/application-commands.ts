@@ -16,6 +16,7 @@ import { CONTROL_PLANE_HOST } from '../../../platform/config/control-plane-host'
 import { DomainEventBus } from '../../../platform/events/domain-event-bus';
 import { DOMAIN_RESOLVER, type DomainResolver } from '../../../platform/net/domain-resolver';
 import { isPublicAddress } from '../../../platform/net/public-address';
+import { WebReach } from '../../fleet/application/web-reach';
 import { AccountMutationAuthority } from '../../identity/application/account-mutation-authority';
 import {
   resourceActor,
@@ -23,8 +24,10 @@ import {
 } from '../../identity/application/resource-security-context';
 import { TenantAccess } from '../../organizations/application/tenant-access';
 import {
+  addressesToAsk,
   type Application,
   applicationConfig,
+  type ApplicationHost,
   type ApplicationRepository,
   type ApplicationTarget,
   assertBackupTarget,
@@ -34,6 +37,8 @@ import {
   backsUpVolumes,
   type DomainDns,
   domainDns,
+  domainReach,
+  type DomainReach,
 } from '../domain/application';
 import { CERTIFICATE_STALE_MS, type DomainCertificate } from '../domain/certificates';
 import { domainsReleased } from '../domain/domain-events';
@@ -80,6 +85,7 @@ export class ApplicationCommands {
     @Inject(CONTROL_PLANE_HOST) private readonly controlPlaneHost: string,
     @Inject(DOMAIN_CERTIFICATE_STORE) private readonly certificates: DomainCertificateStore,
     @Inject(REPOSITORY_SOURCE) private readonly repositories: RepositorySource,
+    private readonly web: WebReach,
   ) {}
 
   /**
@@ -326,6 +332,34 @@ export class ApplicationCommands {
     applicationId: string,
     now = new Date(),
   ): Promise<DomainStatus[]> {
+    return (await this.resolved(context, target, applicationId, now)).domains;
+  }
+
+  /**
+   * Whether these addresses answer from the internet (#973). Each is asked where it points, among
+   * the declared addresses of the servers running the application, and nowhere else: the caller
+   * chooses no address, and learns none that the DNS does not already give.
+   */
+  async reach(
+    context: SecurityContext,
+    target: ApplicationTarget,
+    applicationId: string,
+    now = new Date(),
+  ): Promise<DomainReach[]> {
+    const { domains, hosts } = await this.resolved(context, target, applicationId, now);
+    return Promise.all(
+      domains.map(async (domain) =>
+        domainReach(domain, await this.web.of(addressesToAsk(domain.addresses, hosts, now))),
+      ),
+    );
+  }
+
+  private async resolved(
+    context: SecurityContext,
+    target: ApplicationTarget,
+    applicationId: string,
+    now: Date,
+  ): Promise<{ domains: DomainStatus[]; hosts: ApplicationHost[] }> {
     const { application, automatic, hosts, readings } = await this.scoped(
       context,
       'environment.read',
@@ -353,7 +387,7 @@ export class ApplicationCommands {
     }));
     const names = new Set(listed.map(({ hostname }) => hostname));
     const given = automatic.filter(({ hostname }) => !names.has(hostname));
-    return Promise.all(
+    const domains = await Promise.all(
       [...listed, ...given.map((address) => ({ ...address, automatic: true }))].map(
         async ({ hostname, ...served }) => ({
           ...domainDns(
@@ -368,6 +402,7 @@ export class ApplicationCommands {
         }),
       ),
     );
+    return { domains, hosts };
   }
 
   /**

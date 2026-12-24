@@ -24,9 +24,11 @@ import {
   MAX_NODE_PUBLIC_ADDRESSES,
   publicPeerAddress,
 } from '../domain/node-address';
+import { type AddressReach, type ReachState, serverReach } from '../domain/web-reach';
 
 import { NodeConnections } from './node-connections';
 import { FLEET_TRANSACTION, type FleetTransaction, NODE_STORE, type NodeStore } from './ports';
+import { WebReach } from './web-reach';
 
 /** Whether names under a domain reach a server: `unknown` when nothing says so either way. */
 export type DomainRecordMatch = 'serving' | 'partial' | 'elsewhere' | 'unknown';
@@ -44,8 +46,20 @@ export interface SuggestedAddresses {
 }
 
 /**
+ * Whether a server answers from the internet. `not_asked` comes with why: without a declared
+ * address there is nothing to ask, and a connection from the control plane to its own machine
+ * crosses none of the firewalls in front of it.
+ */
+export interface NodeReach {
+  readonly state: ReachState | 'not_asked';
+  readonly reason: 'no_address' | 'control_plane' | null;
+  readonly addresses: readonly AddressReach[];
+}
+
+/**
  * The domain a server gives its applications an address under, its DNS record, and the public
- * address to suggest for the server (ADR 0039, section 3). Everything needs `node.manage`.
+ * address to suggest for the server (ADR 0039, section 3), and whether that address answers from
+ * the internet. Everything needs `node.manage`.
  */
 @Injectable()
 export class NodeDomains {
@@ -55,6 +69,7 @@ export class NodeDomains {
     @Inject(DOMAIN_RESOLVER) private readonly resolver: DomainResolver,
     @Inject(CONTROL_PLANE_HOST) private readonly controlPlaneHost: string,
     private readonly connections: NodeConnections,
+    private readonly web: WebReach,
     private readonly accounts: AccountMutationAuthority,
     private readonly access: TenantAccess,
     private readonly events: DomainEventBus,
@@ -136,6 +151,23 @@ export class NodeDomains {
     const known = answers.flatMap((answer) => publicPeerAddress(answer, isPublicAddress) ?? []);
     const addresses = [...new Set(known)].slice(0, MAX_NODE_PUBLIC_ADDRESSES);
     return { addresses, source: addresses.length ? 'control_plane' : null };
+  }
+
+  /** Asks the server's declared addresses, from the control plane, for the ports of the web (#973). */
+  async reach(
+    context: SecurityContext,
+    organizationId: string,
+    nodeId: string,
+  ): Promise<NodeReach> {
+    const node = await this.managed(context, organizationId, nodeId, (found) =>
+      Promise.resolve(found),
+    );
+    if (runsControlPlane(node.facts))
+      return { state: 'not_asked', reason: 'control_plane', addresses: [] };
+    if (!node.publicAddresses.length)
+      return { state: 'not_asked', reason: 'no_address', addresses: [] };
+    const addresses = await this.web.of(node.publicAddresses);
+    return { state: serverReach(addresses), reason: null, addresses };
   }
 
   private managed<T>(

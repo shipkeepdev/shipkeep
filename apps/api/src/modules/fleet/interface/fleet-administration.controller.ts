@@ -27,6 +27,7 @@ import {
   CheckNodeApplicationDomainDto,
   DomainRecordCheckDto,
   SetNodeApplicationDomainDto,
+  NodeReachabilityDto,
   SuggestedAddressesDto,
   agentUpgradeDto,
   AgentUpgradeOverviewDto,
@@ -329,6 +330,19 @@ export class FleetAdministrationController {
       path.nodeId,
       body.domain,
     );
+  }
+
+  /** Whether the server answers on ports 80 and 443 from the control plane. Nothing is written. */
+  @Post(':organizationId/nodes/:nodeId/reachability')
+  @HttpCode(200)
+  @RequireTenant('node.manage', 'organization')
+  @IdentityAttemptLimit('reach')
+  @ApiOkResponse({ type: NodeReachabilityDto })
+  async checkNodeReachability(
+    @Req() request: IdentityRequest,
+    @Param() path: NodePathDto,
+  ): Promise<NodeReachabilityDto> {
+    return this.domains.reach(resourceContext(request), path.organizationId, path.nodeId);
   }
 
   @Get(':organizationId/nodes/:nodeId')

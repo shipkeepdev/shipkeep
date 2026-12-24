@@ -23,7 +23,8 @@ import type {
   ApplicationTarget,
   PendingConfigFile,
 } from '../domain/application';
-import type { NodeStatus } from '../../fleet/domain/node';
+import { runsControlPlane } from '../../fleet/domain/control-plane-upgrade';
+import type { NodeFacts, NodeStatus } from '../../fleet/domain/node';
 
 const MAX_LISTED = 500;
 /** Placement spreads replicas over at most this many nodes long before the bound matters. */
@@ -397,11 +398,15 @@ export class PrismaApplicationStore implements ApplicationStore {
           },
         },
       },
-      select: { status: true, lastHeartbeatAt: true, publicAddresses: true },
+      select: { status: true, lastHeartbeatAt: true, publicAddresses: true, facts: true },
       orderBy: { id: 'asc' },
       take: MAX_HOSTS,
     });
-    return rows.map((row) => ({ ...row, status: row.status as NodeStatus }));
+    return rows.map(({ facts, ...row }) => ({
+      ...row,
+      status: row.status as NodeStatus,
+      runsControlPlane: runsControlPlane(facts as NodeFacts),
+    }));
   }
 
   async followers(

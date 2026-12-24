@@ -21,7 +21,7 @@ import {
   type ControlPlaneOverview,
 } from '../application/control-plane-upgrades';
 import type { IssueJoinTokenResult } from '../application/issue-join-token';
-import type { DomainRecordCheck, SuggestedAddresses } from '../application/node-domains';
+import type { DomainRecordCheck, NodeReach, SuggestedAddresses } from '../application/node-domains';
 import { ACTION_REASONS } from '../domain/agent-action';
 import {
   AGENT_UPGRADE_FAILURES,
@@ -37,6 +37,7 @@ import { type NodeRecord, observedStatus } from '../domain/node';
 import { MAX_NODE_PUBLIC_ADDRESSES } from '../domain/node-address';
 import type { ReadoptionRequest } from '../domain/node-readoption';
 import { MAX_NODE_VOLUMES } from '../domain/node-volumes';
+import { type AddressReach, PORT_STATES } from '../domain/web-reach';
 
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-7[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 
@@ -135,6 +136,39 @@ export class SuggestedAddressesDto {
       'server that runs it. Null when there is nothing to suggest.',
   })
   source!: SuggestedAddresses['source'];
+}
+export class AddressReachDto {
+  @ApiProperty() address!: string;
+  @ApiProperty({
+    enum: PORT_STATES,
+    description:
+      'Port 80. open: a connection was accepted. refused: the server answered that nothing ' +
+      'listens there. silent: nothing came back, usually because of a firewall. unknown: the ' +
+      'control plane could not ask, for instance over IPv6 when it has none.',
+  })
+  http!: AddressReach['http'];
+  @ApiProperty({ enum: PORT_STATES, description: 'Port 443, with the same values.' })
+  https!: AddressReach['https'];
+}
+export class NodeReachabilityDto {
+  @ApiProperty({
+    enum: ['reached', 'closed', 'unknown', 'not_asked'],
+    description:
+      'reached: the server answers on both ports, even if nothing listens on them yet. closed: a ' +
+      'port stays silent. unknown: nothing could be learned. not_asked: see `reason`.',
+  })
+  state!: NodeReach['state'];
+  @ApiProperty({
+    type: String,
+    enum: ['no_address', 'control_plane'],
+    nullable: true,
+    description:
+      'Why nothing was asked: no public address is declared for the server, or the control plane ' +
+      'runs on it, whose own connections cross no firewall. Null otherwise.',
+  })
+  reason!: NodeReach['reason'];
+  @ApiProperty({ type: [AddressReachDto], description: 'One entry for each declared address.' })
+  addresses!: readonly AddressReachDto[];
 }
 export class NodePageQueryDto {
   @ApiPropertyOptional({ format: 'uuid' })

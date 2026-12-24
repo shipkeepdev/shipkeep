@@ -32,6 +32,7 @@ import {
   CreateApplicationDto,
   CreateGithubApplicationDto,
   DomainListDto,
+  DomainReachListDto,
   OrganizationPathDto,
   RepositoryConfigChangeDto,
   RepositoryConfigDto,
@@ -262,6 +263,20 @@ export class ApplicationController {
           : null,
       })),
     };
+  }
+
+  /** Whether each address answers from the internet, asked by the control plane (#973). */
+  @Post(`${APPLICATIONS}/:applicationId/reachability`)
+  @HttpCode(200)
+  @RequireTenant('environment.read', 'environment')
+  @IdentityAttemptLimit('reach')
+  @ApiOkResponse({ type: DomainReachListDto })
+  async checkReachability(
+    @Req() request: IdentityRequest,
+    @Param() path: ApplicationPathDto,
+  ): Promise<DomainReachListDto> {
+    const context = resourceContext(request);
+    return { items: await this.applications.reach(context, target(path), path.applicationId) };
   }
 
   /** The shipkeep.yml of a Git application in its repository, and whether it runs it (#214). */

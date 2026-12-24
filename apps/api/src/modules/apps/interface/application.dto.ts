@@ -12,7 +12,8 @@ import {
   ValidateIf,
 } from 'class-validator';
 
-import type { Application, ApplicationRepository } from '../domain/application';
+import { WEB_PORTS, type WebPort } from '../../fleet/domain/web-reach';
+import type { Application, ApplicationRepository, DomainReach } from '../domain/application';
 
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-7[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const SHA256 = /^[0-9a-f]{64}$/;
@@ -372,6 +373,24 @@ export class DomainDto {
 }
 export class DomainListDto {
   @ApiProperty({ type: [DomainDto] }) items!: DomainDto[];
+}
+
+export class DomainReachDto {
+  @ApiProperty() hostname!: string;
+  @ApiProperty({
+    enum: ['answers', 'closed', 'unknown', 'not_asked'],
+    description:
+      'answers: the control plane got a connection. closed: a port the address needs lets nobody ' +
+      "in, usually because of the server's firewall or its provider's. unknown: nothing could be " +
+      'learned. not_asked: the name does not point at a server running the application, or only ' +
+      "at the control plane's own machine.",
+  })
+  state!: DomainReach['state'];
+  @ApiProperty({ type: 'array', items: { type: 'integer', enum: [...WEB_PORTS] } })
+  closedPorts!: readonly WebPort[];
+}
+export class DomainReachListDto {
+  @ApiProperty({ type: [DomainReachDto] }) items!: readonly DomainReachDto[];
 }
 
 export function applicationDto(application: Application): ApplicationDto {

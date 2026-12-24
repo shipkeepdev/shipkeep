@@ -1,6 +1,9 @@
 export type IdentityAttempt =
-  'login' | 'register' | 'email' | 'verify' | 'reset' | 'mfa' | 'token' | 'api';
+  'login' | 'register' | 'email' | 'verify' | 'reset' | 'mfa' | 'token' | 'api' | 'reach';
 /**
+ * `reach` makes the control plane connect to addresses that an organization chose (#973): it is
+ * bounded well under the other requests of a session.
+ *
  * - `ip`: one client network (IPv4 address or IPv6 /64) across every account.
  * - `subject`: one account (or token) from every network.
  * - `source`: one account from one client network.
@@ -21,6 +24,13 @@ export function throttlePolicy(attempt: IdentityAttempt, axis: ThrottleAxis): Th
   if (attempt === 'api')
     return {
       limit: axis === 'ip' ? 600 : 300,
+      windowMs: 60000,
+      progressive: false,
+      maxDelaySteps: 0,
+    };
+  if (attempt === 'reach')
+    return {
+      limit: axis === 'ip' ? 60 : 30,
       windowMs: 60000,
       progressive: false,
       maxDelaySteps: 0,
@@ -49,5 +59,5 @@ export function throttlePolicy(attempt: IdentityAttempt, axis: ThrottleAxis): Th
 
 /** Whether an attempt is also limited per account and client network. */
 export function usesSourceAxis(attempt: IdentityAttempt): boolean {
-  return attempt !== 'api' && attempt !== 'email' && attempt !== 'register';
+  return !['api', 'reach', 'email', 'register'].includes(attempt);
 }

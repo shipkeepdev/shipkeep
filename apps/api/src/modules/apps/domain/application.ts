@@ -3,7 +3,19 @@ import { ConflictError, InvalidInputError } from '@shipkeep/domain';
 
 import { backupCron } from '../../backups/domain/backup-schedule';
 import { type NodeStatus, observedStatus } from '../../fleet/domain/node';
-import { answersAmong, type DnsAnswers, dnsAnswers } from '../../fleet/domain/node-address';
+import {
+  answersAmong,
+  canonicalIpAddress,
+  type DnsAnswers,
+  dnsAnswers,
+} from '../../fleet/domain/node-address';
+import {
+  type AddressReach,
+  answersOn,
+  closedWebPorts,
+  WEB_PORTS,
+  type WebPort,
+} from '../../fleet/domain/web-reach';
 
 /**
  * Sources the control plane can deploy today: an image named in the stored configuration, or a
@@ -294,6 +306,8 @@ export interface ApplicationHost {
   readonly lastHeartbeatAt: Date | null;
   /** Canonical addresses declared by an administrator; empty when none is. */
   readonly publicAddresses: readonly string[];
+  /** The control plane's own machine, which it cannot ask as the internet would (#973). */
+  readonly runsControlPlane: boolean;
 }
 
 export interface DomainDns extends DnsAnswers {
@@ -327,10 +341,7 @@ export function domainMatch(
   hosts: readonly ApplicationHost[],
   now: Date,
 ): DomainMatch {
-  const serving = hosts.filter((host) => {
-    const status = observedStatus(host, now);
-    return status !== 'down' && status !== 'removed';
-  });
+  const serving = servingHosts(hosts, now);
   if (!serving.length) return 'not_running';
   if (!answers) return 'unknown';
   if (!answers.length) return 'elsewhere';
@@ -342,4 +353,50 @@ export function domainMatch(
   // An unmatched answer may be the address of a running node nobody declared.
   if (serving.some((host) => !host.publicAddresses.length)) return 'unknown';
   return matched ? 'partial' : 'elsewhere';
+}
+
+function servingHosts(hosts: readonly ApplicationHost[], now: Date): ApplicationHost[] {
+  return hosts.filter((host) => {
+    const status = observedStatus(host, now);
+    return status !== 'down' && status !== 'removed';
+  });
+}
+
+/**
+ * Whether an address of the application answers from the internet (#973):
+ * - `answers`: a visitor gets through;
+ * - `closed`: a port it needs lets nobody in, usually because of a firewall;
+ * - `unknown`: nothing could be learned;
+ * - `not_asked`: it does not point at a server running the application, or only at the control
+ *   plane's own machine.
+ */
+export interface DomainReach {
+  readonly hostname: string;
+  readonly state: 'answers' | 'closed' | 'unknown' | 'not_asked';
+  readonly closedPorts: readonly WebPort[];
+}
+
+/** What a domain resolves to, among the declared addresses the control plane can ask. */
+export function addressesToAsk(
+  answers: readonly string[],
+  hosts: readonly ApplicationHost[],
+  now: Date,
+): string[] {
+  const declared = servingHosts(hosts, now)
+    .filter((host) => !host.runsControlPlane)
+    .flatMap((host) => host.publicAddresses);
+  const canonical = answers.flatMap((answer) => canonicalIpAddress(answer) ?? []);
+  return [...new Set(canonical)].filter((address) => declared.includes(address));
+}
+
+/** A test address is served in plain HTTP: port 443 does not matter to it. */
+export function domainReach(
+  { hostname, https }: { readonly hostname: string; readonly https: boolean },
+  asked: readonly AddressReach[],
+): DomainReach {
+  if (!asked.length) return { hostname, state: 'not_asked', closedPorts: [] };
+  const needed = https ? WEB_PORTS : ([80] as const);
+  const closedPorts = closedWebPorts(asked, needed);
+  if (closedPorts.length) return { hostname, state: 'closed', closedPorts };
+  return { hostname, state: answersOn(asked, needed) ? 'answers' : 'unknown', closedPorts };
 }
