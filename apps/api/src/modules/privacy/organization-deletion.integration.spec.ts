@@ -441,6 +441,13 @@ describe('organization deletion against PostgreSQL', () => {
          true, 'shipkeep', true, '', '\\x00', 1, $3, '\\x00', now(), now(), now())`,
       [uuidv7(), organizationId, `age1pq1${'q'.repeat(1952)}`],
     );
+    // So does the key of the provider it orders servers from (ADR 0044).
+    await admin.query(
+      `INSERT INTO server_providers (id, organization_id, provider, key_hint, key_enc, version,
+         tried_at, created_at, updated_at)
+       VALUES ($1, $2, 'hetzner', 'fake', '\\x00', 1, now(), now(), now())`,
+      [uuidv7(), organizationId],
+    );
     // So do its GitHub Apps with their credentials, and their installations, one in place (ADR 0042).
     await admin.query(
       `INSERT INTO github_apps (organization_id, app_id, slug, name, owner_login, client_id,

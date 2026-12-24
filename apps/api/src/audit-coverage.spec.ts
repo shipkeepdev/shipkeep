@@ -156,6 +156,10 @@ const AUDITED: Readonly<Record<string, readonly string[]>> = {
     'backup_target.default_changed',
   ],
   'POST /organizations/:organizationId/backup-targets/:targetId/remove': ['backup_target.removed'],
+  'POST /organizations/:organizationId/server-providers': ['server_provider.connected'],
+  'POST /organizations/:organizationId/server-providers/:providerId/remove': [
+    'server_provider.removed',
+  ],
   'POST /organizations/:organizationId/github-app/manifests': ['github.app_flow_started'],
   'POST /organizations/:organizationId/github-app': ['github.app_created', 'github.app_replaced'],
   'POST /organizations/:organizationId/github-app/:appId/remove': ['github.app_removed'],

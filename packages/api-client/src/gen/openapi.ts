@@ -2552,6 +2552,54 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/v1/organizations/{organizationId}/server-providers": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get: operations["listServerProviders"];
+        readonly put?: never;
+        readonly post: operations["connectServerProvider"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/organizations/{organizationId}/server-providers/{providerId}/offers": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get: operations["listServerOffers"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/organizations/{organizationId}/server-providers/{providerId}/remove": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        readonly post: operations["removeServerProvider"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/v1/organizations/{organizationId}/settings": {
         readonly parameters: {
             readonly query?: never;
@@ -3436,6 +3484,18 @@ export type components = {
             /** @description The App’s page on GitHub. */
             readonly url: string;
         };
+        readonly ConnectServerProviderDto: {
+            /**
+             * Format: password
+             * @description A key of the provider's API that reads and writes, for a project of its own.
+             */
+            readonly key: string;
+            /** Format: password */
+            readonly password: string;
+            readonly provider: components["schemas"]["ServerProviderName"];
+            readonly recovery?: string;
+            readonly totp?: string;
+        };
         readonly ControlPlaneDto: {
             /** @description Null when the organization does not have the server the control plane runs on: nothing is then said of releases or upgrades. */
             readonly machine: components["schemas"]["ControlPlaneMachineDto"] | null;
@@ -4294,6 +4354,12 @@ export type components = {
             readonly pendingExpiresAt: string | null;
             readonly recoveryCodesRemaining: number;
         };
+        readonly MonthlyPriceDto: {
+            /** @description With tax, in hundredths of the currency. */
+            readonly gross: number;
+            /** @description Without tax, in hundredths of the currency. */
+            readonly net: number;
+        };
         readonly NamedRefDto: {
             /** Format: uuid */
             readonly id: string;
@@ -4824,6 +4890,10 @@ export type components = {
             readonly name: string;
             readonly slug: string;
         };
+        readonly ProviderPublicKeyDto: {
+            readonly id: number;
+            readonly name: string;
+        };
         readonly QueuedDeploymentDto: {
             readonly deployment: components["schemas"]["DeploymentDto"];
             readonly release: components["schemas"]["ReleaseDto"];
@@ -5342,6 +5412,30 @@ export type components = {
             /** @example Ubuntu 24.04.4 LTS */
             readonly system: string;
         };
+        readonly ServerOfferDto: {
+            /** @enum {string} */
+            readonly architecture: "x86" | "arm";
+            /** @description False when the place has none left for the moment. */
+            readonly available: boolean;
+            /** @description Processors of its own, not shared with other customers. */
+            readonly dedicated: boolean;
+            readonly diskGb: number;
+            readonly memoryGb: number;
+            /** @description What a month costs at most, public IPv4 address included. */
+            readonly monthly: components["schemas"]["MonthlyPriceDto"];
+            /** @description The identifier of its place. */
+            readonly place: string;
+            readonly processors: number;
+            readonly type: string;
+        };
+        readonly ServerOffersDto: {
+            readonly currency: string;
+            /** @description The cheapest first. */
+            readonly offers: readonly components["schemas"]["ServerOfferDto"][];
+            readonly places: readonly components["schemas"]["ServerPlaceDto"][];
+            /** @description The public keys the owner has at the provider. */
+            readonly publicKeys: readonly components["schemas"]["ProviderPublicKeyDto"][];
+        };
         readonly ServerPairingDto: {
             readonly attemptsLeft: number;
             /**
@@ -5371,6 +5465,11 @@ export type components = {
             /** @description What the command carries, shown once. It lets a server ask to join, and nothing more. */
             readonly reference: string;
         };
+        readonly ServerPlaceDto: {
+            readonly city: string;
+            readonly country: string;
+            readonly id: string;
+        };
         readonly ServerPresentedDto: {
             /** @description Installation CA fingerprint. The installer compares it, and the next field, with what its command pins. */
             readonly caFingerprint: string;
@@ -5378,6 +5477,25 @@ export type components = {
             readonly code: string;
             /** @description host:port of the agent gateway. */
             readonly gatewayAddress: string;
+        };
+        readonly ServerProviderDto: {
+            /** Format: date-time */
+            readonly createdAt: string;
+            /** Format: uuid */
+            readonly id: string;
+            /** @description The last four characters of the key, which is never returned. */
+            readonly keyHint: string;
+            readonly provider: components["schemas"]["ServerProviderName"];
+            /**
+             * Format: date-time
+             * @description When the key was tried, and could write.
+             */
+            readonly triedAt: string;
+        };
+        /** @enum {string} */
+        readonly ServerProviderName: "hetzner";
+        readonly ServerProvidersListDto: {
+            readonly items: readonly components["schemas"]["ServerProviderDto"][];
         };
         readonly SessionDto: {
             /** @description The name the account shows instead of its address; null when it has none. */
@@ -10300,6 +10418,104 @@ export interface operations {
             readonly path: {
                 readonly organizationId: string;
                 readonly pairingId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 204: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readonly listServerProviders: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly organizationId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ServerProvidersListDto"];
+                };
+            };
+        };
+    };
+    readonly connectServerProvider: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header: {
+                /** @description Exact API origin. */
+                readonly Origin: string;
+                /** @description Session-bound CSRF proof. */
+                readonly "X-Shipkeep-CSRF": string;
+            };
+            readonly path: {
+                readonly organizationId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["ConnectServerProviderDto"];
+            };
+        };
+        readonly responses: {
+            readonly 201: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ServerProviderDto"];
+                };
+            };
+        };
+    };
+    readonly listServerOffers: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly organizationId: string;
+                readonly providerId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ServerOffersDto"];
+                };
+            };
+        };
+    };
+    readonly removeServerProvider: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header: {
+                /** @description Exact API origin. */
+                readonly Origin: string;
+                /** @description Session-bound CSRF proof. */
+                readonly "X-Shipkeep-CSRF": string;
+            };
+            readonly path: {
+                readonly organizationId: string;
+                readonly providerId: string;
             };
             readonly cookie?: never;
         };

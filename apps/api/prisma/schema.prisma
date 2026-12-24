@@ -72,6 +72,7 @@ model Organization {
   nodes                Node[]
   joinTokens           JoinToken[]
   serverPairings       ServerPairing[]
+  serverProviders ServerProvider[]
   pairingCandidates    PairingCandidate[]
   confirmations        ConfirmationToken[]
   registries           RegistryCredential[]
@@ -357,6 +358,24 @@ model JoinToken {
 
   @@index([organizationId, expiresAt])
   @@map("join_tokens")
+}
+
+/// A provider an organization orders servers from, with its key (ADR 0044). Row security.
+model ServerProvider {
+  id             String       @id @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  /// hetzner
+  provider       String       @db.VarChar(16)
+  keyHint        String       @map("key_hint") @db.Char(4)
+  keyEnc         Bytes        @map("key_enc")
+  version        Int
+  triedAt        DateTime     @map("tried_at") @db.Timestamptz(6)
+  createdAt      DateTime     @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime     @map("updated_at") @db.Timestamptz(6)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@unique([organizationId, provider])
+  @@map("server_providers")
 }
 
 /// An administrator's request to add a server (ADR 0043): the command carries its reference.

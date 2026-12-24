@@ -222,6 +222,7 @@ export const EXPORT_RECORDS = [
   'secret',
   'registry_credential',
   'backup_target',
+  'server_provider',
   'github_app',
   'release',
   'deployment',

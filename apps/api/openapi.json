@@ -9435,6 +9435,205 @@
         ]
       }
     },
+    "/api/v1/organizations/{organizationId}/server-providers": {
+      "get": {
+        "operationId": "listServerProviders",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerProvidersListDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "providers"
+        ]
+      },
+      "post": {
+        "operationId": "connectServerProvider",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "description": "Exact API origin.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Shipkeep-CSRF",
+            "in": "header",
+            "description": "Session-bound CSRF proof.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConnectServerProviderDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerProviderDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "providers"
+        ]
+      }
+    },
+    "/api/v1/organizations/{organizationId}/server-providers/{providerId}/offers": {
+      "get": {
+        "operationId": "listServerOffers",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "providerId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerOffersDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "providers"
+        ]
+      }
+    },
+    "/api/v1/organizations/{organizationId}/server-providers/{providerId}/remove": {
+      "post": {
+        "operationId": "removeServerProvider",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "providerId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "description": "Exact API origin.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Shipkeep-CSRF",
+            "in": "header",
+            "description": "Session-bound CSRF proof.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "providers"
+        ]
+      }
+    },
     "/api/v1/organizations/{organizationId}/databases": {
       "get": {
         "operationId": "listOrganizationDatabases",
@@ -19335,6 +19534,248 @@
         "required": [
           "name",
           "value"
+        ]
+      },
+      "ServerProviderName": {
+        "type": "string",
+        "enum": [
+          "hetzner"
+        ]
+      },
+      "ServerProviderDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "provider": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ServerProviderName"
+              }
+            ]
+          },
+          "keyHint": {
+            "type": "string",
+            "description": "The last four characters of the key, which is never returned."
+          },
+          "triedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the key was tried, and could write."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "provider",
+          "keyHint",
+          "triedAt",
+          "createdAt"
+        ]
+      },
+      "ServerProvidersListDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ServerProviderDto"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "ConnectServerProviderDto": {
+        "type": "object",
+        "properties": {
+          "password": {
+            "type": "string",
+            "minLength": 15,
+            "maxLength": 128,
+            "writeOnly": true,
+            "format": "password"
+          },
+          "totp": {
+            "type": "string",
+            "pattern": "^[0-9]{6}$",
+            "writeOnly": true
+          },
+          "recovery": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{32}$",
+            "writeOnly": true
+          },
+          "provider": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ServerProviderName"
+              }
+            ]
+          },
+          "key": {
+            "type": "string",
+            "maxLength": 256,
+            "writeOnly": true,
+            "format": "password",
+            "description": "A key of the provider's API that reads and writes, for a project of its own."
+          }
+        },
+        "required": [
+          "password",
+          "provider",
+          "key"
+        ]
+      },
+      "ServerPlaceDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "city": {
+            "type": "string"
+          },
+          "country": {
+            "type": "string",
+            "pattern": "^[A-Z]{2}$"
+          }
+        },
+        "required": [
+          "id",
+          "city",
+          "country"
+        ]
+      },
+      "MonthlyPriceDto": {
+        "type": "object",
+        "properties": {
+          "net": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Without tax, in hundredths of the currency."
+          },
+          "gross": {
+            "type": "number",
+            "minimum": 0,
+            "description": "With tax, in hundredths of the currency."
+          }
+        },
+        "required": [
+          "net",
+          "gross"
+        ]
+      },
+      "ServerOfferDto": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string"
+          },
+          "place": {
+            "type": "string",
+            "description": "The identifier of its place."
+          },
+          "processors": {
+            "type": "number",
+            "minimum": 1
+          },
+          "dedicated": {
+            "type": "boolean",
+            "description": "Processors of its own, not shared with other customers."
+          },
+          "architecture": {
+            "type": "string",
+            "enum": [
+              "x86",
+              "arm"
+            ]
+          },
+          "memoryGb": {
+            "type": "number"
+          },
+          "diskGb": {
+            "type": "number"
+          },
+          "monthly": {
+            "description": "What a month costs at most, public IPv4 address included.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MonthlyPriceDto"
+              }
+            ]
+          },
+          "available": {
+            "type": "boolean",
+            "description": "False when the place has none left for the moment."
+          }
+        },
+        "required": [
+          "type",
+          "place",
+          "processors",
+          "dedicated",
+          "architecture",
+          "memoryGb",
+          "diskGb",
+          "monthly",
+          "available"
+        ]
+      },
+      "ProviderPublicKeyDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ]
+      },
+      "ServerOffersDto": {
+        "type": "object",
+        "properties": {
+          "currency": {
+            "type": "string",
+            "pattern": "^[A-Z]{3}$"
+          },
+          "places": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ServerPlaceDto"
+            }
+          },
+          "offers": {
+            "description": "The cheapest first.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ServerOfferDto"
+            }
+          },
+          "publicKeys": {
+            "description": "The public keys the owner has at the provider.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProviderPublicKeyDto"
+            }
+          }
+        },
+        "required": [
+          "currency",
+          "places",
+          "offers",
+          "publicKeys"
         ]
       },
       "DatabaseUpdateDto": {

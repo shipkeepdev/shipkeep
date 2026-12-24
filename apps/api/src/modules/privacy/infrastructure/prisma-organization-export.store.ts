@@ -242,6 +242,21 @@ const READERS: Readonly<Record<ExportRecord, Reader>> = {
       createdAt: iso(row.createdAt),
       updatedAt: iso(row.updatedAt),
     })),
+  // Whom it orders servers from: never the key, nor its end (ADR 0044).
+  server_provider: async (client, organizationId, after, limit) =>
+    (
+      await client.serverProvider.findMany({
+        where: { organizationId, ...after },
+        select: { id: true, provider: true, triedAt: true, createdAt: true, updatedAt: true },
+        orderBy: { id: 'asc' },
+        take: limit,
+      })
+    ).map((row) => ({
+      ...row,
+      triedAt: iso(row.triedAt),
+      createdAt: iso(row.createdAt),
+      updatedAt: iso(row.updatedAt),
+    })),
   backup_schedule: async (client, organizationId, after, limit) =>
     (
       await client.backupSchedule.findMany({

@@ -15,6 +15,7 @@ import { enrollTestNode } from '../../testing/enroll-test-node';
 import { routeInventory, type RouteRow } from '../../testing/route-inventory';
 import { tenantHttpFixture } from '../../testing/tenant-http';
 import { tenantActors, tenantPersona, tenantTarget } from '../../testing/tenant-personas';
+import { SERVER_PROVIDER_CLIENTS } from '../providers/application/ports';
 
 /**
  * Tenant acceptance checkpoint (PLAN M2.3d4d). Every registered tenant route is called by every
@@ -37,10 +38,17 @@ describe('registered tenant routes for every role', () => {
   // A real server: its GET routes (metrics) answer 200 only for a server of the organization.
   let nodeId: string;
   let pairingId: string;
+  let providerId: string;
   const tokenId = uuidv7();
 
   beforeAll(async () => {
-    fixture = await tenantHttpFixture();
+    // A provider of servers that answers without the network, and sells nothing.
+    const hetzner = {
+      tryKey: () => Promise.resolve(undefined),
+      catalogue: () => Promise.resolve({ currency: 'EUR', places: [], offers: [] }),
+      publicKeys: () => Promise.resolve([]),
+    };
+    fixture = await tenantHttpFixture([{ token: SERVER_PROVIDER_CLIENTS, value: { hetzner } }]);
     nodeId = await enrollTestNode(fixture, {
       facts: {
         hostname: 'edge-matrix.example.com',
@@ -53,6 +61,14 @@ describe('registered tenant routes for every role', () => {
       .post(`/api/v1/organizations/${fixture.organizationId}/server-pairings`, 'owner', {})
       .expect(201);
     pairingId = (pairing.body as { id: string }).id;
+    const provider = await fixture
+      .post(`/api/v1/organizations/${fixture.organizationId}/server-providers`, 'owner', {
+        provider: 'hetzner',
+        key: `fake${'A'.repeat(60)}`,
+        password: fixture.password.expose(),
+      })
+      .expect(201);
+    providerId = (provider.body as { id: string }).id;
     const database = await fixture
       .post(`${fixture.environment}/databases`, 'owner', {
         name: 'matrix-db',
@@ -108,6 +124,8 @@ describe('registered tenant routes for every role', () => {
       .replace(':nodeId', route.path.endsWith('/reachability') ? 'invalid' : nodeId)
       // Refusing a pairing accepts no body.
       .replace(':pairingId', route.method === 'POST' ? 'invalid' : pairingId)
+      // Nor does forgetting the key of a provider.
+      .replace(':providerId', route.method === 'POST' ? 'invalid' : providerId)
       .replace(':volumeId', route.method === 'POST' ? 'invalid' : volumeId)
       .replace(':applicationId', route.method === 'POST' ? 'invalid' : applicationId)
       .replace(':databaseId', route.method === 'POST' ? 'invalid' : databaseId)

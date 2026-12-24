@@ -3,6 +3,7 @@ import type { Secret } from '@shipkeep/domain';
 import type { OrderedServer, ProviderPublicKey } from '../domain/hetzner-api';
 import type { Refusal } from '../domain/refusal';
 import type { Catalogue } from '../domain/server-offer';
+import type { ConnectedProvider, ServerProviderName } from '../domain/server-provider';
 
 /** An order as the provider receives it (ADR 0044). */
 export interface ServerOrder {
@@ -44,4 +45,31 @@ export interface ServerProvider {
    * already, or a server that Shipkeep did not order.
    */
   remove(key: Secret, serverId: number, orderId: string): Promise<boolean>;
+}
+
+/** The adapter of each provider. */
+export const SERVER_PROVIDER_CLIENTS = Symbol('ServerProviderClients');
+export type ServerProviderClients = Readonly<Record<ServerProviderName, ServerProvider>>;
+
+export const PROVIDER_TRANSACTION = Symbol('ProviderTransaction');
+export interface ProviderTransaction {
+  runTenant<T>(organizationId: string, work: () => Promise<T>): Promise<T>;
+}
+
+export const CONNECTED_PROVIDER_STORE = Symbol('ConnectedProviderStore');
+/** The providers of an organization and their keys, inside its tenant transaction. */
+export interface ConnectedProviderStore {
+  list(organizationId: string): Promise<readonly ConnectedProvider[]>;
+  find(organizationId: string, id: string): Promise<ConnectedProvider | undefined>;
+  /** The key, decrypted for one use. */
+  key(organizationId: string, id: string): Promise<Secret | undefined>;
+  /** Keeps a key that was tried, in the place of the one there was for this provider. */
+  connect(
+    organizationId: string,
+    provider: ServerProviderName,
+    key: Secret,
+    now: Date,
+  ): Promise<ConnectedProvider>;
+  /** False when there is none. */
+  remove(organizationId: string, id: string): Promise<boolean>;
 }

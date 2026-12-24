@@ -35,6 +35,8 @@ GRANT SELECT,INSERT,UPDATE ON deployments,allocations,allocation_observations TO
 GRANT SELECT,INSERT,UPDATE,DELETE ON volumes TO shipkeep_runtime;
 -- A backup target is created, changed and deleted by its own commands (ADR 0038, section 6).
 GRANT SELECT,INSERT,UPDATE,DELETE ON backup_targets TO shipkeep_runtime;
+-- The key of a provider of servers is replaced by another, and forgotten when an owner asks (ADR 0044).
+GRANT SELECT,INSERT,UPDATE,DELETE ON server_providers TO shipkeep_runtime;
 -- A backup is recorded and moves from state to state. Deleting one comes with retention (M5.2e).
 GRANT SELECT,INSERT,UPDATE ON backups TO shipkeep_runtime;
 -- A database's schedule is set, changed and removed by its own commands.

@@ -16,6 +16,10 @@ import { tenantHttpFixture } from '../../testing/tenant-http';
 import { IssueJoinToken } from '../fleet/application/issue-join-token';
 import { ApiTokenCommands } from '../identity/application/api-token-commands';
 import { BACKUP_TARGET_STORE, type BackupTargetStore } from '../backups/application/ports';
+import {
+  CONNECTED_PROVIDER_STORE,
+  type ConnectedProviderStore,
+} from '../providers/application/ports';
 import { RegistryCommands } from '../registries/application/registry-commands';
 import { SecretCommands } from '../secrets/application/secret-commands';
 
@@ -38,7 +42,9 @@ describe('organization export against PostgreSQL', () => {
   const BACKUP_SECRET = 'sk_test_fake_backup_secret';
   const BACKUP_RECIPIENT = `age1pq1${'q'.repeat(1952)}`;
   const BACKUP_IDENTITY = `AGE-SECRET-KEY-PQ-1${'Q'.repeat(58)}`;
+  const PROVIDER_KEY = `fake${'C'.repeat(60)}`;
   const secretMaterial: string[] = [
+    PROVIDER_KEY,
     SECRET_VALUE,
     REGISTRY_PASSWORD,
     BACKUP_KEY_ID,
@@ -154,6 +160,12 @@ describe('organization export against PostgreSQL', () => {
         new Date(),
       ),
     );
+    // Whom it orders servers from (ADR 0044).
+    await fixture.database.runTenant(fixture.organizationId, () =>
+      fixture.app
+        .get<ConnectedProviderStore>(CONNECTED_PROVIDER_STORE)
+        .connect(fixture.organizationId, 'hetzner', new Secret(PROVIDER_KEY), new Date()),
+    );
     // Its database, with its login.
     const database = databaseRow(fixture);
     await insertRow(admin, 'databases', database);
@@ -220,6 +232,7 @@ describe('organization export against PostgreSQL', () => {
        UNION ALL SELECT encode(password_enc, 'hex') FROM registry_credentials
        UNION ALL SELECT encode(credentials_enc, 'base64') FROM backup_targets
        UNION ALL SELECT encode(identity_enc, 'base64') FROM backup_targets
+       UNION ALL SELECT encode(key_enc, 'base64') FROM server_providers
        UNION ALL SELECT encode(secret_enc, 'base64') FROM backups
        UNION ALL SELECT encode(secret_enc, 'hex') FROM backups
        UNION ALL SELECT encode(password_enc, 'base64') FROM database_logins
@@ -333,6 +346,8 @@ describe('organization export against PostgreSQL', () => {
         isDefault: true,
       }),
     ]);
+    expect(byType('server_provider')).toEqual([expect.objectContaining({ provider: 'hetzner' })]);
+    expect(byType('server_provider')[0]).not.toHaveProperty('keyHint');
     expect(byType('release')).toEqual([
       expect.objectContaining({ number: 1, imageDigest: `sha256:${'d'.repeat(64)}` }),
     ]);
