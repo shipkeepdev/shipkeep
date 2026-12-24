@@ -489,8 +489,8 @@ In v0.1.0 since 2026-12-19 (the maintainer's decision). [ADR 0038](adr/0038-volu
   - Trivy image scan in `release.yml`; `UpgradeAgent` with signature check and rollback to the previous binary.
   - [x] **M8.3b4** `UpgradeControlPlane` (ADR 0028, section 3): `upgrade.sh` and its service on the control plane's machine, with a copy of the database and the way back; the agent's action, which checks the release's signature; and the interface, where an owner sees the newer release, confirms with the server's name, and reads how it ended. The acceptance on a VM, from one published release to the next and with a forced failure, stays with #240.
   - [ ] **M8.3c** A server that joins without friction. The time between a new organization and its first deployment, and what stops people on the way, tell whether it works.
-    - [ ] **M8.3c1** Whether a server answers from the internet on TCP 80 and 443, asked by the control plane, and what to open when it does not (#973).
-    - [ ] **M8.3c2** A server presents itself and an administrator confirms it, and an installation that stopped goes on (#975, [ADR 0043](adr/0043-a-server-presents-itself.md)).
+    - [x] **M8.3c1** Whether a server answers from the internet on TCP 80 and 443, asked by the control plane, and what to open when it does not (#973).
+    - [x] **M8.3c2** A server presents itself and an administrator confirms it, and an installation that stopped goes on (#975, [ADR 0043](adr/0043-a-server-presents-itself.md)).
     - [ ] **M8.3c3** The same command as a first-boot script, for any provider that takes one.
     - [ ] **M8.3c4** Creating a server at a provider, Hetzner first (#267). Needs an ADR: a provider key can spend money.
     - [x] **M8.3c5** The journey to the first deployment, measured from the audit log of an installation and sent nowhere: `journey report`.

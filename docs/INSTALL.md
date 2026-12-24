@@ -246,10 +246,21 @@ run organization quota --id <organization id> --registry 10GiB
 
 Each server needs a fresh Ubuntu 24.04 (amd64 or arm64) with `curl` and `sudo`, free ports 80 and 443 (and 7480 on loopback), UDP port 51820 free for the private network between servers (ADR 0033), and outbound access to the control plane on ports 443 and 7443, and to `github.com` while it installs (the builder's BuildKit, below). The control plane never connects to it. An existing Docker must be Docker Engine 29 or later. If `/etc/docker/daemon.json` exists, it must not set a proxy (`proxies`, `http-proxy`, `https-proxy`, `no-proxy`): the installer refuses it. It must also be readable by everyone, in a directory everyone can search, and set `bridge-accept-fwmark` to nothing else than `0x1000000/0x1000000`; Docker must write its firewall rules (not `"iptables": false`) (below).
 
-1. In the web UI, open **Servers**, enter your password and choose **Create a join token**. The token is shown once and expires after 15 minutes.
-2. Choose **Copy the command** and run it on the server. It downloads the installer from your control plane, checks its checksum, and runs it with `sudo`. If the checksum does not match, it says so and runs nothing. When something on the server is in the way, such as a port in use, [it says what, and helps](#when-the-server-is-not-ready).
-3. When asked, paste the join token. Its input is hidden, and it never appears in the command.
-4. The installer adds Docker (when absent) and Caddy, creates the `shipkeep-agent`, `shipkeep-caddy`, `shipkeep-egress` and `shipkeep-build` services and starts them. Back in **Servers**, the server shows as `ready` within a few seconds.
+New after `v0.1.0-beta.12`; an older control plane gives a command and [a token to paste](#with-a-join-token).
+
+1. In the web UI, open **Servers** and choose **Add a server**, then **Copy the command**. Run it on the server, with an account that can use `sudo`. It holds no secret, and works for an hour, for one server.
+2. The command downloads the installer from your control plane and checks its SHA-256. If the checksum does not match, nothing runs. **Read the script** opens the same file: it is [`deploy/install.sh`](../deploy/install.sh) of your version, byte for byte.
+3. The installer looks at the server first. When something is in the way, such as a port in use, [it says what, and helps](#when-the-server-is-not-ready). Then the terminal shows a code of six letters, such as `KTR-HXB`, and waits. Nothing is installed yet.
+4. The page shows the server: what it says of itself, and the address its request came from. Type the code, check the name and the public address, and confirm with your password, and your second factor if your account has one.
+5. The installer adds Docker (when absent) and Caddy, creates the `shipkeep-agent`, `shipkeep-caddy`, `shipkeep-egress` and `shipkeep-build` services and starts them. The page follows each step, then checks that the internet reaches the server. You can close it: the installation goes on.
+
+**Why a code?** It proves that the server on the page is the one whose terminal you read. The page never shows it. If a server you do not know appears there, choose **This is not my server: refuse it**: the code of your terminal can only accept yours. After five wrong codes, the command stops working, and nothing is installed.
+
+**If the installation stops**, the terminal says why and the page says where. Settle it, then run the same command again: it goes on from there. For an hour after the confirmation, it asks for nothing more; after that, make another command, which also goes on from what is already installed.
+
+### With a join token
+
+For a script. In **Servers**, open **Add a server**, then **Use a token, for a script**, type your password and choose **Create a join token**. The token is shown once and expires after 15 minutes. Run the command of that page on the server, and paste the token when it asks: its input is hidden, and it never appears in the command. The server then takes its host name, and you set its public address on its page.
 
 ### When the server is not ready
 
@@ -555,7 +566,7 @@ A server's agent can replace itself with a signed release (ADR 0028). After a co
   It takes the server installer and the agent of the image that runs, and migrates this machine's server part as described below. It asks for no join token. Add `--build-disk <GiB>` to size the builds' filesystem. It accepts only a finished single machine whose agent configuration and units are the ones the installers wrote, and it can run again.
 
 - **Servers installed with `v0.1.0-alpha.3` or earlier.** Their agent does not know the upgrade: the rollout stops on its server with "not supported by this agent", and nothing changes there. Until it is migrated, that agent keeps running applications for the upgraded control plane. Migrate it in place, keeping its identity, its applications, their routes and Caddy's certificates:
-  1. In **Servers**, choose **Create a join token**. The page then shows the installation command. The migration does not ask for the token, which expires after 15 minutes.
+  1. In **Servers**, open **Add a server**, then **Use a token, for a script**, and choose **Create a join token**. The page then shows the installation command. The migration does not ask for the token, which expires after 15 minutes.
   2. Run that command on the server, with `--migrate yes` added at the end of the `sudo bash` line.
   3. Refresh **Servers**: the server is `ready` again, on the control plane's version, and can be upgraded from then on.
 

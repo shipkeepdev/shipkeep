@@ -83,8 +83,8 @@ flowchart TB
 
 ### 1. Server enrollment
 
-1. An Owner or Admin clicks "Add server" and gets a one-time join token (15 min, single use) and a one-line install command.
-2. The install script downloads the signed agent binary, verifies its signature (cosign), installs Docker if missing, Caddy and WireGuard tools, and creates the systemd unit.
+1. An Owner or Admin clicks "Add a server" and gets a command that holds no secret (ADR 0043). On the server, the install script presents it to the control plane and shows a code. The person types that code on the page, with their password and second factor, to accept the server. A script can use a one-time join token instead (15 min, single use).
+2. The install script downloads the agent, checks it against the SHA-256 that the command pins, installs Docker if missing and Caddy, and creates the systemd units. It then exchanges its secret for a join token.
 3. The agent generates an Ed25519 key pair, sends a CSR plus the join token to the control plane.
 4. The control plane validates the token, signs a 30-day client certificate, assigns a WireGuard IP and a node lease epoch, and records an audit event.
 5. The agent opens its stream, reports facts (CPU, RAM, disk, architecture, Docker version) and receives its WireGuard peer list and routing table.
