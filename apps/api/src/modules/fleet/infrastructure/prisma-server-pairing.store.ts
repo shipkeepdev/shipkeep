@@ -16,6 +16,9 @@ import type {
   ServerPairing,
 } from '../domain/server-pairing';
 
+/** Arbitrary key of the transaction lock on the names of an organization's accepted servers. */
+const PAIRING_NAMES_LOCK = 7_315_334;
+
 @Injectable()
 export class PrismaServerPairingStore implements ServerPairingStore {
   constructor(private readonly database: PrismaUnitOfWork) {}
@@ -106,6 +109,11 @@ export class PrismaServerPairingStore implements ServerPairingStore {
       where: { organizationId, id },
       data: { state: 'ended' },
     });
+  }
+
+  async lockNames(organizationId: string): Promise<void> {
+    await this.database.client
+      .$executeRaw`SELECT pg_advisory_xact_lock(${PAIRING_NAMES_LOCK}::int, hashtext(${organizationId}))`;
   }
 
   async nameAwaited(organizationId: string, name: string, now: Date): Promise<boolean> {

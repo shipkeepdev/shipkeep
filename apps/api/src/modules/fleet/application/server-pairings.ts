@@ -68,6 +68,10 @@ export interface ServerAcceptance {
   readonly publicAddress: string | null;
 }
 
+/** Read again once a lock is held: checking a password takes time, and a pairing ends on time. */
+type Clock = () => Date;
+const systemClock: Clock = () => new Date();
+
 const closed = (): ConflictError =>
   new ConflictError(
     'pairing_closed',
@@ -135,10 +139,10 @@ export class ServerPairings {
     organizationId: string,
     pairingId: string,
     code: string,
-    now = new Date(),
+    clock: Clock = systemClock,
   ): Promise<CodeResult<{ readonly server: PairingCandidate }>> {
     const verdict = await this.managed(context, organizationId, async () => {
-      const read = await this.resolve(organizationId, pairingId, code, now);
+      const { verdict: read } = await this.resolve(organizationId, pairingId, code, clock);
       if (read.kind !== 'wrong') return read;
       const actor = resourceActor(context);
       const event = { organizationId, pairingId, actor };
@@ -157,7 +161,8 @@ export class ServerPairings {
 
   /**
    * Accepts the server the code designates, under a name and a public address. The code is read
-   * first, on its own: a wrong one costs an attempt, and no one-time password.
+   * first, on its own: a wrong one costs an attempt, and no one-time password. The hour to install
+   * the server runs from the moment it is accepted, not from the one the password was sent.
    */
   async accept(
     context: SecurityContext,
@@ -166,7 +171,7 @@ export class ServerPairings {
     acceptance: ServerAcceptance,
     password: Secret,
     factor: MfaProofInput,
-    now = new Date(),
+    clock: Clock = systemClock,
   ): Promise<CodeResult<{ readonly server: PairingCandidate; readonly expiresAt: Date }>> {
     const { code, name } = acceptance;
     assertNodeName(name);
@@ -174,10 +179,9 @@ export class ServerPairings {
       acceptance.publicAddress === null ? [] : [acceptance.publicAddress],
       isPublicAddress,
     );
-    const first = await this.designate(context, organizationId, pairingId, code, now);
+    const first = await this.designate(context, organizationId, pairingId, code, clock);
     if (first.outcome === 'wrong') return first;
-    const expiresAt = new Date(now.getTime() + PAIRING_TTL_MS);
-    const server = await this.accounts.reauthenticated(
+    const accepted = await this.accounts.reauthenticated(
       context,
       password,
       factor,
@@ -185,8 +189,11 @@ export class ServerPairings {
         await this.access.require(context.userId, 'node.manage', { organizationId });
         return this.transaction.runTenant(organizationId, async () => {
           // Read again under the pairing's lock: it may have ended while the password was checked.
-          const found = designated(await this.resolve(organizationId, pairingId, code, now));
+          const { verdict, now } = await this.resolve(organizationId, pairingId, code, clock);
+          const found = designated(verdict);
           await this.quotas.assertServer(organizationId, false);
+          // Two people may accept two servers at once: one of them gets the name.
+          await this.pairings.lockNames(organizationId);
           if (
             (await this.nodes.findByName(organizationId, name)) ||
             (await this.pairings.nameAwaited(organizationId, name, now))
@@ -194,6 +201,7 @@ export class ServerPairings {
             throw new ConflictError('node_name_taken', `a node named ${name} already exists`, {
               name,
             });
+          const expiresAt = new Date(now.getTime() + PAIRING_TTL_MS);
           await this.pairings.confirm({ ...found, name, publicAddress }, expiresAt);
           await this.events.publish([
             serverPairingConfirmed({
@@ -207,12 +215,13 @@ export class ServerPairings {
               actor: resourceActor(context),
             }),
           ]);
-          return { ...found, state: 'confirmed' as const, name, publicAddress };
+          const server = { ...found, state: 'confirmed' as const, name, publicAddress };
+          return { server, expiresAt };
         });
       },
-      now,
+      clock(),
     );
-    return { outcome: 'found', server, expiresAt };
+    return { outcome: 'found', ...accepted };
   }
 
   /** Refuses every server of a pairing, one accepted by mistake included, and ends it. */
@@ -245,16 +254,18 @@ export class ServerPairings {
     });
   }
 
+  /** Reads the code under the pairing's lock, at the time the lock was obtained. */
   private async resolve(
     organizationId: string,
     pairingId: string,
     code: string,
-    now: Date,
-  ): Promise<CodeVerdict> {
+    clock: Clock,
+  ): Promise<{ readonly verdict: CodeVerdict; readonly now: Date }> {
     const pairing = await this.pairings.lock(organizationId, pairingId);
     if (!pairing) throw new NotFoundError('resource');
     const servers = await this.pairings.candidates(organizationId, pairingId);
-    return resolveCode(pairing, servers, code, now);
+    const now = clock();
+    return { verdict: resolveCode(pairing, servers, code, now), now };
   }
 }
 

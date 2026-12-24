@@ -103,6 +103,8 @@ export interface ServerPairingStore {
   ): Promise<void>;
   /** Ends a pairing and refuses its servers, an accepted one included. */
   end(organizationId: string, pairingId: string): Promise<void>;
+  /** Holds the organization's server names until the transaction ends, for one acceptance at a time. */
+  lockNames(organizationId: string): Promise<void>;
   /** Whether a server accepted under this name is still to enroll. */
   nameAwaited(organizationId: string, name: string, now: Date): Promise<boolean>;
   /** Deletes the pairings of the organization that were over by `before`, and their servers. */

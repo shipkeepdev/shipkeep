@@ -4,6 +4,8 @@ import { auditLog } from '../../testing/audit-log';
 import { enrollTestNode } from '../../testing/enroll-test-node';
 import { tenantHttpFixture } from '../../testing/tenant-http';
 
+import { ServerPairings } from './application/server-pairings';
+
 interface Opened {
   id: string;
   reference: string;
@@ -46,7 +48,7 @@ describe('adding a server over HTTP', () => {
   };
   const read = async (id: string) =>
     (await fixture.get(`${root()}/${id}`, 'admin').expect(200)).body as Shown;
-  const accept = (id: string, body: object, actor: 'admin' | 'member' = 'admin') =>
+  const accept = (id: string, body: object, actor: 'owner' | 'admin' | 'member' = 'admin') =>
     fixture.post(`${root()}/${id}/accept`, actor, {
       publicAddress: null,
       password: fixture.password.expose(),
@@ -210,6 +212,46 @@ describe('adding a server over HTTP', () => {
     await accept(opened.id, { code, name: 'web-6' }).expect(200);
     await fixture.prisma.identityThrottle.deleteMany();
     await accept(second.id, { code: later.code, name: 'web-6' }).expect(409);
+  });
+
+  it('gives a name to one of two servers accepted at the same time by two people', async () => {
+    const [one, two] = [await open(), await open()];
+    const [first, second] = [await present(one.reference), await present(two.reference)];
+    const answers = await Promise.all([
+      accept(one.id, { code: first.code, name: 'web-twice' }, 'admin'),
+      accept(two.id, { code: second.code, name: 'web-twice' }, 'owner'),
+    ]);
+    expect(answers.map(({ status }) => status).sort()).toEqual([200, 409]);
+  });
+
+  it('gives its hour from the acceptance, and none to a pairing that ended meanwhile', async () => {
+    const pairings = fixture.app.get(ServerPairings);
+    const { id: userId, securityVersion } = await fixture.prisma.user.findUniqueOrThrow({
+      where: { id: fixture.actors.admin.id },
+    });
+    const context = { userId, securityVersion, ip: '127.0.0.1', userAgent: 'test' };
+    // The password takes this long to check, from where the clock is read first.
+    const acceptedAfter = async (minutes: number, name: string) => {
+      const opened = await open();
+      const { code } = await present(opened.reference);
+      const start = Date.now();
+      let reads = 0;
+      const clock = () => new Date(start + (reads++ < 2 ? 0 : minutes * 60_000));
+      await fixture.prisma.identityThrottle.deleteMany();
+      const result = await pairings.accept(
+        context,
+        fixture.organizationId,
+        opened.id,
+        { code, name, publicAddress: null },
+        fixture.password,
+        {},
+        clock,
+      );
+      return { start, result, shown: await read(opened.id) };
+    };
+    const { start, shown } = await acceptedAfter(20, 'web-20');
+    expect(new Date(shown.expiresAt).getTime()).toBe(start + 80 * 60_000);
+    await expect(acceptedAfter(61, 'web-61')).rejects.toMatchObject({ code: 'pairing_closed' });
   });
 
   it('refuses a server, one accepted by mistake included', async () => {

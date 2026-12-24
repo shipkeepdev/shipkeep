@@ -54,6 +54,14 @@ CREATE POLICY tenant_scope ON pairing_candidates
   USING (organization_id = nullif(current_setting('app.org_id',true),'')::uuid)
   WITH CHECK (organization_id = nullif(current_setting('app.org_id',true),'')::uuid);
 
+-- The purge of an account or an organization reads and changes every row (ADR 0037, section 8).
+CREATE POLICY shipkeep_purge ON server_pairings TO CURRENT_USER
+  USING (pg_catalog.current_setting('shipkeep.purging', true) = 'on')
+  WITH CHECK (pg_catalog.current_setting('shipkeep.purging', true) = 'on');
+CREATE POLICY shipkeep_purge ON pairing_candidates TO CURRENT_USER
+  USING (pg_catalog.current_setting('shipkeep.purging', true) = 'on')
+  WITH CHECK (pg_catalog.current_setting('shipkeep.purging', true) = 'on');
+
 -- A server has no account: what it holds, a reference or its own secret, names one row. As for a
 -- join token (ADR 0015), the hash of what it presents shows that row alone, for reading, outside any
 -- tenant; what follows runs in the row's organization.
