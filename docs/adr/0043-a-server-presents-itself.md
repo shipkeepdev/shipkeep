@@ -1,6 +1,6 @@
 # ADR 0043: A server presents itself, and an administrator confirms it
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-24
 - Amends: ADR 0039 (the address of a server was suggested once it had joined)
 

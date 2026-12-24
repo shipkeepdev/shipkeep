@@ -25,7 +25,7 @@ Open work is tracked as [GitHub issues](https://github.com/shipkeepdev/shipkeep/
 
 ## First stable version (v0.1.0)
 
-The milestones below describe the whole MVP. The first stable version ships part of it: the maintainer decided this scope on 2026-11-18 and confirmed it with this order on 2026-11-21. On 2026-12-19 the maintainer added persistent volumes, managed databases, backups and restores (step 7), ahead of the stable release: it is the largest gap with Coolify. On 2026-12-22 the maintainer added the one-click deployment and the MCP server (step 8), before the release candidate. Issues in scope carry the `v0.1-stable` label and `priority:P1` or `P0`; [#413](https://github.com/shipkeepdev/shipkeep/issues/413) tracks them.
+The milestones below describe the whole MVP. The first stable version ships part of it: the maintainer decided this scope on 2026-11-18 and confirmed it with this order on 2026-11-21. On 2026-12-19 the maintainer added persistent volumes, managed databases, backups and restores (step 7), ahead of the stable release: it is the largest gap with Coolify. On 2026-12-22 the maintainer added the one-click deployment and the MCP server (step 8), before the release candidate. On 2026-12-24 they added a server that joins without friction (step 9), before it too: the first person outside the project spent 34 of the 42 minutes before their first deployment on the server. Issues in scope carry the `v0.1-stable` label and `priority:P1` or `P0`; [#413](https://github.com/shipkeepdev/shipkeep/issues/413) tracks them.
 
 **In scope:**
 
@@ -42,6 +42,7 @@ The milestones below describe the whole MVP. The first stable version ships part
 - Backups of databases and volumes to the user's own S3 storage, and their restore on any server (M5.2, M5.3).
 - One-click deployment from a repository (M3.9).
 - An MCP server in the CLI (M3.10).
+- A server that joins without friction, or that Shipkeep creates at a provider (M8.3c).
 
 **Out of scope, kept for later at `priority:P2`:**
 
@@ -63,8 +64,9 @@ The milestones below describe the whole MVP. The first stable version ships part
 | 6    | Hardening and documentation (M10.2, M10.4)                                       | #244, #246                                          | Nothing                                                      |
 | 7    | Volumes, databases, backups and restores (M5.0 to M5.3, ADR 0038)                | #732, #228, #229, #230                              | A bucket and step 5's servers                                |
 | 8    | One-click deployment (M3.9, ADR 0039), then the MCP server (M3.10, ADR 0040)     | #927, #928                                          | Nothing                                                      |
+| 9    | A server that joins without friction (M8.3c, ADR 0043)                           | #973, #975, #267                                    | Nothing                                                      |
 
-**Releases:** `v0.1.0-beta.1` once steps 1 to 4 are merged, then a release candidate, `v0.1.0-rc.1`, once step 5 has passed on real servers, step 6 is merged, step 7 is merged and accepted on a real server with a real bucket, and step 8 is merged and accepted on a fresh installation. Until then, betas carry step 7 as it lands. People outside the project then try the release candidate on their own servers for a few days ([Test a prerelease](https://docs.shipkeep.dev/start/test-a-prerelease/)), and `v0.1.0` follows once no blocking bug they found is open; a blocking bug gets its fix in a new release candidate first. The maintainer decided this on 2026-12-21. Each tag needs the maintainer's go-ahead.
+**Releases:** `v0.1.0-beta.1` once steps 1 to 4 are merged, then a release candidate, `v0.1.0-rc.1`, once step 5 has passed on real servers, step 6 is merged, step 7 is merged and accepted on a real server with a real bucket, and steps 8 and 9 are merged and accepted on a fresh installation. Until then, betas carry step 7 as it lands. People outside the project then try the release candidate on their own servers for a few days ([Test a prerelease](https://docs.shipkeep.dev/start/test-a-prerelease/)), and `v0.1.0` follows once no blocking bug they found is open; a blocking bug gets its fix in a new release candidate first. The maintainer decided this on 2026-12-21. Each tag needs the maintainer's go-ahead.
 
 ## A control plane shared by many organizations
 
@@ -486,6 +488,12 @@ In v0.1.0 since 2026-12-19 (the maintainer's decision). [ADR 0038](adr/0038-volu
   - [ ] **M8.3b3** Control plane installer: `deploy/control-plane/install.sh`, shipped in a bundle that `release.yml` builds with `deploy/control-plane/build-bundle.sh` once the image is pushed (installer, `compose.yml`, `Caddyfile`, image reference by digest). It checks the machine, asks for the DNS name and the SMTP account, installs Docker on Ubuntu 24.04 when absent, writes the settings, starts the stack and waits for HTTPS. Published with `v0.1.0-alpha.2` and run from that release in fresh Ubuntu 24.04 containers with systemd: bundle signature verified, Docker installed, stack started, sign-up, a server added, a deployment (`docs/INSTALL.md`, "What has been tested"). Stays open until the installer has ended with a public certificate on a real server.
   - Trivy image scan in `release.yml`; `UpgradeAgent` with signature check and rollback to the previous binary.
   - [x] **M8.3b4** `UpgradeControlPlane` (ADR 0028, section 3): `upgrade.sh` and its service on the control plane's machine, with a copy of the database and the way back; the agent's action, which checks the release's signature; and the interface, where an owner sees the newer release, confirms with the server's name, and reads how it ended. The acceptance on a VM, from one published release to the next and with a forced failure, stays with #240.
+  - [ ] **M8.3c** A server that joins without friction. The time between a new organization and its first deployment, and what stops people on the way, tell whether it works.
+    - [ ] **M8.3c1** Whether a server answers from the internet on TCP 80 and 443, asked by the control plane, and what to open when it does not (#973).
+    - [ ] **M8.3c2** A server presents itself and an administrator confirms it, and an installation that stopped goes on (#975, [ADR 0043](adr/0043-a-server-presents-itself.md)).
+    - [ ] **M8.3c3** The same command as a first-boot script, for any provider that takes one.
+    - [ ] **M8.3c4** Creating a server at a provider, Hetzner first (#267). Needs an ADR: a provider key can spend money.
+    - [ ] **M8.3c5** The journey to the first deployment, measured from the audit log of an installation and sent nowhere.
   - Acceptance: upgrade from previous release to current on a VM, then forced failure triggers automatic rollback.
 
 ## M9. Migration
