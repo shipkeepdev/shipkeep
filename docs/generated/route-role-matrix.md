@@ -82,6 +82,7 @@ domain policy. Do not edit by hand: run the API unit tests with `-u` and review 
 | POST | `/organizations/:organizationId/nodes/:nodeId/application-domain/check` | node.manage @ organization | - | yes | yes | no | no | no | no | no | no | no | no | no |
 | GET | `/organizations/:organizationId/nodes/:nodeId/metrics` | node.manage @ organization | - | yes | yes | no | no | no | no | no | no | no | no | no |
 | POST | `/organizations/:organizationId/nodes/:nodeId/public-addresses` | node.manage @ organization | node.manage | yes | yes | no | no | no | no | no | no | no | no | no |
+| POST | `/organizations/:organizationId/nodes/:nodeId/reachability` | node.manage @ organization | - | yes | yes | no | no | no | no | no | no | no | no | no |
 | POST | `/organizations/:organizationId/nodes/:nodeId/readopt` | node.manage @ organization | - | yes | yes | no | no | no | no | no | no | no | no | no |
 | POST | `/organizations/:organizationId/nodes/:nodeId/remove` | node.manage @ organization | node.manage | yes | yes | no | no | no | no | no | no | no | no | no |
 | GET | `/organizations/:organizationId/nodes/:nodeId/replicas` | node.manage @ organization | - | yes | yes | no | no | no | no | no | no | no | no | no |
@@ -119,6 +120,7 @@ domain policy. Do not edit by hand: run the API unit tests with `-u` and review 
 | POST | `/organizations/:organizationId/projects/:projectId/environments/:environmentId/applications/:applicationId/maintenance/enter` | deploy.run @ environment | deploy.run | yes | yes | no | yes | no | no | yes | no | no | no | no |
 | POST | `/organizations/:organizationId/projects/:projectId/environments/:environmentId/applications/:applicationId/maintenance/leave` | deploy.run @ environment | deploy.run | yes | yes | no | yes | no | no | yes | no | no | no | no |
 | GET | `/organizations/:organizationId/projects/:projectId/environments/:environmentId/applications/:applicationId/metrics` | environment.read @ environment | environment.read | yes | yes | no | yes | yes | yes | yes | yes | yes | yes | no |
+| POST | `/organizations/:organizationId/projects/:projectId/environments/:environmentId/applications/:applicationId/reachability` | environment.read @ environment | - | yes | yes | no | yes | yes | yes | yes | yes | yes | yes | no |
 | GET | `/organizations/:organizationId/projects/:projectId/environments/:environmentId/applications/:applicationId/releases` | environment.read @ environment | environment.read | yes | yes | no | yes | yes | yes | yes | yes | yes | yes | no |
 | GET | `/organizations/:organizationId/projects/:projectId/environments/:environmentId/applications/:applicationId/replicas` | environment.read @ environment | environment.read | yes | yes | no | yes | yes | yes | yes | yes | yes | yes | no |
 | GET | `/organizations/:organizationId/projects/:projectId/environments/:environmentId/applications/:applicationId/repository-config` | environment.read @ environment | environment.read | yes | yes | no | yes | yes | yes | yes | yes | yes | yes | no |

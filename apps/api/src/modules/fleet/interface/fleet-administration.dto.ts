@@ -154,8 +154,9 @@ export class NodeReachabilityDto {
   @ApiProperty({
     enum: ['reached', 'closed', 'unknown', 'not_asked'],
     description:
-      'reached: the server answers on both ports, even if nothing listens on them yet. closed: a ' +
-      'port stays silent. unknown: nothing could be learned. not_asked: see `reason`.',
+      'reached: a port answers, even if nothing listens on it yet, and none stays silent; ' +
+      '`addresses` says what could not be learned. closed: a port stays silent. unknown: nothing ' +
+      'could be learned. not_asked: see `reason`.',
   })
   state!: NodeReach['state'];
   @ApiProperty({

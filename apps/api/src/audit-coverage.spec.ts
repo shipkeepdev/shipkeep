@@ -14,12 +14,14 @@ import { routeInventory } from './testing/route-inventory';
 /**
  * POST routes that change nothing, so publish no event: they take a document in their body only to
  * answer about it, as a preview does (#214), or say which repository or which domain to look at
- * (ADR 0039).
+ * (ADR 0039). A server's reach opens connections and records nothing (#973).
  */
 const READ_ONLY: readonly string[] = [
   'POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/applications/:applicationId/repository-config/preview',
   'POST /organizations/:organizationId/repository-proposals',
   'POST /organizations/:organizationId/nodes/:nodeId/application-domain/check',
+  'POST /organizations/:organizationId/nodes/:nodeId/reachability',
+  'POST /organizations/:organizationId/projects/:projectId/environments/:environmentId/applications/:applicationId/reachability',
 ];
 
 const AUDITED: Readonly<Record<string, readonly string[]>> = {

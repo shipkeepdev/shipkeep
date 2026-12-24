@@ -4217,7 +4217,7 @@ export type components = {
              */
             readonly reason: "no_address" | "control_plane" | null;
             /**
-             * @description reached: the server answers on both ports, even if nothing listens on them yet. closed: a port stays silent. unknown: nothing could be learned. not_asked: see `reason`.
+             * @description reached: a port answers, even if nothing listens on it yet, and none stays silent; `addresses` says what could not be learned. closed: a port stays silent. unknown: nothing could be learned. not_asked: see `reason`.
              * @enum {string}
              */
             readonly state: "reached" | "closed" | "unknown" | "not_asked";
