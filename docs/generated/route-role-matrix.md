@@ -180,11 +180,18 @@ domain policy. Do not edit by hand: run the API unit tests with `-u` and review 
 | POST | `/organizations/:organizationId/registries/:registryId/remove` | organization.update @ organization | organization.update | yes | yes | no | no | no | no | no | no | no | no | no |
 | POST | `/organizations/:organizationId/repository-applications` | organization.read @ organization | - | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | no |
 | POST | `/organizations/:organizationId/repository-proposals` | organization.read @ organization | organization.read | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | no |
+| POST | `/organizations/:organizationId/server-pairings` | node.manage @ organization | - | yes | yes | no | no | no | no | no | no | no | no | no |
+| GET | `/organizations/:organizationId/server-pairings/:pairingId` | node.manage @ organization | - | yes | yes | no | no | no | no | no | no | no | no | no |
+| POST | `/organizations/:organizationId/server-pairings/:pairingId/accept` | node.manage @ organization | - | yes | yes | no | no | no | no | no | no | no | no | no |
+| POST | `/organizations/:organizationId/server-pairings/:pairingId/code` | node.manage @ organization | - | yes | yes | no | no | no | no | no | no | no | no | no |
+| POST | `/organizations/:organizationId/server-pairings/:pairingId/refuse` | node.manage @ organization | - | yes | yes | no | no | no | no | no | no | no | no | no |
 | POST | `/organizations/:organizationId/settings` | organization.update @ organization | organization.update | yes | yes | no | no | no | no | no | no | no | no | no |
 | GET | `/organizations/:organizationId/usage` | organization.read @ organization | organization.read | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | no |
 | GET | `/organizations/:organizationId/volumes` | node.manage @ organization | node.manage | yes | yes | no | no | no | no | no | no | no | no | no |
 | GET | `/ready` | anonymous | - |  |  |  |  |  |  |  |  |  |  |  |
 | GET | `/registry/token` | anonymous | - |  |  |  |  |  |  |  |  |  |  |  |
+| POST | `/server-pairings/answer` | anonymous | - |  |  |  |  |  |  |  |  |  |  |  |
+| POST | `/server-pairings/present` | anonymous | - |  |  |  |  |  |  |  |  |  |  |  |
 | POST | `/webhooks/github/:organizationId` | anonymous | - |  |  |  |  |  |  |  |  |  |  |  |
 
 ## Asked by the command itself

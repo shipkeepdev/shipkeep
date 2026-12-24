@@ -53,6 +53,7 @@ import {
   StartAgentUpgradeDto,
   StartControlPlaneUpgradeDto,
 } from './fleet-administration.dto';
+import { gatewayAddress } from './gateway-address';
 
 /**
  * Session-only fleet administration (PLAN M2.7a). Join tokens have no encrypted retry: a lost
@@ -169,8 +170,7 @@ export class FleetAdministrationController {
         new Secret(body.password),
         factorInput(body),
       ),
-      // The name agents verify in the gateway certificate, with the gateway's port.
-      `${this.config.get('AGENT_GATEWAY_SERVER_NAME')}:${this.config.get('AGENT_GATEWAY_ADDR').split(':').at(-1) ?? '7443'}`,
+      gatewayAddress(this.config),
     );
   }
 

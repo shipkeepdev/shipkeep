@@ -2452,6 +2452,361 @@
         ]
       }
     },
+    "/api/v1/organizations/{organizationId}/server-pairings": {
+      "post": {
+        "operationId": "openServerPairing",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Shipkeep-CSRF",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerPairingOpenedDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
+    "/api/v1/organizations/{organizationId}/server-pairings/{pairingId}": {
+      "get": {
+        "operationId": "readServerPairing",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "pairingId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerPairingDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
+    "/api/v1/organizations/{organizationId}/server-pairings/{pairingId}/code": {
+      "post": {
+        "operationId": "designateServer",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "pairingId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Shipkeep-CSRF",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PairingCodeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PairingCodeResultDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
+    "/api/v1/organizations/{organizationId}/server-pairings/{pairingId}/accept": {
+      "post": {
+        "operationId": "acceptServer",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "pairingId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Shipkeep-CSRF",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AcceptServerDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PairingCodeResultDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
+    "/api/v1/organizations/{organizationId}/server-pairings/{pairingId}/refuse": {
+      "post": {
+        "operationId": "refuseServerPairing",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "pairingId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Shipkeep-CSRF",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
+    "/api/v1/server-pairings/present": {
+      "post": {
+        "operationId": "presentServer",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PresentServerDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerPresentedDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
+    "/api/v1/server-pairings/answer": {
+      "post": {
+        "operationId": "readPairingAnswer",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PairingSecretDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PairingAnswerDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
     "/api/v1/organizations/{organizationId}/confirmations": {
       "post": {
         "operationId": "requestConfirmation",
@@ -13300,6 +13655,377 @@
         "required": [
           "items",
           "nextCursor"
+        ]
+      },
+      "ServerPairingOpenedDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reference": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{22}$",
+            "description": "What the command carries, shown once. It lets a server ask to join, and nothing more."
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "caFingerprint": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "description": "Installation CA fingerprint that the command pins."
+          },
+          "gatewayAddress": {
+            "type": "string",
+            "description": "host:port of the agent gateway, which the command pins."
+          }
+        },
+        "required": [
+          "id",
+          "reference",
+          "expiresAt",
+          "caFingerprint",
+          "gatewayAddress"
+        ]
+      },
+      "ServerFactsDto": {
+        "type": "object",
+        "properties": {
+          "hostname": {
+            "type": "string",
+            "maxLength": 253,
+            "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,252})$"
+          },
+          "system": {
+            "type": "string",
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9 ._()/+-]{0,63}$",
+            "example": "Ubuntu 24.04.4 LTS"
+          },
+          "architecture": {
+            "type": "string",
+            "enum": [
+              "x86_64",
+              "aarch64"
+            ]
+          },
+          "processors": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 4096
+          },
+          "memoryBytes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "diskFreeBytes": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "diskTotalBytes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "hostname",
+          "system",
+          "architecture",
+          "processors",
+          "memoryBytes",
+          "diskFreeBytes",
+          "diskTotalBytes"
+        ]
+      },
+      "PairingServerDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "waiting",
+              "confirmed",
+              "refused"
+            ]
+          },
+          "sourceAddress": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where its request came from, which the server cannot choose."
+          },
+          "facts": {
+            "$ref": "#/components/schemas/ServerFactsDto"
+          },
+          "suggestedName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A name taken from its host name, when that makes a valid one."
+          },
+          "suggestedPublicAddress": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The address its request came from, when it is a public one."
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name it was accepted under."
+          },
+          "publicAddress": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "presentedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "state",
+          "sourceAddress",
+          "facts",
+          "suggestedName",
+          "suggestedPublicAddress",
+          "name",
+          "publicAddress",
+          "presentedAt"
+        ]
+      },
+      "ServerPairingDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "open",
+              "confirmed",
+              "ended",
+              "expired"
+            ],
+            "description": "open: servers can present themselves. confirmed: one was accepted, and installs. ended: refused, or five wrong codes. expired: its hour is over."
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "An hour after it was opened, then an hour after a server was accepted."
+          },
+          "attemptsLeft": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 5
+          },
+          "servers": {
+            "maxItems": 3,
+            "description": "The servers that presented themselves. Their codes are never returned.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PairingServerDto"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "state",
+          "expiresAt",
+          "attemptsLeft",
+          "servers"
+        ]
+      },
+      "PairingCodeDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "maxLength": 32,
+            "writeOnly": true,
+            "example": "KTR-HXB",
+            "description": "The six letters the server's own terminal shows; case, spaces and dash are free."
+          }
+        },
+        "required": [
+          "code"
+        ]
+      },
+      "PairingCodeResultDto": {
+        "type": "object",
+        "properties": {
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "found",
+              "wrong"
+            ],
+            "description": "wrong: the code designates no server of the pairing. The fifth one ends it."
+          },
+          "serverId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "attemptsLeft": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "After a wrong code: how many more can be wrong before the pairing ends."
+          }
+        },
+        "required": [
+          "outcome",
+          "serverId",
+          "attemptsLeft"
+        ]
+      },
+      "AcceptServerDto": {
+        "type": "object",
+        "properties": {
+          "password": {
+            "type": "string",
+            "minLength": 15,
+            "maxLength": 128,
+            "writeOnly": true,
+            "format": "password"
+          },
+          "totp": {
+            "type": "string",
+            "pattern": "^[0-9]{6}$",
+            "writeOnly": true
+          },
+          "recovery": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{32}$",
+            "writeOnly": true
+          },
+          "code": {
+            "type": "string",
+            "maxLength": 32,
+            "writeOnly": true,
+            "example": "KTR-HXB",
+            "description": "The six letters the server's own terminal shows; case, spaces and dash are free."
+          },
+          "name": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 40,
+            "description": "The name of the server."
+          },
+          "publicAddress": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 45,
+            "description": "The public address its visitors reach; null for a server without one."
+          }
+        },
+        "required": [
+          "password",
+          "code",
+          "name",
+          "publicAddress"
+        ]
+      },
+      "PresentServerDto": {
+        "type": "object",
+        "properties": {
+          "reference": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{22}$",
+            "writeOnly": true
+          },
+          "secretHash": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$",
+            "writeOnly": true,
+            "description": "SHA-256 of a secret of 32 bytes, in base64url, that the server drew and keeps."
+          },
+          "facts": {
+            "$ref": "#/components/schemas/ServerFactsDto"
+          }
+        },
+        "required": [
+          "reference",
+          "secretHash",
+          "facts"
+        ]
+      },
+      "ServerPresentedDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "pattern": "^[B-Z]{3}-[B-Z]{3}$",
+            "description": "For the server's terminal alone."
+          }
+        },
+        "required": [
+          "code"
+        ]
+      },
+      "PairingSecretDto": {
+        "type": "object",
+        "properties": {
+          "secret": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43}$",
+            "writeOnly": true,
+            "description": "The secret whose hash the server presented."
+          }
+        },
+        "required": [
+          "secret"
+        ]
+      },
+      "PairingAnswerDto": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "waiting",
+              "confirmed",
+              "refused",
+              "expired"
+            ]
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name it was accepted under."
+          }
+        },
+        "required": [
+          "state",
+          "name"
         ]
       },
       "RequestConfirmationDto": {

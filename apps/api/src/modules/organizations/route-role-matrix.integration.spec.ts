@@ -23,6 +23,7 @@ import { tenantActors, tenantPersona, tenantTarget } from '../../testing/tenant-
  * SPEC 7:
  * - an allowed GET answers 200;
  * - an allowed POST with an empty body or invalid resource id answers 400 without writing;
+ * - an allowed opening of a server pairing, which needs neither, answers 201;
  * - a denied request answers 404, like a missing resource.
  */
 describe('registered tenant routes for every role', () => {
@@ -35,6 +36,7 @@ describe('registered tenant routes for every role', () => {
   let volumeBackupId: string;
   // A real server: its GET routes (metrics) answer 200 only for a server of the organization.
   let nodeId: string;
+  let pairingId: string;
   const tokenId = uuidv7();
 
   beforeAll(async () => {
@@ -47,6 +49,10 @@ describe('registered tenant routes for every role', () => {
         memory_bytes: 8 * 2 ** 30,
       },
     });
+    const pairing = await fixture
+      .post(`/api/v1/organizations/${fixture.organizationId}/server-pairings`, 'owner', {})
+      .expect(201);
+    pairingId = (pairing.body as { id: string }).id;
     const database = await fixture
       .post(`${fixture.environment}/databases`, 'owner', {
         name: 'matrix-db',
@@ -100,6 +106,8 @@ describe('registered tenant routes for every role', () => {
       .replace(':membershipId', fixture.actors.member.membershipId)
       // Asking whether a server answers from the internet accepts no body, and would call out.
       .replace(':nodeId', route.path.endsWith('/reachability') ? 'invalid' : nodeId)
+      // Refusing a pairing accepts no body.
+      .replace(':pairingId', route.method === 'POST' ? 'invalid' : pairingId)
       .replace(':volumeId', route.method === 'POST' ? 'invalid' : volumeId)
       .replace(':applicationId', route.method === 'POST' ? 'invalid' : applicationId)
       .replace(':databaseId', route.method === 'POST' ? 'invalid' : databaseId)
@@ -128,6 +136,7 @@ describe('registered tenant routes for every role', () => {
     ).filter((route) => route.access?.kind === 'tenant');
     expect(routes.length).toBeGreaterThan(15);
     const auditsBefore = await auditLog().count();
+    let opened = 0;
     for (const route of routes) {
       if (route.access?.kind !== 'tenant') continue;
       const path = routePath(route);
@@ -150,12 +159,22 @@ describe('registered tenant routes for every role', () => {
           : /\/repository-config(?:\/creation)?$/.test(route.path)
             ? 409
             : 200;
-        const expected = !allowed ? 404 : route.method === 'GET' ? allowedStatus : 400;
+        // Opening a pairing takes no body and names no resource: it opens one.
+        const opens = allowed && /\/server-pairings$/.test(route.path);
+        if (opens) opened += 1;
+        const expected = !allowed
+          ? 404
+          : opens
+            ? 201
+            : route.method === 'GET'
+              ? allowedStatus
+              : 400;
         expect(response.status, `${route.method} ${route.path} as ${actor}`).toBe(expected);
       }
     }
     // Neither denied calls nor rejected bodies change state.
-    expect(await auditLog().count()).toBe(auditsBefore);
+    expect(opened).toBeGreaterThan(0);
+    expect(await auditLog().count()).toBe(auditsBefore + opened);
   });
 
   it('hides every tenant route of another organization, even from its owner elsewhere', async () => {

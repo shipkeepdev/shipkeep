@@ -2472,6 +2472,86 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/v1/organizations/{organizationId}/server-pairings": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        readonly post: operations["openServerPairing"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/organizations/{organizationId}/server-pairings/{pairingId}": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get: operations["readServerPairing"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/organizations/{organizationId}/server-pairings/{pairingId}/accept": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        readonly post: operations["acceptServer"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/organizations/{organizationId}/server-pairings/{pairingId}/code": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        readonly post: operations["designateServer"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/organizations/{organizationId}/server-pairings/{pairingId}/refuse": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        readonly post: operations["refuseServerPairing"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/v1/organizations/{organizationId}/settings": {
         readonly parameters: {
             readonly query?: never;
@@ -2552,6 +2632,38 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/v1/server-pairings/answer": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        readonly post: operations["readPairingAnswer"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/server-pairings/present": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        readonly post: operations["presentServer"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/v1/webhooks/github/{organizationId}": {
         readonly parameters: {
             readonly query?: never;
@@ -2574,6 +2686,21 @@ export type components = {
     schemas: {
         readonly AcceptDpaDto: {
             readonly version: string;
+        };
+        readonly AcceptServerDto: {
+            /**
+             * @description The six letters the server's own terminal shows; case, spaces and dash are free.
+             * @example KTR-HXB
+             */
+            readonly code: string;
+            /** @description The name of the server. */
+            readonly name: string;
+            /** Format: password */
+            readonly password: string;
+            /** @description The public address its visitors reach; null for a server without one. */
+            readonly publicAddress: string | null;
+            readonly recovery?: string;
+            readonly totp?: string;
         };
         readonly AcceptTermsDto: {
             /**
@@ -4499,6 +4626,52 @@ export type components = {
             /** @description The line was longer than 16 KiB and was cut. */
             readonly truncated: boolean;
         };
+        readonly PairingAnswerDto: {
+            /** @description The name it was accepted under. */
+            readonly name: string | null;
+            /** @enum {string} */
+            readonly state: "waiting" | "confirmed" | "refused" | "expired";
+        };
+        readonly PairingCodeDto: {
+            /**
+             * @description The six letters the server's own terminal shows; case, spaces and dash are free.
+             * @example KTR-HXB
+             */
+            readonly code: string;
+        };
+        readonly PairingCodeResultDto: {
+            /** @description After a wrong code: how many more can be wrong before the pairing ends. */
+            readonly attemptsLeft: number | null;
+            /**
+             * @description wrong: the code designates no server of the pairing. The fifth one ends it.
+             * @enum {string}
+             */
+            readonly outcome: "found" | "wrong";
+            /** Format: uuid */
+            readonly serverId: string | null;
+        };
+        readonly PairingSecretDto: {
+            /** @description The secret whose hash the server presented. */
+            readonly secret: string;
+        };
+        readonly PairingServerDto: {
+            readonly facts: components["schemas"]["ServerFactsDto"];
+            /** Format: uuid */
+            readonly id: string;
+            /** @description The name it was accepted under. */
+            readonly name: string | null;
+            /** Format: date-time */
+            readonly presentedAt: string;
+            readonly publicAddress: string | null;
+            /** @description Where its request came from, which the server cannot choose. */
+            readonly sourceAddress: string | null;
+            /** @enum {string} */
+            readonly state: "waiting" | "confirmed" | "refused";
+            /** @description A name taken from its host name, when that makes a valid one. */
+            readonly suggestedName: string | null;
+            /** @description The address its request came from, when it is a public one. */
+            readonly suggestedPublicAddress: string | null;
+        };
         readonly PendingConfigFileDto: {
             /** @description The pull request that proposed it last. */
             readonly pullRequestUrl: string | null;
@@ -4524,6 +4697,12 @@ export type components = {
             readonly state: "writing" | "refused" | "proposed";
             /** @description The file, to add by hand when GitHub does not take it from Shipkeep: pushed to the branch, it deploys. */
             readonly text: string;
+        };
+        readonly PresentServerDto: {
+            readonly facts: components["schemas"]["ServerFactsDto"];
+            readonly reference: string;
+            /** @description SHA-256 of a secret of 32 bytes, in base64url, that the server drew and keeps. */
+            readonly secretHash: string;
         };
         readonly ProjectApiTokenDto: {
             /** Format: date-time */
@@ -5087,6 +5266,50 @@ export type components = {
         };
         readonly SecretListDto: {
             readonly items: readonly components["schemas"]["SecretDto"][];
+        };
+        readonly ServerFactsDto: {
+            /** @enum {string} */
+            readonly architecture: "x86_64" | "aarch64";
+            readonly diskFreeBytes: number;
+            readonly diskTotalBytes: number;
+            readonly hostname: string;
+            readonly memoryBytes: number;
+            readonly processors: number;
+            /** @example Ubuntu 24.04.4 LTS */
+            readonly system: string;
+        };
+        readonly ServerPairingDto: {
+            readonly attemptsLeft: number;
+            /**
+             * Format: date-time
+             * @description An hour after it was opened, then an hour after a server was accepted.
+             */
+            readonly expiresAt: string;
+            /** Format: uuid */
+            readonly id: string;
+            /** @description The servers that presented themselves. Their codes are never returned. */
+            readonly servers: readonly components["schemas"]["PairingServerDto"][];
+            /**
+             * @description open: servers can present themselves. confirmed: one was accepted, and installs. ended: refused, or five wrong codes. expired: its hour is over.
+             * @enum {string}
+             */
+            readonly state: "open" | "confirmed" | "ended" | "expired";
+        };
+        readonly ServerPairingOpenedDto: {
+            /** @description Installation CA fingerprint that the command pins. */
+            readonly caFingerprint: string;
+            /** Format: date-time */
+            readonly expiresAt: string;
+            /** @description host:port of the agent gateway, which the command pins. */
+            readonly gatewayAddress: string;
+            /** Format: uuid */
+            readonly id: string;
+            /** @description What the command carries, shown once. It lets a server ask to join, and nothing more. */
+            readonly reference: string;
+        };
+        readonly ServerPresentedDto: {
+            /** @description For the server's terminal alone. */
+            readonly code: string;
         };
         readonly SessionDto: {
             /** @description The name the account shows instead of its address; null when it has none. */
@@ -9895,6 +10118,133 @@ export interface operations {
             };
         };
     };
+    readonly openServerPairing: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header: {
+                readonly Origin: string;
+                readonly "X-Shipkeep-CSRF": string;
+            };
+            readonly path: {
+                readonly organizationId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 201: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ServerPairingOpenedDto"];
+                };
+            };
+        };
+    };
+    readonly readServerPairing: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly organizationId: string;
+                readonly pairingId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ServerPairingDto"];
+                };
+            };
+        };
+    };
+    readonly acceptServer: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header: {
+                readonly Origin: string;
+                readonly "X-Shipkeep-CSRF": string;
+            };
+            readonly path: {
+                readonly organizationId: string;
+                readonly pairingId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["AcceptServerDto"];
+            };
+        };
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["PairingCodeResultDto"];
+                };
+            };
+        };
+    };
+    readonly designateServer: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header: {
+                readonly Origin: string;
+                readonly "X-Shipkeep-CSRF": string;
+            };
+            readonly path: {
+                readonly organizationId: string;
+                readonly pairingId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["PairingCodeDto"];
+            };
+        };
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["PairingCodeResultDto"];
+                };
+            };
+        };
+    };
+    readonly refuseServerPairing: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header: {
+                readonly Origin: string;
+                readonly "X-Shipkeep-CSRF": string;
+            };
+            readonly path: {
+                readonly organizationId: string;
+                readonly pairingId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 204: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     readonly updateOrganization: {
         readonly parameters: {
             readonly query?: never;
@@ -10023,6 +10373,52 @@ export interface operations {
                     readonly [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    readonly readPairingAnswer: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["PairingSecretDto"];
+            };
+        };
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["PairingAnswerDto"];
+                };
+            };
+        };
+    };
+    readonly presentServer: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["PresentServerDto"];
+            };
+        };
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ServerPresentedDto"];
+                };
             };
         };
     };

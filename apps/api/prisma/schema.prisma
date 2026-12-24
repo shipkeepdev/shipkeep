@@ -71,6 +71,8 @@ model Organization {
   roleBindings         RoleBinding[]
   nodes                Node[]
   joinTokens           JoinToken[]
+  serverPairings       ServerPairing[]
+  pairingCandidates    PairingCandidate[]
   confirmations        ConfirmationToken[]
   registries           RegistryCredential[]
   registryGrants       RegistryGrant[]
@@ -353,6 +355,46 @@ model JoinToken {
 
   @@index([organizationId, expiresAt])
   @@map("join_tokens")
+}
+
+/// An administrator's request to add a server (ADR 0043): the command carries its reference.
+model ServerPairing {
+  id             String             @id @db.Uuid
+  organizationId String             @map("organization_id") @db.Uuid
+  referenceHash  String             @unique @map("reference_hash") @db.Char(64)
+  /// open, confirmed or ended
+  state          String             @db.VarChar(16)
+  wrongCodes     Int                @default(0) @map("wrong_codes")
+  createdAt      DateTime           @map("created_at") @db.Timestamptz(6)
+  expiresAt      DateTime           @map("expires_at") @db.Timestamptz(6)
+  organization   Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  candidates     PairingCandidate[]
+
+  @@unique([organizationId, id])
+  @@index([organizationId, expiresAt])
+  @@map("server_pairings")
+}
+
+/// A server that presented itself to a pairing, three at most. Its code is never returned to the page.
+model PairingCandidate {
+  id             String        @id @db.Uuid
+  organizationId String        @map("organization_id") @db.Uuid
+  pairingId      String        @map("pairing_id") @db.Uuid
+  secretHash     String        @unique @map("secret_hash") @db.Char(64)
+  code           String        @db.Char(7)
+  sourceAddress  String?       @map("source_address") @db.VarChar(45)
+  facts          Json
+  /// waiting, confirmed or refused
+  state          String        @db.VarChar(16)
+  /// The name and the public address an administrator confirmed.
+  name           String?       @db.VarChar(40)
+  publicAddress  String?       @map("public_address") @db.VarChar(45)
+  presentedAt    DateTime      @map("presented_at") @db.Timestamptz(6)
+  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  pairing        ServerPairing @relation(fields: [organizationId, pairingId], references: [organizationId, id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@unique([pairingId, code])
+  @@map("pairing_candidates")
 }
 
 /// A server running shipkeep-agent (SPEC 4, 5.2).

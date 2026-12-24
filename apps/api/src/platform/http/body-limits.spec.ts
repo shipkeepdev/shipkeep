@@ -1,6 +1,6 @@
 import type { IncomingMessage } from 'node:http';
 
-import { acceptsLargeJson, acceptsWebhook } from './body-limits';
+import { acceptsLargeJson, acceptsPairing, acceptsWebhook } from './body-limits';
 
 const ID = '0190f5a8-7b1c-7e2d-8f3a-0123456789ab';
 const ORGANIZATION = `/api/v1/organizations/${ID}`;
@@ -74,5 +74,18 @@ describe('acceptsWebhook', () => {
       [`${ENVIRONMENT}/secrets`, 'POST'],
     ] as const)
       expect(acceptsWebhook(request(path, method))).toBe(false);
+  });
+});
+
+describe('acceptsPairing', () => {
+  it('holds the routes a server without an account calls to the smallest limit', () => {
+    for (const path of ['present', 'answer', 'present?x=1'])
+      expect(acceptsPairing(request(`/api/v1/server-pairings/${path}`))).toBe(true);
+    // Whatever the media type or the case, so that nothing falls back to the larger limit.
+    expect(acceptsPairing(request('/api/v1/server-pairings/present', 'POST', 'text/plain'))).toBe(
+      true,
+    );
+    expect(acceptsPairing(request('/API/v1/Server-Pairings/present'))).toBe(true);
+    expect(acceptsPairing(request(`${ORGANIZATION}/server-pairings`))).toBe(false);
   });
 });

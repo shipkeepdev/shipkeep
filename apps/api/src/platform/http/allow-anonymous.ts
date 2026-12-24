@@ -14,3 +14,12 @@ export const SIGNED_BODY = 'shipkeep:identity:signed-body';
 export function AllowSignedBody(): MethodDecorator & ClassDecorator {
   return applyDecorators(SetMetadata(ANONYMOUS, true), SetMetadata(SIGNED_BODY, true));
 }
+
+/**
+ * An anonymous route that a server calls, not a browser, with a secret of its own in the body that
+ * the route itself checks (a server asking to join, ADR 0043). No cookie is read there, so another
+ * site has no browser's session to use: like a webhook, it carries no Origin.
+ */
+export function AllowServerCredential(): MethodDecorator & ClassDecorator {
+  return applyDecorators(SetMetadata(ANONYMOUS, true), SetMetadata(SIGNED_BODY, true));
+}
