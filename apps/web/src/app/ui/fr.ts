@@ -15,6 +15,8 @@ export const FR: Readonly<Record<string, string>> = {
   'Edit settings': 'Modifier les réglages',
   'Empty: the image default. No shell reads it: quote an argument that has a space':
     'Vide : celle de l’image. Aucun shell ne la lit : mettez entre guillemets un argument qui contient une espace',
+  'For a Dockerfile with several FROM lines, the name after AS. Empty builds the last one':
+    'Pour un Dockerfile à plusieurs lignes FROM, le nom après AS. Vide : la dernière est construite',
   'Good answers in a row': 'Bonnes réponses d’affilée',
   'Inside the build context': 'Dans le contexte de build',
   'Latest version loaded, with your changes on it. Review them again.':
@@ -763,6 +765,7 @@ export const FR: Readonly<Record<string, string>> = {
   Breadcrumb: "Fil d'Ariane",
   Build: 'Build',
   'Build context': 'Contexte de build',
+  Stage: 'Étape',
   CPU: 'CPU',
   Cancel: 'Annuler',
   'Cancel deployment': 'Annuler le déploiement',

@@ -80,6 +80,10 @@ const FRENCH: readonly (readonly [RegExp, (match: RegExpExecArray) => string | n
   ],
   [/^must be an image, as in (\S+)$/, (m) => `doit être une image, comme ${m[1]}`],
   [
+    /^must be the name of a stage, as in (\S+)$/,
+    (m) => `doit être le nom d'une étape, comme ${m[1]}`,
+  ],
+  [
     /^must be a domain in lowercase, as in (\S+)$/,
     (m) => `doit être un domaine en minuscules, comme ${m[1]}`,
   ],

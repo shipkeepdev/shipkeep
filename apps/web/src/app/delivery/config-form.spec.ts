@@ -167,6 +167,13 @@ describe('applyEdits', () => {
     expect(applyEdits(written, edits({ '/auto_domain': false }))).toEqual(base);
   });
 
+  it('names the stage of a Dockerfile, and builds the last one again when emptied', () => {
+    const built: ShipkeepConfig = { ...base, build: { type: 'dockerfile' } };
+    const staged = applyEdits(built, edits({ '/build/target': 'node-app' }));
+    expect(staged.build).toEqual({ type: 'dockerfile', target: 'node-app' });
+    expect(applyEdits(staged, edits({ '/build/target': '' }))).toEqual(built);
+  });
+
   it('reads back in its field each value it writes', () => {
     const written = apply({ '/run/command': 'sh -c "echo \\"hi\\" there"' });
     expect(written.run?.command).toEqual(['sh', '-c', 'echo "hi" there']);
@@ -187,7 +194,9 @@ describe('sectionFields', () => {
     expect(labels('source', { ...base, build: { type: 'dockerfile' } })).toEqual([
       'Build context',
       'Dockerfile',
+      'Stage',
     ]);
+    expect(labels('source', { ...base, build: { type: 'railpack' } })).toEqual(['Build context']);
     expect(labels('health', { ...base, run: { port: 80 } })).toEqual(['Enabled']);
     expect(labels('health', base)).toHaveLength(7);
     expect(labels('danger', base)).toEqual([]);
