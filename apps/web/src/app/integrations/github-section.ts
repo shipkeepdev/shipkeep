@@ -67,6 +67,7 @@ const UNLISTED: Readonly<Record<string, string>> = {
   'GitHub does not answer':
     'GitHub refuses this App, or did not answer. If the App was deleted on GitHub, replace it or remove it here.',
   'Not checked': 'They could not be read.',
+  'Not listed': 'Only the first 500 repositories are listed.',
 };
 
 type Opened = { readonly appId: number; readonly mode: 'details' | 'replace' | 'remove' };
@@ -232,6 +233,11 @@ export class GithubSection {
     this.form.reset();
     this.adding.set(false);
     this.opened.set(opened);
+    // What stops following is read again before anyone confirms: it may have changed elsewhere.
+    if (opened && opened.mode !== 'details') {
+      this.following.set(null);
+      void this.connections()?.tell();
+    }
   }
   protected add(): void {
     this.show(null);
@@ -290,11 +296,13 @@ export class GithubSection {
     if (this.reposUnread()) return { label: 'Not checked', color: GREY };
     const listing = this.repositories();
     if (!listing) return { label: 'Checking…', color: GREY };
-    return app.installations.some(({ installationId }) =>
-      listing.unreachable.includes(installationId),
-    )
-      ? { label: 'GitHub does not answer', color: AMBER }
-      : { label: 'Connected', color: GREEN };
+    const ids = new Set(app.installations.map(({ installationId }) => installationId));
+    if (listing.unreachable.some((id) => ids.has(id)))
+      return { label: 'GitHub does not answer', color: AMBER };
+    // The list stops at a limit all Apps share: past it, GitHub was not asked about this one.
+    if (listing.truncated && !listing.repositories.some((one) => ids.has(one.installationId)))
+      return { label: 'Not listed', color: GREY };
+    return { label: 'Connected', color: GREEN };
   }
 
   private where() {

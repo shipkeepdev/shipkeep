@@ -71,7 +71,8 @@
             </span>
             <span class="truncate text-[#C8C8CF]"
               ><span class="text-mute2 sm:hidden">{{ 'Repositories' | t }} · </span
-              >{{ row.repositories?.length ?? '—' }}</span
+              >{{ row.repositories?.length ?? '—'
+              }}{{ row.repositories && repositories()?.truncated ? '+' : '' }}</span
             >
             @if (owner()) {
               <span class="truncate text-[#C8C8CF]"

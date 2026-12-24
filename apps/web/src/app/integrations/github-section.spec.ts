@@ -372,6 +372,26 @@ describe('the Git sources of the integrations page', () => {
       expect(page.row('acme-corp')).toContain('acme-corp/billing');
     });
 
+    it('does not call an account empty when the list stopped before it', async () => {
+      const page = setup({
+        apps: [app, guest],
+        repositories: () =>
+          Promise.resolve({
+            repositories: listing.repositories.slice(0, 1),
+            truncated: true,
+            unreachable: [],
+          }),
+      });
+      await page.settle();
+      expect(page.row('acme-corp')).toContain('Repositories · 1+');
+      expect(page.row('acme-corp')).toContain('Connected');
+      expect(page.row('octocat')).toContain('Repositories · —');
+      expect(page.row('octocat')).toContain('Not listed');
+      await page.manage('octocat');
+      expect(page.row('octocat')).toContain('Only the first 500 repositories are listed.');
+      expect(page.row('octocat')).not.toContain('It includes no repository.');
+    });
+
     it('is only read by who does not own the organization', async () => {
       const page = setup({ apps: [app], role: 'admin' });
       await page.settle();
@@ -486,7 +506,27 @@ describe('the Git sources of the integrations page', () => {
       expect(status?.textContent).toContain(`${app.name} is removed from Shipkeep.`);
       expect(status?.querySelector('a')?.href).toBe(app.url);
       // Its applications are read again: they are now among those to connect.
-      expect(page.api.connections).toHaveBeenCalledTimes(2);
+      expect(page.api.connections).toHaveBeenCalledTimes(3);
+    });
+
+    it('names an application deployed since the page was read, and none when it cannot tell', async () => {
+      const page = setup({ apps: [app] });
+      await page.settle();
+      expect(page.row('acme-corp')).toContain('None is deployed from its repositories.');
+      const asked = () =>
+        page.root().querySelector('[role="alertdialog"]')?.textContent.replace(/\s+/g, ' ') ?? '';
+      for (const action of ['Remove', 'Replace']) {
+        page.api.connections.mockResolvedValueOnce({ items: [billing], truncated: false });
+        await page.press(action);
+        expect(asked()).toMatch(/again here: billing|their repository: billing/);
+        await page.press('Keep it');
+        page.api.connections.mockRejectedValueOnce(new IdentityRequestError(503));
+        await page.press(action);
+        expect(asked()).not.toContain('billing');
+        expect(asked()).not.toContain('No application is deployed from its repositories.');
+        expect(asked()).toMatch(/Applications deployed from (its repositories|a repository) stop/);
+        await page.press('Keep it');
+      }
     });
 
     it('goes back to connecting a first one after the last', async () => {

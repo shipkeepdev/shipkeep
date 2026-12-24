@@ -121,9 +121,8 @@ export class GithubConnections {
   protected readonly done = signal<ReadonlySet<string>>(new Set());
   protected readonly problems = signal<ReadonlyMap<string, string>>(new Map());
   private revision = 0;
-  /** Reads asked for, and the latest one the page around was told of: an older one says nothing. */
+  /** The page around is told of the latest read alone: an older one may answer after it. */
   private reads = 0;
-  private told = 0;
 
   constructor() {
     effect(() => {
@@ -152,15 +151,15 @@ export class GithubConnections {
     }
   }
 
-  /** What changed for the page around: the rows here stay as they are, saying what was done. */
-  private async tell(): Promise<void> {
+  /** Reads again for the page around: the rows here stay as they are, saying what was done. */
+  async tell(): Promise<void> {
     const organizationId = this.organizationId();
     const read = ++this.reads;
     try {
       const connections = await this.api.connections(organizationId);
       if (organizationId === this.organizationId()) this.say(read, connections);
     } catch {
-      // Only counts are late: the next visit reads them again.
+      // The page around keeps what it had, which a confirmation empties first.
     }
   }
 
@@ -168,9 +167,7 @@ export class GithubConnections {
     read: number,
     connections: { items: readonly RepositoryConnection[]; truncated: boolean },
   ): void {
-    if (read < this.told) return;
-    this.told = read;
-    this.listed.emit(connections);
+    if (read === this.reads) this.listed.emit(connections);
   }
 
   protected async connect(row: RepositoryConnection): Promise<void> {

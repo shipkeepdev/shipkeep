@@ -2610,6 +2610,7 @@ export const FR: Readonly<Record<string, string>> = {
   'Suspended on GitHub': 'Suspendue sur GitHub',
   'GitHub does not answer': 'GitHub ne répond pas',
   'Not checked': 'Non vérifiée',
+  'Not listed': 'Non listée',
   'Checking…': 'Vérification…',
   'One step is left: choose on GitHub the repositories this App may read.':
     'Il reste une étape : choisir sur GitHub les dépôts que cette App peut lire.',
