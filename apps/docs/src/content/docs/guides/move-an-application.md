@@ -77,8 +77,16 @@ The database is shared during this time, so both copies must agree on its schema
 Skip this for an application that keeps no files. Shipkeep has no import for a volume yet, so you copy the files yourself. [Keep files](/guides/application-volumes/) says how volumes work, and how to back them up.
 
 1. Deploy the application once on Shipkeep, with its `volumes`. This creates the volume, on one server: the application runs there from now on.
-2. Stop the old application, so that its files no longer change.
-3. Copy the files into the running application, from its **Terminal** tab or with a tool of its own, such as an export it can import. The volume's name on the server is `sk-vol-…`, as `docker volume ls` shows there.
+2. Close the old application to its users, so that its files no longer change. Leave its container running: the copy below reads from it.
+3. Copy the files into the running application. From a computer that reaches both servers over SSH, this sends them from the old container straight into the new one:
+
+   ```sh
+   ssh root@old.example.com docker exec OLD_CONTAINER tar czf - -C /app/uploads . \
+     | ssh root@new.example.com docker exec -i NEW_CONTAINER tar xzf - -C /app/uploads
+   ```
+
+   `docker ps` gives the names of the containers: on Shipkeep, `sk-`, the application's name, then the release. Put each side's own path after `-C`: on Shipkeep, the `path` of the volume. Files with the same name are replaced. Both images need `tar`. Without SSH, use the **Terminal** tab, or an export that the application can import.
+
 4. Check the application on its new name before you switch the domain.
 
 Keep the old copy until a [backup](/guides/application-volumes/#back-it-up) of the new volume has succeeded.
