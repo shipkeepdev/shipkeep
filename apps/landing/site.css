@@ -146,9 +146,7 @@ h1{max-width:820px;font-size:clamp(40px,6.4vw,84px);font-weight:400;letter-spaci
 .stub:hover{color:#000;background-color:#FFCB57}
 .stub.lime{background-color:#B0E828}
 .stub.lime:hover{background-color:#C8F552}
-/* Neon's rules: its logo as given, with its own height left empty around it. */
-.sup a{display:flex;align-items:center;height:36px;transition:opacity .2s}
-.sup a:hover{opacity:.8}
+/* Neon's rules: its logo as given, with its own height left empty around it. Thelemail's is a long line: it stays low. */
 .hsp img{display:block}
 .btn{font-size:15px;font-weight:500;color:#0A0A0B;background:#F2F2F3;border-radius:99px;padding:15px 26px}
 .btn:hover{color:#000;background:#FFFFFF}
@@ -460,12 +458,12 @@ a.step .v .ti{margin-left:5px;font-size:14px;vertical-align:-2px}
 @media (max-width:760px){
 .hsp{flex-direction:column;align-items:center}
 .hsp>div{gap:4px}
-.hsp>.sup{flex-direction:row;gap:16px;height:38px}
 .hsp ul{gap:0 20px}
 .hsp li{gap:7px;height:32px}
 .hsp img{width:auto;height:17px}
 .hsp img[src*="enzonic"]{height:27px}
 .sup img{height:16px}
+.sup img[src*="thelemail"]{height:13px}
 .stub{font-size:12px}
 }
 

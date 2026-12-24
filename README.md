@@ -46,6 +46,13 @@
       <img alt="Neon" src="docs/assets/sponsors/neon-on-light.svg" height="18" align="middle">
     </picture>
   </a>
+  &nbsp;&nbsp;&nbsp;&nbsp;
+  <a href="https://thelemail.com">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/assets/sponsors/thelemail-on-dark.svg">
+      <img alt="Thelemail" src="docs/assets/sponsors/thelemail-on-light.svg" height="15" align="middle">
+    </picture>
+  </a>
 </p>
 
 # Shipkeep
@@ -139,6 +146,7 @@ Shipkeep is young, and a few people make a real difference now. What helps most:
 - **Take on a larger piece.** The agent is written in Go, the control plane in TypeScript with NestJS, the web UI in Angular. Open work includes [GitLab, Gitea and Bitbucket](https://github.com/shipkeepdev/shipkeep/issues/841), [a terminal in a database's container](https://github.com/shipkeepdev/shipkeep/issues/853) and [labels on servers](https://github.com/shipkeepdev/shipkeep/issues/856). Issues labelled [`help wanted`](https://github.com/shipkeepdev/shipkeep/labels/help%20wanted) are the pieces where help is most needed. Comment on the issue first, so that we agree on the approach before you write code.
 - **Challenge the security model.** Read the [threat model](docs/THREAT_MODEL.md) and tell us where it is wrong. Report vulnerabilities privately, as [SECURITY.md](SECURITY.md) explains.
 - **Ask, suggest and discuss** in [Discussions](https://github.com/shipkeepdev/shipkeep/discussions): ideas, questions and use cases are welcome.
+- **Write to us** at [support@shipkeep.dev](mailto:support@shipkeep.dev) for help, or [contact@shipkeep.dev](mailto:contact@shipkeep.dev) for anything else.
 
 If Shipkeep looks useful to you, a star helps other people who run their own servers find it.
 

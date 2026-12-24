@@ -4,6 +4,8 @@
 
 Do not open a public issue. Use GitHub private vulnerability reporting: open the "Security" tab of the repository, then "Report a vulnerability".
 
+Without a GitHub account, write to [security@shipkeep.dev](mailto:security@shipkeep.dev).
+
 Please include affected version, impact, reproduction steps and any proof of concept.
 
 ## What to expect
