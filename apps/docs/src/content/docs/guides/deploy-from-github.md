@@ -29,7 +29,7 @@ An organization has a private GitHub App for each GitHub account it deploys from
 
 ### Another GitHub account
 
-New after `v0.1.0-beta.11`: before it, an organization had one App, so all its repositories had to belong to one GitHub account.
+New in `v0.1.0-beta.12`: before it, an organization had one App, so all its repositories had to belong to one GitHub account.
 
 Select **Connect another GitHub account** and follow the same steps, signed in to GitHub with that account. An organization can have 10. When you choose a repository to deploy, those of every account are listed together.
 
