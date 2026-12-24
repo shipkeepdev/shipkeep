@@ -1,12 +1,20 @@
+import { createHash } from 'node:crypto';
+
 import { Inject, Injectable } from '@nestjs/common';
 import { v7 as uuidv7 } from 'uuid';
 
 import { AppConfig } from '../../../platform/config/app-config';
 import { REGISTRY_TOKEN_KEY, type RegistryTokenKeyProvider } from '../../fleet/application/ports';
 import type { ClaimFence } from '../../operations/application/ports';
-import { MAX_REGISTRY_TAGS, REGISTRY_SERVICE, type RegistryStorage } from '../application/ports';
+import {
+  type KeptTag,
+  MAX_REGISTRY_TAGS,
+  REGISTRY_SERVICE,
+  type RegistryStorage,
+} from '../application/ports';
 import {
   compactToken,
+  keepAccess,
   measureAccess,
   type RegistryAccess,
   REGISTRY_TOKEN_SECONDS,
@@ -20,21 +28,33 @@ import {
 const REPOSITORY = /^[a-z0-9]+(?:[._-][a-z0-9]+)*(?:\/[a-z0-9]+(?:[._-][a-z0-9]+)*){0,4}$/;
 const TAG = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$/;
 const DIGEST = /^sha256:[a-f0-9]{64}$/;
-/** The manifests a measure reads: OCI's and Docker's, images and indexes. */
+/** The manifests read, and put back under a tag: OCI's and Docker's, images and indexes. */
 const MANIFEST_TYPES = [
   'application/vnd.oci.image.index.v1+json',
   'application/vnd.oci.image.manifest.v1+json',
   'application/vnd.docker.distribution.manifest.list.v2+json',
   'application/vnd.docker.distribution.manifest.v2+json',
-].join(', ');
+];
 const TIMEOUT_MS = 10_000;
 /** The largest answer read: a page of names. */
 const MAX_ANSWER = 1 << 20;
 const TAG_PAGE = 1000;
+/** What a read-only registry, whose garbage collection runs, answers to a write. */
+const READ_ONLY = 405;
+
+/** What the registry answered: `text` and `type` as it sent them, with the JSON they hold. */
+interface Answer {
+  readonly status: number;
+  readonly body?: unknown;
+  readonly text?: string;
+  readonly type?: string;
+}
+
+const sha256 = (text: string) => `sha256:${createHash('sha256').update(text).digest('hex')}`;
 
 /**
  * The installation's registry over its HTTP API (ADR 0030), on the Compose network, with tokens
- * the control plane signs for itself: the catalog, and pull and delete on one repository at a
+ * the control plane signs for itself: the catalog, and pull, delete or push on one repository at a
  * time. Names are checked before they go into a URL. A list ends with an empty page: the API may
  * answer a short one before the end.
  */
@@ -102,31 +122,58 @@ export class DistributionStorage implements RegistryStorage {
   async manifest(repository: string, reference: string): Promise<unknown> {
     named(repository);
     if (!TAG.test(reference) && !DIGEST.test(reference)) throw new Error('not a reference');
-    const answer = await this.call(
-      'GET',
-      `/v2/${repository}/manifests/${reference}`,
+    return (await this.readManifest(repository, reference)).body;
+  }
+
+  async keepTag(repository: string, tag: string, digest: string): Promise<KeptTag> {
+    named(repository);
+    if (!TAG.test(tag) || !DIGEST.test(digest)) throw new Error('not a reference');
+    const current = await this.readManifest(repository, tag);
+    if (current.text !== undefined && sha256(current.text) === digest) return 'kept';
+    const { status, text, type } = await this.readManifest(repository, digest);
+    if (status === 404) return 'gone';
+    // Put back as it was read: another manifest, or another type, would be another image.
+    if (text === undefined || sha256(text) !== digest)
+      throw new Error('the registry answered another manifest');
+    if (type === undefined || !MANIFEST_TYPES.includes(type))
+      throw new Error('the registry answered an unknown manifest type');
+    const put = await this.call(
+      'PUT',
+      `/v2/${repository}/manifests/${tag}`,
       repository,
       undefined,
-      { accept: MANIFEST_TYPES, access: measureAccess(repository) },
+      { access: keepAccess(repository), headers: { 'content-type': type }, body: text },
     );
-    return answer.status === 404 ? undefined : answer.body;
+    return put.status === READ_ONLY ? 'gone' : 'restored';
+  }
+
+  private readManifest(repository: string, reference: string): Promise<Answer> {
+    return this.call('GET', `/v2/${repository}/manifests/${reference}`, repository, undefined, {
+      access: measureAccess(repository),
+      headers: { accept: MANIFEST_TYPES.join(', ') },
+    });
   }
 
   /**
-   * One call with a token for the catalog, or for one repository. 404 is an answer; any other
-   * status outside 2xx throws, without the registry's text. Under a fence, the wait for the token
+   * One call with a token for the catalog, or for one repository. 404 is an answer, and so is the
+   * refusal of a write by a read-only registry; any other status outside 2xx throws, without the
+   * registry's text. Under a fence, the wait for the token
    * stops when it aborts, and the request is sent only if it is still in time once the token is
    * made: nothing is checked between that and the request's start. The request stops when the
    * fence aborts too.
    */
   private async call(
-    method: 'GET' | 'DELETE',
+    method: 'GET' | 'DELETE' | 'PUT',
     path: string,
     repository: string | undefined,
     fence?: ClaimFence,
-    read?: { readonly accept: string; readonly access: RegistryAccess[] },
-  ): Promise<{ status: number; body?: unknown }> {
-    const access = read?.access ?? retentionAccess(repository);
+    manifest?: {
+      readonly access: RegistryAccess[];
+      readonly headers: Readonly<Record<string, string>>;
+      readonly body?: string;
+    },
+  ): Promise<Answer> {
+    const access = manifest?.access ?? retentionAccess(repository);
     const token = fence
       ? await untilAborted(this.token(access), fence.signal)
       : await this.token(access);
@@ -134,16 +181,14 @@ export class DistributionStorage implements RegistryStorage {
     const response = await fetch(`${this.base}${path}`, {
       method,
       redirect: 'error',
-      headers: {
-        authorization: `Bearer ${token}`,
-        ...(read ? { accept: read.accept } : {}),
-      },
+      headers: { ...manifest?.headers, authorization: `Bearer ${token}` },
+      ...(manifest?.body === undefined ? {} : { body: manifest.body }),
       signal: fence
         ? AbortSignal.any([AbortSignal.timeout(TIMEOUT_MS), fence.signal])
         : AbortSignal.timeout(TIMEOUT_MS),
     });
     const status = response.status;
-    if (status === 404) {
+    if (status === 404 || (method === 'PUT' && status === READ_ONLY)) {
       await response.body?.cancel();
       return { status };
     }
@@ -162,7 +207,8 @@ export class DistributionStorage implements RegistryStorage {
     }
     const text = await response.text();
     if (text.length > MAX_ANSWER) throw new Error('the registry answered too much');
-    return { status, body: JSON.parse(text) as unknown };
+    const type = response.headers.get('content-type') ?? undefined;
+    return { status, body: JSON.parse(text) as unknown, text, ...(type ? { type } : {}) };
   }
 
   /** A token of the control plane's own, for five minutes at most. */

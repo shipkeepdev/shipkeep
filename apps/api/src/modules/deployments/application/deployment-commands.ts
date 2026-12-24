@@ -37,6 +37,7 @@ import {
 import { TenantAccess } from '../../organizations/application/tenant-access';
 import { OrganizationQuotas } from '../../quotas/application/organization-quotas';
 import {
+  type KeptTag,
   REGISTRY_SERVICE,
   REGISTRY_STORAGE,
   type RegistryStorage,
@@ -306,7 +307,7 @@ export class DeploymentCommands {
   /**
    * Deploys a copy of the release an earlier deployment ran (SPEC 5.1, PLAN M3.5a). No quota ever
    * refuses it: a rollback is how a team repairs, and its image is one retention keeps (ADR 0037).
-   * An image Shipkeep built must still be in the installation's registry (#729): that is read first,
+   * An image Shipkeep built must still be in the installation's registry (#729): that is settled first,
    * outside any transaction, and the rest is checked again once the application is locked.
    */
   async rollback(
@@ -316,10 +317,17 @@ export class DeploymentCommands {
     deploymentId: string,
     now = new Date(),
   ): Promise<{ release: Release; deployment: DeploymentRecord }> {
-    const seen = await this.scoped(context, 'deploy.run', target, applicationId, (application) =>
-      this.rollbackSource(application, deploymentId),
+    const seen = await this.scoped(
+      context,
+      'deploy.run',
+      target,
+      applicationId,
+      async (application) => ({
+        application,
+        release: await this.rollbackSource(application, deploymentId),
+      }),
     );
-    await this.assertImageKept(seen);
+    await this.keepImage(context, seen.application, seen.release, now);
     return this.scoped(
       context,
       'deploy.run',
@@ -386,29 +394,50 @@ export class DeploymentCommands {
    * Refuses a rollback to an image Shipkeep built that the installation's registry no longer holds:
    * a restore on a new machine, whose registry starts empty, and retention remove them (ADR 0030,
    * ADR 0037). It is refused even when a server still holds the image: the placement would have to
-   * choose that server, and the rule would then depend on which servers are up. The manifest is read
-   * by its digest, with a token that only pulls. A registry that does not answer is no proof that the
-   * image is gone, so the rollback goes on, as it did before this check.
+   * choose that server, and the rule would then depend on which servers are up. A registry that does
+   * not answer is no proof that the image is gone, so the rollback goes on, as it did before this
+   * check.
+   *
+   * Between retention, which removes the tag of an old release, and the registry's garbage
+   * collection an hour later, the image is there without a tag: it is named again under its own, so
+   * that the collection keeps it (#888). Retention keeps that tag from then on, since the release
+   * the rollback runs names it. A tag named again for a rollback that is then refused goes at the
+   * next retention.
    */
-  private async assertImageKept(release: Release): Promise<void> {
+  private async keepImage(
+    context: SecurityContext,
+    application: Application,
+    release: Release,
+    now: Date,
+  ): Promise<void> {
     const image = imageInRegistry(
       release,
       this.registryHost,
       applicationRepository(release.organizationId, release.applicationId),
     );
     if (!image) return;
-    let manifest: unknown;
+    let kept: KeptTag;
     try {
-      manifest = await this.registry.manifest(image.repository, image.digest);
+      kept = await this.registry.keepTag(image.repository, image.tag, image.digest);
     } catch {
       // Its error may carry the registry's details: never logged.
       this.logger.warn(
         { applicationId: release.applicationId, release: release.number },
-        'the registry did not answer whether a rollback image is there',
+        'the registry did not answer whether it keeps a rollback image',
       );
       return;
     }
-    if (manifest === undefined) throw releaseImageGone(release.number);
+    if (kept === 'gone') throw releaseImageGone(release.number);
+    if (kept === 'kept') return;
+    // The registry changed, whatever becomes of the rollback: audited, and measured again.
+    await this.transaction.runTenant(application.organizationId, () =>
+      this.events.publish([
+        this.event('release.image_restored', context, application, release.id, now, {
+          number: release.number,
+          digest: image.digest,
+        }),
+      ]),
+    );
   }
 
   /**
@@ -898,6 +927,7 @@ export class DeploymentCommands {
   private event(
     type:
       | 'release.created'
+      | 'release.image_restored'
       | 'deployment.queued'
       | 'deployment.cancelled'
       | 'deployment.push_held'
