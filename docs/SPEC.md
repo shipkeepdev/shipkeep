@@ -1102,7 +1102,7 @@ The operation of a database (ADR 0038) is planned by `planDatabase` in `apps/api
 ## 6. Scheduling
 
 1. Filter nodes: never a machine whose agent reports the role `control-plane-only` (ADR 0028), status `ready`, required labels, architecture matches the image, free CPU and memory reservations, free disk for the disk budget and the volumes, no volume past its size, required ports free, volume affinity for stateful workloads.
-2. Rank: prefer nodes without another replica of the same app (spread), then lowest reserved memory ratio, then lowest reserved CPU ratio, then node name for determinism.
+2. Rank: a node that runs the workload keeps one of its replicas before another node gets one, then prefer nodes that this placement gave no replica yet (spread), then lowest reserved memory ratio, then lowest reserved CPU ratio, then node name for determinism.
 3. A workload with volumes is pinned to the node that stores all of them (ADR 0038).
 4. Scheduling is deterministic given the same inputs (unit-testable without a cluster).
 
@@ -1113,6 +1113,9 @@ The algorithm is `placeReplica` and `placeReplicas` in `packages/domain/src/lib/
 - A deployment whose volumes decide its server fails in words about them: the server that holds them and what it lacks, or that this server was removed, or that the volumes are on different servers, each with what to change.
 - **A workload that refers to managed databases** (ADR 0038) runs on a node that reaches all of them: the database's own node, or another one when both serve the environment's routed network (ADR 0034). The other node also needs an agent that runs databases, since an older one would not hide the password in the logs. The other nodes are refused with `databases`, right after the volumes: on a database's own server, a volume that is elsewhere is the reason to say.
   - Without the private network, the databases thus decide the node. The deployment then fails in words about them: the database, its server, and what that server lacks (room, a label, the application's volumes, which are elsewhere), or that the databases are on different servers.
+- **A deployment keeps an application where it runs.** Its domains point at its servers, and a server routes to its own replicas only: a release that went to a less busy server would take them down, and change its automatic address (ADR 0039).
+  - A stopped application starts again on the nodes of the release that served last.
+  - It leaves a node that can no longer take it, as the filters say, and stays on the one it went to. To move it, name the server in `scale.placement.nodes`.
 - Resource ratios compare exactly (integer cross-multiplication), never as rounded floats.
 - `placeReplicas` places replicas one after another, each seeing the reservations, ports and spread of the previous ones, and reports how many did not fit.
 - Disk (ADR 0022) is a check, not a reservation: a replica fits a node only if the free disk its agent last reported (`disk_free_bytes`) minus the disk budgets this placement already put there leaves the replica's budget plus 2 GiB (`DISK_MARGIN_BYTES`). A node that reported no free disk is not checked.

@@ -44,6 +44,7 @@ To change the value, set it again under the same name, then deploy: a running co
 
 Set **Replicas** under **Placement**. Shipkeep spreads them over the servers that have room. Each server sends the traffic it receives to the replicas it runs itself, so point the domain only at servers that run the application.
 
+- A deployment leaves the application on the servers that run it while they have room, so its domain keeps answering. To move it, name another server under **Placement**, deploy, then point the domain at that server.
 - An application with a volume runs one replica.
 - A server that is lost takes its replicas with it for now: moving them to another one by itself is planned.
 

@@ -213,7 +213,8 @@ export interface PipelineStore {
   lockPlacement(organizationId: string): Promise<void>;
   /**
    * Placed replicas summed per node id, read in one query. With `replacing`, the replicas that
-   * release's deployment replaces reserve nothing (SPEC 6).
+   * release's deployment replaces reserve nothing (SPEC 6). Without any, because the application
+   * is stopped, the nodes that served it last are marked.
    */
   load(organizationId: string, replacing?: ReplacingRelease): Promise<Map<string, NodeLoad>>;
   application(applicationId: string): Promise<PipelineApplication | undefined>;

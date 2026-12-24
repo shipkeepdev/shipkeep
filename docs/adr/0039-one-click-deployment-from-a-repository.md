@@ -161,7 +161,7 @@ In a test address, no label and no IPv6 address may be read as another address: 
 - From a connected GitHub, a repository goes to a running application with one confirmation, and its configuration is in the repository from the first deployment.
 - With one DNS record a server, every application has HTTPS from its first deployment.
 - An application with `domains` whose port never opens now fails its deployment instead of answering with errors. The release notes say it.
-- An application that moves to another server changes its automatic address. A real domain does not have this problem, and the page recommends one for anything lasting.
+- An application that moves to another server changes its automatic address. A deployment keeps it on its server while there is room (SPEC 6), and the page recommends a real domain for anything lasting.
 - Applications under one domain can set cookies for each other, as under any shared parent. The documentation says to keep applications that do not trust each other on domains of their own. The control plane's session cookie has the `__Host-` prefix, which no other name can set.
 - THREAT_MODEL gains three threats: a hostile repository read by the detection, a test address without encryption, and a server's domain for applications.
 
