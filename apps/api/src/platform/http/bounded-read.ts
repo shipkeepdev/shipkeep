@@ -1,6 +1,6 @@
 /**
- * The body of a store's answer, read up to `max` bytes. Any failure, a body past `max` included,
- * becomes `fail()`: the caller learns that the store was unavailable, never why.
+ * The body of an answer, read up to `max` bytes. Any failure, a body past `max` included,
+ * becomes `fail()`: the caller learns that the other side was unavailable, never why.
  */
 export async function readBounded(
   response: Response,

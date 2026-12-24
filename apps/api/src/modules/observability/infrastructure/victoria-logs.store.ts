@@ -3,7 +3,7 @@ import { ServiceUnavailableException } from '@nestjs/common';
 import type { LogsStore } from '../application/ports';
 import type { LogRecord } from '../domain/logs';
 
-import { discard, readBounded } from './bounded-read';
+import { discard, readBounded } from '../../../platform/http/bounded-read';
 
 const TIMEOUT_MS = 10_000;
 /** Answers larger than this are not read: 500 lines of 16 KiB with their labels fit in it. */

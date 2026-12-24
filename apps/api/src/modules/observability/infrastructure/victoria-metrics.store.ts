@@ -2,7 +2,7 @@ import { ServiceUnavailableException } from '@nestjs/common';
 
 import type { MetricsStore, Series } from '../application/ports';
 
-import { discard, readBounded } from './bounded-read';
+import { discard, readBounded } from '../../../platform/http/bounded-read';
 
 /** Answers larger than this are not read: the queries of a chart return a few series. */
 const MAX_ANSWER = 4 << 20;

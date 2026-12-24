@@ -1,6 +1,6 @@
 import type { ObservabilityEraser } from '../application/ports';
 
-import { discard, readBounded } from './bounded-read';
+import { discard, readBounded } from '../../../platform/http/bounded-read';
 
 const TIMEOUT_MS = 30_000;
 /** The active deletion tasks, and a line of logs: small answers. */

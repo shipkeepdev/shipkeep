@@ -20,7 +20,7 @@ An order spends the money of the person who owns the account, and a server goes 
 
 1. An owner pastes a key of the provider (`integration.manage`, with password and second factor). It is encrypted for the organization (SPEC 9), never shown again, never logged and never sent to a server.
 2. The page asks for a project of its own at the provider. A Hetzner key opens one project and nothing else: a leaked key then reaches the servers Shipkeep created, and not the others.
-3. The key is tried before it is kept, for reading and for writing. A key that only reads is refused at once, not at the first order.
+3. The key is tried before it is kept, for reading and for writing. A key that only reads is refused at once, not at the first order. Trying it creates nothing at the provider.
 4. Removing the key deletes it here. The servers stay, and the page says that they still cost.
 
 ### The order
@@ -44,7 +44,7 @@ An order spends the money of the person who owns the account, and a server goes 
 
 ### The calls
 
-The control plane calls one fixed HTTPS host per provider, follows no redirect, and bounds the time and the size of each answer. The list of calls is closed: read places, types, prices, images and public keys, order a server, read it, delete it. Errors become sentences of ours; the provider's text is never shown as it is, since it may repeat a request.
+The control plane calls one fixed HTTPS host per provider, follows no redirect, and bounds the time and the size of each answer. The list of calls is closed: read places, types, prices and public keys, try a key, order a server, read it, delete it. Errors become sentences of ours; the provider's text is never shown as it is, since it may repeat a request.
 
 Another provider is another adapter behind the same port. It qualifies when its API takes a first-boot script, gives the price and gives the server's address.
 
