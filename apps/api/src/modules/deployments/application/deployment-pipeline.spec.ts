@@ -1106,7 +1106,7 @@ describe('DeploymentPipeline', () => {
 
   it('judges node liveness at the time it holds the lock, not at the time it asked for it', async () => {
     // The node answered 5 seconds before the run started. While the placement waits for the
-    // lock, 30 more seconds pass without a heartbeat: the node is no longer ready.
+    // lock, a minute passes without a heartbeat: the node is no longer ready.
     let now = NOW;
     const w = world({
       nodes: [
@@ -1120,7 +1120,7 @@ describe('DeploymentPipeline', () => {
         },
       ],
       whileWaitingForTheLock: () => {
-        now = new Date(NOW.getTime() + 30_000);
+        now = new Date(NOW.getTime() + 60_000);
       },
     });
     expect(await w.subject.run(ORG, w.deployment.id, () => now)).toBe('done');
@@ -1129,6 +1129,42 @@ describe('DeploymentPipeline', () => {
       error: 'No node can run replica 1 of 1 (edge-1: not_ready).',
     });
     expect(w.allocations).toEqual([]);
+  });
+
+  describe('a server that is quiet for a moment', () => {
+    const heard = (secondsAgo: number): NodeView => ({
+      id: NODE,
+      name: 'edge-1',
+      status: 'ready',
+      lastHeartbeatAt: new Date(NOW.getTime() - secondsAgo * 1000),
+      labels: {},
+      facts: READY_FACTS,
+    });
+
+    it('is waited for, and judged down after a minute', async () => {
+      const w = world({ nodes: [heard(20)] });
+      expect(await w.subject.run(ORG, w.deployment.id, () => NOW)).toBe('wait');
+      expect(w.deployment).toMatchObject({ state: 'scheduling', error: null });
+      expect(w.allocations).toEqual([]);
+      const later = new Date(NOW.getTime() + 40_000);
+      expect(await w.subject.run(ORG, w.deployment.id, () => later)).toBe('done');
+      expect(w.deployment).toMatchObject({
+        state: 'failed',
+        error: 'No node can run replica 1 of 1 (edge-1: not_ready).',
+      });
+    });
+
+    it('is not judged down by a control plane that has just started', async () => {
+      // It was stopped for ten minutes: no agent could reach it meanwhile.
+      const w = world({ nodes: [heard(600)] });
+      const after = (seconds: number) => () => new Date(NOW.getTime() + seconds * 1000);
+      w.subject.listening(NOW);
+      expect(await w.subject.run(ORG, w.deployment.id, after(2))).toBe('wait');
+      expect(await w.subject.run(ORG, w.deployment.id, after(59))).toBe('wait');
+      expect(w.deployment).toMatchObject({ state: 'scheduling' });
+      expect(await w.subject.run(ORG, w.deployment.id, after(60))).toBe('done');
+      expect(w.deployment).toMatchObject({ state: 'failed' });
+    });
   });
 
   describe('a release that cannot be planned (#314)', () => {

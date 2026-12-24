@@ -125,6 +125,8 @@ interface Loaded {
  */
 @Injectable()
 export class DeploymentPipeline {
+  private listeningSince: Date | undefined;
+
   constructor(
     @Inject(DEPLOYMENT_STORE) private readonly deployments: DeploymentStore,
     @Inject(PIPELINE_STORE) private readonly pipeline: PipelineStore,
@@ -147,6 +149,11 @@ export class DeploymentPipeline {
     @Inject(SERVER_IMAGE_CLEANING) private readonly images: ServerImageCleaning,
     private readonly routes: ApplicationRoutes,
   ) {}
+
+  /** Since when the agents reach this control plane: a server not heard yet may only be on its way. */
+  listening(since: Date): void {
+    this.listeningSince = since;
+  }
 
   /**
    * `wait` when agents still work for it, or when its build's Git token could not be revoked yet;
@@ -484,7 +491,11 @@ export class DeploymentPipeline {
     return newest;
   }
 
-  private place(loaded: Loaded, replicas: number, clock: () => Date): Promise<'continue' | 'done'> {
+  private place(
+    loaded: Loaded,
+    replicas: number,
+    clock: () => Date,
+  ): Promise<'continue' | 'wait' | 'done'> {
     const { context, application } = loaded;
     const config = context.release.config;
     return this.tenant(application, async () => {
@@ -511,8 +522,10 @@ export class DeploymentPipeline {
         application,
         config,
         replicas,
-        { nodes, load, now },
+        { nodes, load, now, listeningSince: this.listeningSince },
       );
+      // Within a minute they are heard again or down, and the next run decides (SPEC 6).
+      if (placed.awaited.length) return 'wait';
       if ('failure' in placed) return this.failInTransaction(loaded, placed.failure, now);
       const routed = await this.routes.on(application, config, placed.nodes, now);
       const allocations = routed.map(({ node, route }, index) => ({
@@ -546,10 +559,12 @@ export class DeploymentPipeline {
           if (!isDomainError(error)) throw error;
           return this.failInTransaction(loaded, error.message, now);
         }
+        const left = Object.entries(placed.left);
         await this.events.publish([
           this.event('deployment.placed', application, 'deployment', context.deployment.id, now, {
             replicas: allocations.length,
             nodes: allocations.map((allocation) => allocation.nodeId).join(','),
+            ...(left.length ? { left: left.map(([id, why]) => `${id}: ${why}`).join(', ') } : {}),
           }),
         ]);
       }

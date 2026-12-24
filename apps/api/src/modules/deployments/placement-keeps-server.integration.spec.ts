@@ -73,6 +73,10 @@ describe('the server of an application through its deployments, with PostgreSQL'
       .post(`${fixture.environment}/applications/${applicationId}/deployments`, 'owner', {})
       .expect(201);
     await finish((queued.body as { deployment: { id: string } }).deployment.id);
+    return placedOn(applicationId);
+  }
+  /** The servers that run the application. */
+  async function placedOn(applicationId: string): Promise<string[]> {
     const { rows } = await admin.query<{ node_id: string }>(
       "SELECT node_id FROM allocations WHERE application_id = $1 AND state = 'placed'",
       [applicationId],
@@ -110,5 +114,42 @@ describe('the server of an application through its deployments, with PostgreSQL'
     expect(await deploy(web)).toEqual([second]);
     await admin.query("UPDATE nodes SET status = 'ready' WHERE id = $1", [first]);
     expect(await deploy(web)).toEqual([second]);
+  });
+
+  it('waits for its server when that one has been quiet for a moment, and leaves it once it is down', async () => {
+    const heard = (node: string, secondsAgo: number) =>
+      admin.query('UPDATE nodes SET last_heartbeat_at = $2 WHERE id = $1', [
+        node,
+        new Date(NOW.getTime() - secondsAgo * 1000),
+      ]);
+    const own = await server('own.example.com');
+    await admin.query("UPDATE nodes SET status = 'down' WHERE id <> $1", [own]);
+    const quiet = await create('quiet');
+    expect(await deploy(quiet)).toEqual([own]);
+    await server('other.example.com');
+
+    // Seen on a real server, 24 December 2026: its last recorded heartbeat was 15.01 s old.
+    await heard(own, 15.01);
+    const queued = await fixture
+      .post(`${fixture.environment}/applications/${quiet}/deployments`, 'owner', {})
+      .expect(201);
+    const { id } = (queued.body as { deployment: { id: string } }).deployment;
+    const pipeline = fixture.app.get(DeploymentPipeline);
+    for (let run = 0; run < 2; run++)
+      expect(await pipeline.run(fixture.organizationId, id, () => NOW)).toBe('wait');
+    const { rows } = await admin.query('SELECT state, error FROM deployments WHERE id = $1', [id]);
+    expect(rows).toEqual([{ state: 'scheduling', error: null }]);
+    await heard(own, 0);
+    await finish(id);
+    expect(await placedOn(quiet)).toEqual([own]);
+
+    await heard(own, 60);
+    const [elsewhere] = await deploy(quiet);
+    expect(elsewhere).not.toBe(own);
+    // Why it left is kept with the placement.
+    const { rows: events } = await admin.query<{ metadata: { left?: unknown } }>(
+      "SELECT metadata FROM audit_events WHERE action = 'deployment.placed' ORDER BY created_at DESC, id DESC LIMIT 1",
+    );
+    expect(events[0]?.metadata.left).toBe(`${own}: not_ready`);
   });
 });

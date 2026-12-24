@@ -21,6 +21,7 @@ import type { StateReports } from '../application/state-reports';
 import type { MeshPeers } from '../application/mesh-peers';
 import type { PrivateNetworkReports } from '../application/private-network-reports';
 import type { WireGuardMembership } from '../application/wireguard-membership';
+import { HEARTBEAT_EVERY_MS, SUSPECT_AFTER_MS } from '../domain/node';
 import { REPORT_BURST, REPORT_EVERY_MS } from '../domain/report-budget';
 import { NodeStream } from './node-stream';
 
@@ -39,10 +40,14 @@ const reports = {
 } as unknown as StateReports;
 const heartbeats: string[] = [];
 const hellos: [string, string][] = [];
+/** When each heartbeat was recorded, and how long writing one takes. */
+const recorded: number[] = [];
+let writeMs = 0;
 const liveness = {
   heartbeat: (node: { nodeId: string }) => {
     heartbeats.push(node.nodeId);
-    return Promise.resolve();
+    recorded.push(Date.now());
+    return writeMs ? new Promise<void>((done) => setTimeout(done, writeMs)) : Promise.resolve();
   },
   hello: (node: { nodeId: string }, agentVersion: string) => {
     hellos.push([node.nodeId, agentVersion]);
@@ -471,6 +476,32 @@ describe('stream timeouts and failure boundaries', () => {
       await reading;
     } finally {
       vi.useRealTimers();
+    }
+  });
+
+  it('records a healthy server well before it would read as suspect', async () => {
+    vi.useFakeTimers();
+    recorded.length = 0;
+    writeMs = 8;
+    try {
+      const { frames, ended } = await budgeted({ value: 1 });
+      recorded.push(Date.now());
+      // An agent beats every 5 s, a few milliseconds early or late as the network has it.
+      for (const jitter of [0, 3, -2, 1, -3, 2, 0, -1, 3, -3, 0, 1]) {
+        await vi.advanceTimersByTimeAsync(HEARTBEAT_EVERY_MS + jitter);
+        frames.push(heartbeat());
+        await vi.advanceTimersByTimeAsync(0);
+      }
+      const gaps = recorded.slice(1).map((at, index) => at - (recorded[index] ?? 0));
+      expect(gaps.length).toBeGreaterThan(4);
+      // Every other one: a whole heartbeat may be missed before 15 s have passed.
+      expect(Math.max(...gaps)).toBeLessThan(SUSPECT_AFTER_MS - HEARTBEAT_EVERY_MS + 100);
+      expect(Math.min(...gaps)).toBeGreaterThan(HEARTBEAT_EVERY_MS + 100);
+      frames.end();
+      await vi.advanceTimersByTimeAsync(1000);
+      expect((await ended).done).toBe(true);
+    } finally {
+      writeMs = 0;
     }
   });
 

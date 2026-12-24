@@ -1,5 +1,5 @@
 import { create } from '@bufbuild/protobuf';
-import { timestampFromDate } from '@bufbuild/protobuf/wkt';
+import { durationFromMs, timestampFromDate } from '@bufbuild/protobuf/wkt';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { Injectable, Logger } from '@nestjs/common';
 import {
@@ -19,6 +19,7 @@ import { MeshPeers } from '../application/mesh-peers';
 import { NodeHellos } from '../application/node-hellos';
 import { PrivateNetworkReports } from '../application/private-network-reports';
 import { WireGuardMembership } from '../application/wireguard-membership';
+import { HEARTBEAT_EVERY_MS, RECORD_HEARTBEAT_AFTER_MS } from '../domain/node';
 import { NodeAuthenticationError, type NodeIdentity } from '../domain/node-identity';
 import { REPORT_BURST, REPORT_EVERY_MS, ReportBudget } from '../domain/report-budget';
 
@@ -26,8 +27,6 @@ import { nextFrame, tick, waitForFrame } from './stream-frames';
 
 const pollMs = 1000;
 const idleMs = 15_000;
-/** Heartbeats arrive every 5 s; recording every 10 s stays well inside the 15 s suspect window. */
-const recordEveryMs = 10_000;
 /** How often a server is told again of the copies that were given up, until they end. */
 const cancelEveryMs = 5_000;
 
@@ -184,7 +183,7 @@ export class NodeStream {
               value: {
                 nodeId: identity.nodeId,
                 leaseEpoch: BigInt(credential.leaseEpoch),
-                heartbeatInterval: { seconds: 5n },
+                heartbeatInterval: durationFromMs(HEARTBEAT_EVERY_MS),
                 serverTime: timestampFromDate(new Date()),
                 metrics: this.metrics.accepting,
                 logs: this.logs.accepting,
@@ -225,9 +224,10 @@ export class NodeStream {
             'expected a heartbeat with the current epoch',
             Code.InvalidArgument,
           );
-        } else if (Date.now() - recordedAt >= recordEveryMs) {
+        } else if (lastMessage - recordedAt >= RECORD_HEARTBEAT_AFTER_MS) {
+          // From its arrival, not from the end of the write, which would put the next one off.
+          recordedAt = lastMessage;
           await this.liveness.heartbeat(identity);
-          recordedAt = Date.now();
         }
         pending = nextFrame(reader);
       }

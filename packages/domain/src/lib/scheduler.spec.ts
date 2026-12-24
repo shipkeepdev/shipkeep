@@ -1,6 +1,8 @@
 import {
+  awaitedServers,
   describeRejection,
   DISK_MARGIN_BYTES,
+  leftServers,
   type PlacementRequest,
   placeReplica,
   placeReplicas,
@@ -183,6 +185,53 @@ describe('SPEC 6 scheduler examples', () => {
       placed: true,
       node: 'idle',
     });
+  });
+
+  describe('awaitedServers', () => {
+    const here = node('here', {
+      status: 'suspect',
+      reserved: { cpuMillis: 0, memoryBytes: 1.5 * GiB },
+      apps: ['api'],
+    });
+
+    it('waits for a quiet server that runs the workload, or ran it last', () => {
+      expect(awaitedServers(request, 1, [here, node('idle')])).toEqual(['here']);
+      const stopped = { ...here, apps: [], servedLast: true };
+      expect(awaitedServers(request, 1, [stopped, node('idle')])).toEqual(['here']);
+      const there = node('there', { apps: ['api'] });
+      expect(awaitedServers(request, 2, [here, there, node('idle')])).toEqual(['here']);
+    });
+
+    it('waits for any quiet server when no other can take the workload', () => {
+      const quiet = node('quiet', { status: 'suspect' });
+      expect(awaitedServers(request, 1, [quiet])).toEqual(['quiet']);
+      expect(awaitedServers(request, 1, [quiet, node('idle')])).toEqual([]);
+      expect(awaitedServers(request, 1, [quiet, node('gone', { status: 'down' })])).toEqual([
+        'quiet',
+      ]);
+    });
+
+    it('waits for none that would not take it, nor for one that is down', () => {
+      const ready = node('idle');
+      expect(awaitedServers(request, 1, [ready])).toEqual([]);
+      expect(awaitedServers(request, 1, [{ ...here, status: 'down' }, ready])).toEqual([]);
+      expect(awaitedServers({ ...request, nodes: ['idle'] }, 1, [here, ready])).toEqual([]);
+      const full = { ...here, reserved: { cpuMillis: 0, memoryBytes: 8 * GiB } };
+      expect(awaitedServers(request, 1, [full, ready])).toEqual([]);
+      expect(awaitedServers(request, 1, [full])).toEqual([]);
+    });
+  });
+
+  it('says why a server that ran the workload could not keep it', () => {
+    const here = node('here', { apps: ['api'], diskFreeBytes: 0 });
+    const wanted = { ...request, diskBytes: GiB };
+    expect(leftServers(wanted, [here, node('idle')], ['idle'])).toEqual({ here: 'disk' });
+    expect(
+      leftServers(wanted, [{ ...here, apps: [], servedLast: true }, node('idle')], ['idle']),
+    ).toEqual({ here: 'disk' });
+    // One that keeps a replica, or that the workload no longer needs, was not left for a reason.
+    expect(leftServers(wanted, [here], ['here'])).toEqual({});
+    expect(leftServers(request, [here, node('there', { apps: ['api'] })], ['there'])).toEqual({});
   });
 
   it('spreads the replicas a workload gains, or packs them where there is most room', () => {
