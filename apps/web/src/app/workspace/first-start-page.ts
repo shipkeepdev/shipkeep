@@ -43,6 +43,7 @@ export interface FirstStartStep {
     readonly label: string;
     readonly link: readonly string[];
     readonly section?: string;
+    readonly state?: Readonly<Record<string, true>>;
   };
 }
 
@@ -75,14 +76,16 @@ export function firstStartSteps(organizationId: string, facts: FirstStartFacts):
           ? UNREAD
           : facts.servers
             ? '{n} server enrolled, {ready} ready.'
-            : 'Generate a 15-minute token and run one command on the machine.',
+            : 'Run one command on the machine, then accept it here.',
       count: facts.servers
         ? { n: facts.servers, other: '{n} servers enrolled, {ready} ready.' }
         : undefined,
       params: { ready: facts.readyServers },
       icon: 'server-2',
       done: facts.servers === null ? null : facts.servers > 0,
-      cta: { label: facts.servers ? 'Servers' : 'Add a server', link: [...org, 'servers'] },
+      cta: facts.servers
+        ? { label: 'Servers', link: [...org, 'servers'] }
+        : { label: 'Add a server', link: [...org, 'servers'], state: { add: true } },
     },
     {
       title: 'Choose where applications come from',
@@ -199,6 +202,7 @@ export function firstStartSteps(organizationId: string, facts: FirstStartFacts):
                 [class.btn-primary]="active"
                 [routerLink]="cta.link"
                 [queryParams]="cta.section ? { section: cta.section } : null"
+                [state]="cta.state"
                 >{{ cta.label | t }}</a
               >
             }

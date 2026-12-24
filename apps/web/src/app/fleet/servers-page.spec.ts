@@ -155,6 +155,8 @@ describe('servers page', () => {
                   token,
                 ),
               ),
+            // Without the command of a pairing, the page offers a token at once.
+            pairing: () => Promise.reject(new Error('no manifest')),
           },
         },
         {
@@ -206,6 +208,13 @@ describe('servers page', () => {
     await settle();
   }
 
+  async function addWithToken(): Promise<void> {
+    [...element().querySelectorAll('button')]
+      .find((button) => button.textContent.trim() === 'Add a server')
+      ?.click();
+    await settle();
+  }
+
   it('lists servers with their status and capacity', () => {
     const table =
       element().querySelector('[role="region"][aria-label="Servers"]')?.textContent ?? '';
@@ -241,6 +250,7 @@ describe('servers page', () => {
   });
 
   it('issues a join token after re-authentication and shows a verified install command', async () => {
+    await addWithToken();
     fill('join-password', 'correct horse browser fixture');
     await submit('#join-password');
     expect(requests.find((r) => r.method === 'POST')).toEqual({
@@ -270,6 +280,7 @@ describe('servers page', () => {
   });
 
   it('forgets the token and its command when another organization is shown', async () => {
+    await addWithToken();
     fill('join-password', 'correct horse browser fixture');
     await submit('#join-password');
     expect(element().querySelector('#join-token')).not.toBeNull();
@@ -282,6 +293,7 @@ describe('servers page', () => {
   });
 
   it('drops the copy confirmation of the previous token when a new one is issued', async () => {
+    await addWithToken();
     fill('join-password', 'correct horse browser fixture');
     await submit('#join-password');
     const copyToken = () =>
@@ -300,6 +312,7 @@ describe('servers page', () => {
       .find((button) => button.textContent.trim() === 'Done')
       ?.click();
     await settle();
+    await addWithToken();
     fill('join-password', 'correct horse browser fixture');
     await submit('#join-password');
     expect(element().querySelector('#join-token')).not.toBeNull();
@@ -312,6 +325,7 @@ describe('servers page', () => {
     vi.spyOn(TestBed.inject(InstallCommand), 'load').mockResolvedValue(() => {
       throw new Error('Verified installer requires HTTPS and valid build artifacts.');
     });
+    await addWithToken();
     fill('join-password', 'correct horse browser fixture');
     await submit('#join-password');
     expect(element().querySelector<HTMLInputElement>('#join-token')?.value).toBe(TOKEN);
@@ -331,6 +345,7 @@ describe('servers page', () => {
 
   it('falls back to the manual setup when the installer is unavailable, without the token', async () => {
     vi.spyOn(TestBed.inject(InstallCommand), 'load').mockRejectedValue(new Error('no manifest'));
+    await addWithToken();
     fill('join-password', 'correct horse browser fixture');
     await submit('#join-password');
     expect(element().querySelector<HTMLInputElement>('#join-token')?.value).toBe(TOKEN);

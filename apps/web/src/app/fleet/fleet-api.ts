@@ -6,6 +6,10 @@ import { type Schema, WorkspaceApi } from '../workspace/workspace-api';
 export type FleetNode = Schema<'NodeDto'>;
 export type NodeMetrics = Schema<'NodeMetricsDto'>;
 export type JoinToken = Schema<'JoinTokenIssuedDto'>;
+export type OpenedPairing = Schema<'ServerPairingOpenedDto'>;
+export type Pairing = Schema<'ServerPairingDto'>;
+export type PairingServer = Schema<'PairingServerDto'>;
+export type CodeResult = Schema<'PairingCodeResultDto'>;
 export type NodeReplica = Schema<'NodeReplicaDto'>;
 export type NodeReplicaList = Schema<'NodeReplicaListDto'>;
 export type ServerVolume = Schema<'OrganizationVolumeDto'>;
@@ -84,6 +88,51 @@ export class FleetApi extends WorkspaceApi {
         body,
         params: { path: { organizationId }, header: this.browser() },
       }),
+    );
+  }
+  /** Opens a pairing for an hour: a server that runs its command presents itself (ADR 0043). */
+  openPairing(organizationId: string): Promise<OpenedPairing> {
+    return this.required(() =>
+      this.client.POST('/api/v1/organizations/{organizationId}/server-pairings', {
+        params: { path: { organizationId }, header: this.browser() },
+      }),
+    );
+  }
+  pairing(organizationId: string, pairingId: string): Promise<Pairing> {
+    return this.required(() =>
+      this.client.GET('/api/v1/organizations/{organizationId}/server-pairings/{pairingId}', {
+        params: { path: { organizationId, pairingId } },
+      }),
+    );
+  }
+  /** Which server the code of a terminal designates. A wrong code is an answer, not an error. */
+  designateServer(organizationId: string, pairingId: string, code: string): Promise<CodeResult> {
+    return this.required(() =>
+      this.client.POST('/api/v1/organizations/{organizationId}/server-pairings/{pairingId}/code', {
+        body: { code },
+        params: { path: { organizationId, pairingId }, header: this.browser() },
+      }),
+    );
+  }
+  acceptServer(
+    organizationId: string,
+    pairingId: string,
+    body: Schema<'AcceptServerDto'>,
+  ): Promise<CodeResult> {
+    return this.required(() =>
+      this.client.POST(
+        '/api/v1/organizations/{organizationId}/server-pairings/{pairingId}/accept',
+        { body, params: { path: { organizationId, pairingId }, header: this.browser() } },
+      ),
+    );
+  }
+  /** Ends a pairing and refuses its servers, one that was accepted and did not join included. */
+  async refusePairing(organizationId: string, pairingId: string): Promise<void> {
+    await this.execute(() =>
+      this.client.POST(
+        '/api/v1/organizations/{organizationId}/server-pairings/{pairingId}/refuse',
+        { params: { path: { organizationId, pairingId }, header: this.browser() } },
+      ),
     );
   }
   /** Containers the server runs that no placed replica matches, of known applications (#501). */

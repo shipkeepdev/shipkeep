@@ -966,8 +966,6 @@ export const FR: Readonly<Record<string, string>> = {
   'From a shipkeep.yml': 'Depuis un shipkeep.yml',
   'From a source': 'Depuis une source',
   General: 'Général',
-  'Generate a 15-minute token and run one command on the machine.':
-    'Générez un jeton de 15 minutes et lancez une commande sur la machine.',
   'Get setup key': 'Obtenir la clé de configuration',
   'Git sources': 'Sources Git',
   'GitHub repository': 'Dépôt GitHub',
@@ -1498,7 +1496,6 @@ export const FR: Readonly<Record<string, string>> = {
     'Aucun serveur connecté. Les déploiements ne peuvent pas tourner sans lui.',
   'No server runs databases yet: add one first.':
     "Aucun serveur ne fait encore tourner de bases : ajoutez-en un d'abord.",
-  'No server yet. Add one below.': 'Aucun serveur. Ajoutez-en un ci-dessous.',
   'no space left on the server': "il n'y a plus de place sur le serveur",
   'No token is selected.': 'Aucun jeton sélectionné.',
   'No token is tied to this project. Create one from your account security page.':
@@ -3373,6 +3370,113 @@ export const FR: Readonly<Record<string, string>> = {
     'Pas d’adresse : seules les autres applications de son environnement l’atteignent. Activez l’adresse automatique, ou ajoutez un domaine.',
   'No check is declared: a new replica receives traffic once its exposed port answers, and the deployment fails if nothing does.':
     'Aucun contrôle n’est déclaré : une nouvelle réplique reçoit le trafic dès que son port exposé répond, et le déploiement échoue si rien ne répond.',
+  'A server presents itself': 'Un serveur se présente',
+  'Two servers present themselves': 'Deux serveurs se présentent',
+  'Several servers present themselves': 'Plusieurs serveurs se présentent',
+  'Installing {name}': 'Installation de {name}',
+  '{name} is ready': '{name} est prêt',
+  '{name} is ready, but closed to visitors': '{name} est prêt, mais fermé aux visiteurs',
+  'This command is over': 'Cette commande ne sert plus',
+  'Add a server with a token': 'Ajouter un serveur avec un jeton',
+  'Use a token, for a script': 'Utiliser un jeton, pour un script',
+  Steps: 'Étapes',
+  Confirmation: 'Confirmation',
+  Installation: 'Installation',
+  'Run these lines on the server: Ubuntu 24.04, with an account that can use sudo.':
+    'Lancez ces lignes sur le serveur : un Ubuntu 24.04, avec un compte qui peut utiliser sudo.',
+  'Read the script': 'Lire le script',
+  'No secret in it. It works until {time}.': 'Aucun secret dedans. Elle sert jusqu’à {time}.',
+  'It works until {time}.': 'Elle sert jusqu’à {time}.',
+  'What the command does': 'Ce que fait la commande',
+  'It downloads the script and checks its fingerprint.':
+    'Elle télécharge le script et vérifie son empreinte.',
+  'The script examines the server, then waits for your confirmation here.':
+    'Le script examine le serveur, puis attend votre accord ici.',
+  'Nothing is installed before.': 'Rien n’est installé avant.',
+  'What is installed then': 'Ce qui est installé ensuite',
+  'Docker and Caddy, from their official repositories.':
+    'Docker et Caddy, depuis leurs dépôts officiels.',
+  'BuildKit, which builds your applications.': 'BuildKit, qui construit vos applications.',
+  'The Shipkeep agent. The panel has no SSH access.':
+    'L’agent Shipkeep. Le panneau n’a aucun accès SSH.',
+  'Preparing the command…': 'Préparation de la commande…',
+  'Waiting for the server': 'En attente du serveur',
+  'It appears here as soon as the command runs.': 'Il apparaît ici dès que la commande tourne.',
+  'The command was shown when it was made. It works until {time}, on a server where you still have it.':
+    'La commande a été montrée à sa création. Elle sert jusqu’à {time}, si vous l’avez encore.',
+  'Make another command': 'Créer une autre commande',
+  'Check that it is yours.': 'Vérifiez que c’est bien le vôtre.',
+  'Your code designates this one. The others will be refused.':
+    'Votre code désigne celui-ci. Les autres seront refusés.',
+  'Several servers answered this command, and only one is yours. The code in your terminal designates it, the others will be refused.':
+    'Plusieurs serveurs ont répondu à cette commande, et un seul est le vôtre. Le code de votre terminal le désigne, les autres seront refusés.',
+  'Request received from': 'Demande reçue de',
+  'Name on the machine': 'Nom sur la machine',
+  Power: 'Puissance',
+  '{n} processor': '{n} processeur',
+  '{n} processors': '{n} processeurs',
+  '{processors}, {memory} of memory': '{processors}, {memory} de mémoire',
+  '{free} free of {total}': '{free} libres sur {total}',
+  'Code shown in your terminal': 'Code affiché dans votre terminal',
+  'Six letters. It proves that this server is yours.':
+    'Six lettres. Il prouve que ce serveur est le vôtre.',
+  'Name in Shipkeep': 'Nom dans Shipkeep',
+  'Lowercase letters, digits and hyphens.': 'Minuscules, chiffres et tirets.',
+  'The one your visitors reach.': 'Celle que vos visiteurs atteignent.',
+  'This server will receive your applications and their secrets.':
+    'Ce serveur recevra vos applications et leurs secrets.',
+  'Add this server': 'Ajouter ce serveur',
+  'Adding…': 'Ajout…',
+  Refuse: 'Refuser',
+  'Refuse them all': 'Les refuser tous',
+  'Type the six letters that your terminal shows.':
+    'Tapez les six lettres que votre terminal affiche.',
+  'This is not an IP address.': 'Ce n’est pas une adresse IP.',
+  'Type your password.': 'Tapez votre mot de passe.',
+  'Type the code your app shows.': 'Tapez le code que votre application affiche.',
+  'Another server has this name.': 'Un autre serveur porte ce nom.',
+  'Enter the public address visitors reach. If this server has none, leave the field empty.':
+    'Indiquez l’adresse publique que les visiteurs atteignent. Si ce serveur n’en a pas, laissez le champ vide.',
+  'No server shows this code. {n} attempt left.':
+    'Aucun serveur n’affiche ce code. Il reste {n} essai.',
+  'No server shows this code. {n} attempts left.':
+    'Aucun serveur n’affiche ce code. Il reste {n} essais.',
+  'Server accepted': 'Serveur confirmé',
+  'Caddy, which serves your sites over HTTPS': 'Caddy, qui sert vos sites en HTTPS',
+  'The tools that build your applications': 'Les outils qui construisent vos applications',
+  'The agent connects': 'L’agent se connecte',
+  'The installation stopped at Docker': 'L’installation s’est arrêtée à Docker',
+  'The installation stopped at Caddy': 'L’installation s’est arrêtée à Caddy',
+  'The installation stopped at the tools that build your applications':
+    'L’installation s’est arrêtée aux outils qui construisent vos applications',
+  'The installation stopped at the agent': 'L’installation s’est arrêtée à l’agent',
+  'Its terminal says why. Once that is settled, run the same command again: it goes on from here, without another confirmation.':
+    'Le terminal dit pourquoi. Une fois la cause réglée, relancez la même commande : elle reprend ici, sans nouvelle confirmation.',
+  'You can close this page: the installation continues on the server.':
+    'Vous pouvez fermer cette page, l’installation continue sur le serveur.',
+  'This is not my server: refuse it': 'Ce n’est pas mon serveur : le refuser',
+  'Agent connected': 'Agent connecté',
+  'Checking that the internet reaches it': 'Vérification depuis internet',
+  'Reached from the internet, on ports 80 and 443': 'Joignable depuis internet, ports 80 et 443',
+  'Not checked from the internet': 'Pas de vérification depuis internet',
+  'It has no public address. Its page takes one.':
+    'Il n’a pas d’adresse publique. Sa page permet d’en donner une.',
+  'Add another server': 'Ajouter un autre serveur',
+  'Its hour is over. Nothing was installed.': 'Son heure est passée. Rien n’a été installé.',
+  'The hour to install {name} is over. What is already installed stays, and another command goes on from there.':
+    'L’heure pour installer {name} est passée. Ce qui est déjà installé reste, et une autre commande reprend de là.',
+  'You refused {name}. Its installation stops, and what is already installed stays.':
+    'Vous avez refusé {name}. Son installation s’arrête, et ce qui est déjà installé reste.',
+  'You refused what answered it. Nothing was installed.':
+    'Vous avez refusé ce qui y a répondu. Rien n’a été installé.',
+  'Five codes were wrong, so it no longer works. Nothing was installed.':
+    'Cinq codes étaient faux, elle ne marche donc plus. Rien n’a été installé.',
+  'The control plane does not answer. This page keeps asking.':
+    'Le plan de contrôle ne répond pas. Cette page continue de demander.',
+  'Run one command on the machine, then accept it here.':
+    'Lancez une commande sur la machine, puis acceptez-la ici.',
+  'No server yet. Add one to deploy your first application.':
+    'Aucun serveur. Ajoutez-en un pour déployer votre première application.',
 };
 
 /** The texts that name the usual port which answers in place of `run.port`, one set for each. */

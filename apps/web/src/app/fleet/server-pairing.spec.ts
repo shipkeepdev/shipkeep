@@ -1,0 +1,400 @@
+import { type ComponentFixture, TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
+
+import { IDENTITY_FETCH } from '../identity/identity-api';
+import { PRIVATE_CLIPBOARD } from '../identity/private-clipboard';
+import { ShellContext } from '../shell/shell-context';
+
+import type { Pairing, PairingServer } from './fleet-api';
+import { InstallCommand } from './install-command';
+import { ServerPairing } from './server-pairing';
+
+const ORG = '0190f5a8-7b1c-7e2d-8f3a-0000000000aa';
+const PAIRING = '0190f5a8-7b1c-7e2d-8f3a-0000000000e1';
+const NODE = '0190f5a8-7b1c-7e2d-8f3a-0000000000bb';
+const BASE = `/api/v1/organizations/${ORG}`;
+const PAIRINGS = `${BASE}/server-pairings`;
+const COMMAND = 'cd "$(mktemp -d)"\nsudo bash install.sh --pairing reference.digest';
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+
+const mine: PairingServer = {
+  id: '0190f5a8-7b1c-7e2d-8f3a-0000000000c1',
+  state: 'waiting',
+  sourceAddress: '203.0.113.24',
+  facts: {
+    hostname: 'ubuntu-noble-latest',
+    system: 'Ubuntu 24.04.4 LTS',
+    architecture: 'x86_64',
+    processors: 8,
+    memoryBytes: 31 * 2 ** 30,
+    diskFreeBytes: 214 * 2 ** 30,
+    diskTotalBytes: 240 * 2 ** 30,
+  },
+  suggestedName: 'ubuntu-noble-latest',
+  suggestedPublicAddress: '203.0.113.24',
+  name: null,
+  publicAddress: null,
+  presentedAt: '2026-12-24T18:24:00Z',
+  step: null,
+  stopped: false,
+  nodeId: null,
+};
+const stranger: PairingServer = {
+  ...mine,
+  id: '0190f5a8-7b1c-7e2d-8f3a-0000000000c2',
+  sourceAddress: '198.51.100.7',
+  facts: { ...mine.facts, hostname: 'srv-41', processors: 2 },
+  suggestedName: 'srv-41',
+  suggestedPublicAddress: '198.51.100.7',
+};
+
+describe('adding a server', () => {
+  let fixture: ComponentFixture<ServerPairing>;
+  let pairing: Pairing;
+  let routes: Partial<Record<string, () => Response>>;
+  let requests: { method: string; path: string; body: unknown }[];
+  let events: string[];
+  let copied: string[];
+  let build: () => Promise<unknown>;
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    pairing = {
+      id: PAIRING,
+      state: 'open',
+      expiresAt: '2026-12-24T19:24:00Z',
+      attemptsLeft: 5,
+      servers: [],
+    };
+    requests = [];
+    events = [];
+    copied = [];
+    build = () =>
+      Promise.resolve(() =>
+        Promise.resolve({
+          command: COMMAND,
+          script: 'https://panel.example.com/install/0123456789ab.sh',
+        }),
+      );
+    routes = {
+      [`POST ${PAIRINGS}`]: () =>
+        json(
+          {
+            id: PAIRING,
+            reference: 'Zk3vQ0xTq8mB2nWc7LrYdA',
+            expiresAt: pairing.expiresAt,
+            caFingerprint: `sha256:${'a'.repeat(64)}`,
+            gatewayAddress: 'panel.example.com:7443',
+          },
+          201,
+        ),
+      [`GET ${PAIRINGS}/${PAIRING}`]: () => json(pairing),
+      [`POST ${PAIRINGS}/${PAIRING}/refuse`]: () => {
+        pairing = { ...pairing, state: 'ended', servers: [] };
+        return new Response(null, { status: 204 });
+      },
+    };
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  async function settle(): Promise<void> {
+    for (let i = 0; i < 8; i++) {
+      await fixture.whenStable();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+    fixture.detectChanges();
+  }
+  /** What the page learns the next time it asks. */
+  async function becomes(change: Partial<Pairing>): Promise<void> {
+    pairing = { ...pairing, ...change };
+    vi.advanceTimersByTime(2500);
+    await settle();
+  }
+  async function show(pairingId?: string, mfa: boolean | null = false): Promise<void> {
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([]),
+        { provide: ShellContext, useValue: { mfa: () => mfa } },
+        { provide: InstallCommand, useValue: { pairing: () => build() } },
+        {
+          provide: PRIVATE_CLIPBOARD,
+          useValue: (value: string) => {
+            copied.push(value);
+            return Promise.resolve();
+          },
+        },
+        {
+          provide: IDENTITY_FETCH,
+          useValue: async (request: Request) => {
+            const path = new URL(request.url).pathname;
+            const text = request.method === 'GET' ? '' : await request.clone().text();
+            requests.push({
+              method: request.method,
+              path,
+              body: text ? (JSON.parse(text) as unknown) : undefined,
+            });
+            return routes[`${request.method} ${path}`]?.() ?? json({}, 404);
+          },
+        },
+      ],
+    });
+    create(pairingId);
+    await settle();
+  }
+  function create(pairingId?: string): void {
+    fixture = TestBed.createComponent(ServerPairing);
+    fixture.componentRef.setInput('organizationId', ORG);
+    if (pairingId) fixture.componentRef.setInput('pairingId', pairingId);
+    const { opened, closed, joined, manual } = fixture.componentInstance;
+    opened.subscribe((id) => events.push(`opened ${id}`));
+    closed.subscribe(() => events.push('closed'));
+    joined.subscribe(() => events.push('joined'));
+    manual.subscribe(() => events.push('manual'));
+    fixture.detectChanges();
+  }
+  const element = () => fixture.nativeElement as HTMLElement;
+  const words = () => element().textContent.replace(/\s+/g, ' ');
+  const title = () => element().querySelector('h2')?.textContent.trim();
+  const button = (name: string) =>
+    [...element().querySelectorAll<HTMLElement>('button, a')].find(
+      (one) => one.textContent.trim() === name,
+    );
+  async function press(name: string): Promise<void> {
+    const found = button(name);
+    if (!found) throw new Error(`missing ${name}`);
+    found.click();
+    await settle();
+  }
+  function fill(id: string, value: string): void {
+    const input = element().querySelector<HTMLInputElement>(`#${id}`);
+    if (!input) throw new Error(`missing ${id}`);
+    input.value = value;
+    input.dispatchEvent(new Event('input'));
+  }
+  const sent = (path: string) =>
+    requests.filter((one) => one.method === 'POST' && one.path === path).map(({ body }) => body);
+  const error = (field: string) =>
+    element().querySelector(`#pairing-${field}-error`)?.textContent.trim();
+
+  it('shows a command without a secret, then the server that ran it', async () => {
+    await show();
+    expect(events).toEqual([`opened ${PAIRING}`]);
+    expect(element().querySelector('pre')?.textContent).toBe(COMMAND);
+    expect(button('Read the script')?.getAttribute('href')).toBe(
+      'https://panel.example.com/install/0123456789ab.sh',
+    );
+    expect(words()).toContain('Waiting for the server');
+    await press('Copy the command');
+    expect(copied).toEqual([COMMAND]);
+    expect(words()).toContain('Command copied.');
+
+    await becomes({ servers: [mine] });
+    expect(title()).toBe('A server presents itself');
+    for (const fact of ['203.0.113.24', 'ubuntu-noble-latest', '8 processors, 31 GiB of memory'])
+      expect(words()).toContain(fact);
+    // The page cannot show the code: it never gets it.
+    expect(element().querySelector<HTMLInputElement>('#pairing-code')?.value).toBe('');
+    expect(element().querySelector<HTMLInputElement>('#pairing-name')?.value).toBe(
+      'ubuntu-noble-latest',
+    );
+  });
+
+  it('accepts it with the code, a name, the address and the password', async () => {
+    pairing = { ...pairing, servers: [mine] };
+    routes[`POST ${PAIRINGS}/${PAIRING}/accept`] = () => {
+      pairing = {
+        ...pairing,
+        state: 'confirmed',
+        servers: [{ ...mine, state: 'confirmed', name: 'web-1' }],
+      };
+      return json({ outcome: 'found', serverId: mine.id, attemptsLeft: null });
+    };
+    await show(PAIRING, true);
+    // Nothing is sent before the form is whole, and each field says what it needs.
+    await press('Add this server');
+    expect(sent(`${PAIRINGS}/${PAIRING}/accept`)).toEqual([]);
+    expect(error('code')).toBe('Type the six letters that your terminal shows.');
+    expect(error('password')).toBe('Type your password.');
+    expect(error('totp')).toBe('Type the code your app shows.');
+    fill('pairing-code', 'ktr hxb');
+    fill('pairing-name', 'web-1');
+    fill('pairing-password', 'correct horse');
+    fill('pairing-totp', '482915');
+    // A refresh meanwhile keeps what was typed.
+    await becomes({});
+    expect(element().querySelector<HTMLInputElement>('#pairing-name')?.value).toBe('web-1');
+    await press('Add this server');
+    expect(sent(`${PAIRINGS}/${PAIRING}/accept`)).toEqual([
+      {
+        code: 'ktr hxb',
+        name: 'web-1',
+        publicAddress: '203.0.113.24',
+        password: 'correct horse',
+        totp: '482915',
+      },
+    ]);
+    expect(title()).toBe('Installing web-1');
+  });
+
+  it('counts wrong codes, and says when the command is over', async () => {
+    pairing = { ...pairing, servers: [mine] };
+    let left = 1;
+    routes[`POST ${PAIRINGS}/${PAIRING}/accept`] = () =>
+      json({ outcome: 'wrong', serverId: null, attemptsLeft: left });
+    await show(PAIRING);
+    fill('pairing-code', 'BBBBBB');
+    fill('pairing-password', 'correct horse');
+    await press('Add this server');
+    expect(error('code')).toBe('No server shows this code. 1 attempt left.');
+    left = 0;
+    pairing = { ...pairing, state: 'ended', attemptsLeft: 0 };
+    await press('Add this server');
+    expect(title()).toBe('This command is over');
+    expect(words()).toContain('Five codes were wrong');
+  });
+
+  it('explains a refusal next to its field, and lets it be corrected', async () => {
+    pairing = { ...pairing, servers: [mine] };
+    const refusals = [
+      ['node_name_taken', 409, 'name', 'Another server has this name.'],
+      ['node_public_address_not_public', 400, 'address', /^Enter the public address/],
+      ['pairing_code_invalid', 400, 'code', /^Type the six letters/],
+    ] as const;
+    let refusal: (typeof refusals)[number] = refusals[0];
+    routes[`POST ${PAIRINGS}/${PAIRING}/accept`] = () =>
+      json({ status: refusal[1], code: refusal[0] }, refusal[1]);
+    await show(PAIRING);
+    fill('pairing-code', 'KTRHXB');
+    fill('pairing-password', 'correct horse');
+    for (refusal of refusals) {
+      await press('Add this server');
+      expect(error(refusal[2])).toMatch(refusal[3]);
+      expect(element().querySelector('.alert')).toBeNull();
+    }
+    // The message goes with the value it was about.
+    fill('pairing-code', 'KTRHXC');
+    await settle();
+    expect(error('code')).toBe('');
+  });
+
+  it('asks which of several servers is the right one, by its code', async () => {
+    pairing = { ...pairing, servers: [stranger, mine] };
+    routes[`POST ${PAIRINGS}/${PAIRING}/code`] = () =>
+      json({ outcome: 'found', serverId: mine.id, attemptsLeft: null });
+    await show(PAIRING);
+    expect(title()).toBe('Two servers present themselves');
+    expect(words()).toContain('198.51.100.7');
+    // Neither can be accepted from here: only the code says which one it is.
+    expect(button('Add this server')).toBeUndefined();
+    fill('pairing-code', 'KTR-HXB');
+    await press('Continue');
+    expect(sent(`${PAIRINGS}/${PAIRING}/code`)).toEqual([{ code: 'KTR-HXB' }]);
+    expect(words()).toContain('Your code designates this one. The others will be refused.');
+    expect(words()).not.toContain('198.51.100.7');
+    expect(element().querySelector<HTMLInputElement>('#pairing-code')?.value).toBe('KTR-HXB');
+    expect(element().querySelector<HTMLInputElement>('#pairing-address')?.value).toBe(
+      '203.0.113.24',
+    );
+  });
+
+  it('refuses a server, then makes another command', async () => {
+    pairing = { ...pairing, servers: [mine] };
+    await show(PAIRING);
+    await press('Refuse');
+    expect(sent(`${PAIRINGS}/${PAIRING}/refuse`)).toHaveLength(1);
+    expect(title()).toBe('This command is over');
+    expect(words()).toContain('Nothing was installed.');
+    await press('Make another command');
+    expect(sent(PAIRINGS)).toHaveLength(1);
+    expect(element().querySelector('pre')?.textContent).toBe(COMMAND);
+  });
+
+  it('follows the installation, where it stopped and how to go on', async () => {
+    const accepted: PairingServer = { ...mine, state: 'confirmed', name: 'web-1' };
+    await show();
+    await becomes({ state: 'confirmed', servers: [{ ...accepted, step: 'caddy' }] });
+    expect(title()).toBe('Installing web-1');
+    expect(words()).toContain('You can close this page');
+    await becomes({ servers: [{ ...accepted, step: 'docker', stopped: true }] });
+    expect(words()).toContain('The installation stopped at Docker');
+    await press('Copy the command');
+    expect(copied).toEqual([COMMAND]);
+
+    routes[`POST ${BASE}/nodes/${NODE}/reachability`] = () =>
+      json({
+        state: 'closed',
+        reason: null,
+        addresses: [{ address: '203.0.113.24', http: 'silent', https: 'silent' }],
+      });
+    await becomes({ servers: [{ ...accepted, step: 'agent', nodeId: NODE }] });
+    expect(events).toContain('joined');
+    expect(title()).toBe('web-1 is ready, but closed to visitors');
+    expect(words()).toContain('Nothing answers from the internet on ports 80 and 443');
+    routes[`POST ${BASE}/nodes/${NODE}/reachability`] = () =>
+      json({
+        state: 'reached',
+        reason: null,
+        addresses: [{ address: '203.0.113.24', http: 'answered', https: 'answered' }],
+      });
+    await press('Check again');
+    expect(title()).toBe('web-1 is ready');
+    expect(button('Deploy an application')?.getAttribute('href')).toBe(`/orgs/${ORG}/new`);
+    // Settled: the page stops asking.
+    const asked = requests.length;
+    vi.advanceTimersByTime(60_000);
+    await settle();
+    expect(requests).toHaveLength(asked);
+  });
+
+  it('comes back to the command it left, without asking for another one', async () => {
+    await show();
+    fixture.destroy();
+    create();
+    await settle();
+    expect(sent(PAIRINGS)).toHaveLength(1);
+    expect(element().querySelector('pre')?.textContent).toBe(COMMAND);
+  });
+
+  it('says after a reload that the command was shown, and offers another', async () => {
+    await show(PAIRING);
+    expect(element().querySelector('pre')).toBeNull();
+    expect(words()).toContain('The command was shown when it was made.');
+    await press('Make another command');
+    // The one nobody ran does not wait for a stranger.
+    expect(sent(`${PAIRINGS}/${PAIRING}/refuse`)).toHaveLength(1);
+    expect(element().querySelector('pre')?.textContent).toBe(COMMAND);
+  });
+
+  it('gives a token where the command cannot be made, and to who asks for one', async () => {
+    build = () => Promise.reject(new Error('no manifest'));
+    await show();
+    expect(events).toEqual(['manual']);
+    expect(sent(PAIRINGS)).toEqual([]);
+  });
+
+  it('says that the servers of the organization are counted, before a command is run', async () => {
+    routes[`POST ${PAIRINGS}`] = () =>
+      json({ status: 409, code: 'quota_exceeded', details: { quota: 'servers' } }, 409);
+    await show();
+    expect(element().querySelector('.alert')?.textContent).toContain(
+      'reached its limit of servers',
+    );
+    expect(element().querySelector('pre')).toBeNull();
+  });
+
+  it('keeps what it shows while the control plane does not answer', async () => {
+    await show();
+    routes[`GET ${PAIRINGS}/${PAIRING}`] = () => json({}, 503);
+    await becomes({});
+    expect(words()).not.toContain('does not answer');
+    await becomes({});
+    expect(words()).toContain('The control plane does not answer. This page keeps asking.');
+    expect(element().querySelector('pre')?.textContent).toBe(COMMAND);
+    routes[`GET ${PAIRINGS}/${PAIRING}`] = () => json(pairing);
+    await becomes({});
+    expect(words()).not.toContain('does not answer');
+  });
+});
