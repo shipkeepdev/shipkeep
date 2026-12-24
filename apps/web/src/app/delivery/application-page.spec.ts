@@ -50,6 +50,18 @@ const application = (id: string, name: string) =>
 const secret = (name: string) => ({ name, version: 1 }) as unknown as SecretMetadata;
 const release = (id: string) => ({ id, number: 1 }) as unknown as Release;
 
+/** A deployment on its way. */
+const RUNNING = {
+  id: '01900000-0000-7000-8000-0000000000d1',
+  releaseId: '01900000-0000-7000-8000-0000000000e1',
+  state: 'starting',
+  trigger: 'manual',
+  actorId: null,
+  startedAt: '2026-11-26T00:00:00.000Z',
+  finishedAt: null,
+  error: null,
+};
+
 /** What the page reads, held until the test answers each request. */
 interface Pending {
   secrets: Deferred<readonly SecretMetadata[]>;
@@ -267,23 +279,25 @@ describe('the application page refresh', () => {
   });
 
   it('keeps following a running deployment every 3 seconds without live events', async () => {
-    const running = [
-      {
-        id: '01900000-0000-7000-8000-0000000000d1',
-        releaseId: '01900000-0000-7000-8000-0000000000e1',
-        state: 'starting',
-        trigger: 'manual',
-        actorId: null,
-        startedAt: '2026-11-26T00:00:00.000Z',
-        finishedAt: null,
-        error: null,
-      },
-    ];
-    const { show, deploymentCalls } = mount({ deployments: () => Promise.resolve(running) });
+    const { show, deploymentCalls } = mount({ deployments: () => Promise.resolve([RUNNING]) });
     show(ENV_A, APP_A);
     await vi.advanceTimersByTimeAsync(0);
     await vi.advanceTimersByTimeAsync(3_000);
     expect(deploymentCalls()).toBe(2);
+  });
+
+  it('keeps the label of its button legible while a deployment runs', async () => {
+    const { show, fixture } = mount({ deployments: () => Promise.resolve([RUNNING]) });
+    show(ENV_A, APP_A);
+    await vi.advanceTimersByTimeAsync(0);
+    fixture.detectChanges();
+    const button = [
+      ...(fixture.nativeElement as HTMLElement).querySelectorAll<HTMLButtonElement>('.btn-primary'),
+    ].find((candidate) => candidate.textContent.includes('Deploying…'));
+    expect(button?.disabled).toBe(true);
+    // The grey text of a disabled button would disappear on this lighter ground.
+    expect(button?.style.background).toBe('rgb(139, 139, 147)');
+    expect(button?.style.color).toBe('rgb(0, 0, 0)');
   });
 
   it('runs one refresh at a time, and one more for the calls made meanwhile', async () => {
