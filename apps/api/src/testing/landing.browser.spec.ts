@@ -178,7 +178,9 @@ describe('landing page in Chromium', () => {
     });
 
     it(`never scrolls sideways on ${landing.path}, from 320 to 1440 px`, async () => {
-      const { page } = await open(landing.path, 320);
+      const { page, problems } = await open(landing.path, 320);
+      // Without its stylesheet the page is as wide as its images: a request that failed says so here.
+      expect(problems).toEqual([]);
       for (const width of WIDTHS) {
         await page.setViewportSize({ width, height: 900 });
         await page.waitForTimeout(100);
