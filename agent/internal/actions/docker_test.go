@@ -533,6 +533,8 @@ func TestFailedPullReportsItsCauseAsAFixedText(t *testing.T) {
 		docker.CauseImageNotFound:       "image not found in the registry",
 		docker.CauseRegistryUnreachable: "registry unreachable from the server",
 		docker.CauseRegistryUntrusted:   "registry certificate not trusted by the server",
+		docker.CauseRegistryRateLimited: "registry pull limit reached",
+		docker.CauseRegistryUnavailable: "registry answered with a server error",
 		docker.CauseDiskFull:            "no space left on the server",
 		// Not a cause this agent lists, or not a code at all: the generic text.
 		"made_up_cause":                  errFailed,

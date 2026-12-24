@@ -355,6 +355,8 @@ describe('the steps of a database (ADR 0038)', () => {
 
   it.each([
     ['pull', { state: 'failed', reason: 'registry_unreachable' }, /could not reach the registry/],
+    ['pull', { state: 'compensated', reason: 'registry_rate_limited' }, /reached the limit/],
+    ['pull', { state: 'compensated', reason: 'registry_unavailable' }, /an error of its own/],
     ['pull', { state: 'failed', reason: 'disk_full' }, /its disk is full/],
     [
       'create',

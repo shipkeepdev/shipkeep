@@ -323,7 +323,7 @@ Five-field cron expression.
 
 **Type:** list of object, at most 20 items.
 
-> Each entry gives the application the connection string of a managed database of its environment. The database must exist and run when you deploy. The application runs on the server of its databases. Once the private network joins your servers, it goes to another one when that server has no room.
+> Each entry gives the application the connection string of a managed database of its environment. The database must exist and run when you deploy. An application goes to the server of its databases when it is first deployed. Once the private network joins your servers, it goes to another one when that server has no room, and stays where it runs when a database moves.
 
 ### `databases[].ref`
 

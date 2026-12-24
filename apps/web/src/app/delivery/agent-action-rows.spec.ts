@@ -256,6 +256,8 @@ describe('agent action rows', () => {
       image_not_found: 'image not found',
       registry_unreachable: 'registry unreachable',
       registry_untrusted: 'registry certificate not trusted',
+      registry_rate_limited: 'registry pull limit reached',
+      registry_unavailable: 'registry error',
       disk_full: 'disk full',
       egress_unguarded: 'egress proxy missing',
     } as const;
@@ -269,6 +271,8 @@ describe('agent action rows', () => {
       'The server could not pull the image: the registry does not have it.',
       'The server could not pull the image: it could not reach the registry.',
       "The server could not pull the image: it does not trust the registry's certificate.",
+      'The server could not pull the image: the registry limits how many pulls it accepts, and this server reached the limit. Wait, then try again.',
+      'The server could not pull the image: the registry answered with an error of its own. Try again in a few minutes.',
       'The server could not pull the image: its disk is full.',
     ])
       expect(FR[sentence], sentence).toMatch(/^Le serveur n'a pas pu récupérer l'image : /);

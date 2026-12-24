@@ -200,6 +200,18 @@ func TestPullNamesItsCauseWithoutTheDaemonText(t *testing.T) {
 		{`failed to copy: write /var/lib/containerd/io.containerd.content.v1.content/ingest/x/data: no space left on device: unexpected EOF`, CauseDiskFull},
 		// And an untrusted certificate is not a registry that cannot be reached.
 		{`Get "https://registry.example.com/v2/": tls: failed to verify certificate: x509: certificate has expired or is not yet valid: connection reset by peer`, CauseRegistryUntrusted},
+		// A pull limit. Docker reports the token service's as "failed to authorize", and nothing was
+		// refused for good: the credentials are not what the reader must check.
+		{`toomanyrequests: You have reached your unauthenticated pull rate limit. https://www.docker.com/increase-rate-limit`, CauseRegistryRateLimited},
+		{`failed to resolve reference "docker.io/acme/app@` + digest + `": unexpected status from HEAD request to https://registry.example.com/v2/acme/app/manifests/` + digest + `: 429 Too Many Requests`, CauseRegistryRateLimited},
+		{`failed to resolve reference "docker.io/acme/app@` + digest + `": failed to authorize: failed to fetch anonymous token: unexpected status from GET request to https://auth.docker.io/token?scope=repository%3Aacme%2Fapp%3Apull&service=registry.docker.io: 429 Too Many Requests`, CauseRegistryRateLimited},
+		// The registry, its token service or its storage answers with an error of its own.
+		{`received unexpected HTTP status: 503 Service Unavailable`, CauseRegistryUnavailable},
+		{`failed to resolve reference "docker.io/acme/app@` + digest + `": unexpected status from HEAD request to https://registry.example.com/v2/acme/app/manifests/` + digest + `: 502 Bad Gateway`, CauseRegistryUnavailable},
+		{`failed to resolve reference "docker.io/acme/app@` + digest + `": failed to authorize: failed to fetch anonymous token: unexpected status from GET request to https://auth.docker.io/token?scope=repository%3Aacme%2Fapp%3Apull&service=registry.docker.io: 504 Gateway Time-out`, CauseRegistryUnavailable},
+		{`failed to copy: httpReadSeeker: failed open: unexpected status code https://registry.example.com/v2/acme/app/blobs/` + digest + `: 520 <none>`, CauseRegistryUnavailable},
+		// A refusal that names a port or a digest in 5xx digits is still a refusal.
+		{`failed to resolve reference "registry.example.com:5000/acme/app@sha256:` + strings.Repeat("5031", 16) + `": unexpected status from HEAD request to https://registry.example.com:5000/v2/acme/app/manifests/sha256:` + strings.Repeat("5031", 16) + `: 403 Forbidden`, CauseRegistryDenied},
 		{`something nobody has seen yet, with https://deploy:sk_test_fake_registry_password@registry.example.com/v2/ in it`, ""},
 		{strings.Repeat("x", 1<<20), ""},
 	}

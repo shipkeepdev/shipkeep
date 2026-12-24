@@ -93,17 +93,11 @@ describe('SPEC 6 scheduler examples', () => {
     });
   });
 
-  it('ranks spread first, then memory ratio, CPU ratio and name', () => {
+  it('ranks memory ratio first, then CPU ratio and name, for a workload that runs nowhere', () => {
     expect(
       placeReplica(request, [
-        node('busy', { reserved: { cpuMillis: 0, memoryBytes: 1 * GiB }, apps: [] }),
-        node('idle', { apps: ['api'] }),
-      ]),
-    ).toEqual({ placed: true, node: 'busy' });
-    expect(
-      placeReplica({ ...request, spread: 'none' }, [
         node('busy', { reserved: { cpuMillis: 0, memoryBytes: 1 * GiB } }),
-        node('idle', { apps: ['api'] }),
+        node('idle', { apps: ['another'] }),
       ]),
     ).toEqual({ placed: true, node: 'idle' });
     expect(
@@ -119,7 +113,7 @@ describe('SPEC 6 scheduler examples', () => {
   });
 
   // Each query crosses the network between two servers, which may be on two continents.
-  it('ranks the server of its databases before a less busy one, and after spread', () => {
+  it('ranks the server of its databases before a less busy one, after spread and the servers that run it', () => {
     const busy = { reserved: { cpuMillis: 3000, memoryBytes: 6 * GiB } };
     expect(placeReplica(request, [node('near', { ...busy, databases: 1 }), node('idle')])).toEqual({
       placed: true,
@@ -144,6 +138,60 @@ describe('SPEC 6 scheduler examples', () => {
     const nodes = [node('near', { ...busy, databases: 1 }), node('idle')];
     expect(placeReplicas(request, 2, nodes).nodes).toEqual(['near', 'idle']);
     expect(placeReplicas({ ...request, spread: 'none' }, 2, nodes).nodes).toEqual(['near', 'near']);
+    // One that runs stays where its domains point, even when its database moved.
+    expect(
+      placeReplica(request, [
+        node('here', { ...busy, apps: ['api'] }),
+        node('near', { databases: 1 }),
+      ]),
+    ).toEqual({ placed: true, node: 'here' });
+  });
+
+  it.each(['node', 'none'] as const)(
+    'replaces a workload on the servers that run it, whatever the others offer (spread: %s)',
+    (spread) => {
+      const wanted = { ...request, spread };
+      const here = node('here', {
+        reserved: { cpuMillis: 0, memoryBytes: 1 * GiB },
+        apps: ['api'],
+      });
+      // One replica stays, or a domain that points at its server would stop answering.
+      expect(placeReplica(wanted, [here, node('idle')])).toEqual({ placed: true, node: 'here' });
+      expect(placeReplicas(wanted, 1, [here, node('idle')]).nodes).toEqual(['here']);
+      // Each server that runs it keeps one, before any other server gets one.
+      const there = node('there', {
+        reserved: { cpuMillis: 0, memoryBytes: 1 * GiB },
+        apps: ['api'],
+      });
+      expect(placeReplicas(wanted, 3, [here, node('idle'), there]).nodes).toEqual([
+        'here',
+        'there',
+        'idle',
+      ]);
+      // It moves when its server cannot take it.
+      expect(placeReplica(wanted, [{ ...here, status: 'down' }, node('idle')])).toEqual({
+        placed: true,
+        node: 'idle',
+      });
+    },
+  );
+
+  it('starts a stopped workload again on the servers that served it last', () => {
+    const last = node('last', { reserved: { cpuMillis: 0, memoryBytes: GiB }, servedLast: true });
+    expect(placeReplicas(request, 2, [node('idle'), last]).nodes).toEqual(['last', 'idle']);
+    expect(placeReplica(request, [node('idle'), { ...last, status: 'down' }])).toEqual({
+      placed: true,
+      node: 'idle',
+    });
+  });
+
+  it('spreads the replicas a workload gains, or packs them where there is most room', () => {
+    const nodes = [
+      node('here', { apps: ['api'] }),
+      node('busy', { reserved: { cpuMillis: 0, memoryBytes: 1.5 * GiB } }),
+    ];
+    expect(placeReplicas(request, 2, nodes).nodes).toEqual(['here', 'busy']);
+    expect(placeReplicas({ ...request, spread: 'none' }, 2, nodes).nodes).toEqual(['here', 'here']);
   });
 
   it('spreads replicas, accounts for each placement and reports what does not fit', () => {
@@ -285,12 +333,10 @@ describe('SPEC 6 scheduler properties', () => {
       }
       const chosen = nodes.find((candidate) => candidate.name === decision.node);
       expect(chosen && fits(wanted, chosen), `seed ${String(seed)}`).toBe(true);
-      if (wanted.spread === 'node' && fitting.some((candidate) => !candidate.apps.includes('api')))
-        expect(chosen?.apps.includes('api'), `seed ${String(seed)}`).toBe(false);
+      if (fitting.some((candidate) => candidate.apps.includes('api')))
+        expect(chosen?.apps.includes('api'), `seed ${String(seed)}`).toBe(true);
       const alike = fitting.filter(
-        (candidate) =>
-          wanted.spread === 'none' ||
-          candidate.apps.includes('api') === chosen?.apps.includes('api'),
+        (candidate) => candidate.apps.includes('api') === chosen?.apps.includes('api'),
       );
       expect(chosen?.databases ?? 0, `seed ${String(seed)}`).toBe(
         Math.max(...alike.map((candidate) => candidate.databases ?? 0)),

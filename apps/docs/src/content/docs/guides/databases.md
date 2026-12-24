@@ -76,7 +76,13 @@ MariaDB uses `mysql://` too. The **Connection** section of the database's page h
 - Nobody on the internet: no port is open. Your own computer does not reach it either.
 - Not the applications of another environment.
 
-An application runs on the server of its databases, since each query to another server crosses the network between them. When that server has no room, the deployment fails and says why, unless your servers are joined by the [private network](/concepts/overview/#private-network-between-servers): the application then runs on another server and reaches its databases from there. Several replicas are still spread over your servers, so that one server lost does not stop them all.
+An application runs on the server of its databases, since each query to another server crosses the network between them. When that server has no room, the deployment fails and says why.
+
+Once your servers are joined by the [private network](/concepts/overview/#private-network-between-servers), an application can also run on another server and reach its databases from there:
+
+- when the server of its databases has no room;
+- when it has several replicas, which are spread over your servers;
+- when a database moves: the application stays where its domain points. To bring it closer, name the database's server under **Placement**, deploy, then point the domain at that server.
 
 Shipkeep opens no terminal in a database yet. To run SQL by hand, open the **Terminal** of an application that uses the database and has a client in its image, such as `psql "$DATABASE_URL"`.
 

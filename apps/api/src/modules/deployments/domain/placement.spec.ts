@@ -341,7 +341,7 @@ describe('nodeLoads', () => {
       placeReplicas(request, 1, schedulableNodes([oneCore], nodeLoads(serving), NOW)).unplaced,
     ).toBe(1);
     const freed = nodeLoads(serving, { applicationId: 'app-a', releaseId: 'release-2' });
-    // The application still counts on the node, for spread.
+    // The application still counts on the node: its next release stays there.
     expect(freed.get('id-edge-1')).toEqual({
       cpuMillis: 0,
       memoryBytes: 0,
