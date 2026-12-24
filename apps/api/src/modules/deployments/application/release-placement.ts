@@ -1,7 +1,9 @@
 import type { ShipkeepConfig } from '@shipkeep/config-schema';
 import {
+  awaitedServers,
   CPU_OVERCOMMIT,
   isDomainError,
+  leftServers,
   type PlacementRejection,
   type PlacementRequest,
   placeReplicas,
@@ -38,6 +40,8 @@ export interface Servers {
   readonly nodes: readonly NodeView[];
   readonly load: ReadonlyMap<string, NodeLoad>;
   readonly now: Date;
+  /** Since when the control plane has listened to their agents (observedStatus). */
+  readonly listeningSince?: Date | undefined;
 }
 
 /** A database that is about to move, as it will be. */
@@ -49,9 +53,14 @@ export interface MovedDatabase {
 }
 
 /** A server for each replica, or why there is none. */
-export type ReleasePlacement =
+export type ReleasePlacement = {
+  /** The servers to hear from first, by name: quiet for a moment, they may well be the ones. */
+  readonly awaited: readonly string[];
+} & (
   | {
       readonly nodes: readonly NodeView[];
+      /** Why the servers that ran it, and no longer do, could not keep it: by server id. */
+      readonly left: Readonly<Record<string, PlacementRejection>>;
       readonly resources: PlacementRequest['resources'];
       readonly networks: ReadonlyMap<string, ServerNetwork>;
     }
@@ -59,7 +68,8 @@ export type ReleasePlacement =
       readonly failure: string;
       /** By server name, when servers refused it. */
       readonly rejections: Readonly<Record<string, PlacementRejection>>;
-    };
+    }
+);
 
 /**
  * Where the replicas of a release go (SPEC 6): for its deployment, and to tell beforehand whether
@@ -71,7 +81,7 @@ export async function placeRelease(
   application: Omit<PipelineApplication, 'name' | 'repository'>,
   config: ShipkeepConfig,
   replicas: number,
-  { nodes, load, now }: Servers,
+  { nodes, load, now, listeningSince }: Servers,
   moved?: MovedDatabase,
 ): Promise<ReleasePlacement> {
   // Where the environment's replicas run on its routed network, each takes one of its
@@ -94,7 +104,7 @@ export async function placeRelease(
     database === moved?.database ? moved.routed : routes.has(database.allocationId);
   // The data decides the server: only the one that stores every volume there is.
   const named = namedVolumes(config, await volumes.of(application.id));
-  const scheduler = schedulableNodes([...nodes], load, now).map((schedulable) => {
+  const scheduler = schedulableNodes([...nodes], load, now, listeningSince).map((schedulable) => {
     const node = byName.get(schedulable.name);
     if (!node) return schedulable;
     const network = networks.get(node.id);
@@ -117,16 +127,24 @@ export async function placeRelease(
         databasesRefusal(databases, routed, rejections, explain) ??
         volumesRefusal(named, rejections, explain),
     );
-    if ('failure' in placed) return placed;
+    const awaited = awaitedServers(request, replicas, scheduler);
+    if ('failure' in placed) return { ...placed, awaited };
     return {
+      awaited,
       nodes: placed.nodes.flatMap((name) => byName.get(name) ?? []),
+      left: Object.fromEntries(
+        Object.entries(leftServers(request, scheduler, placed.nodes)).flatMap(([name, why]) => {
+          const node = byName.get(name);
+          return node ? [[node.id, why]] : [];
+        }),
+      ),
       resources: request.resources,
       networks,
     };
   } catch (error: unknown) {
     // Same rule as for the planner: a release that cannot be scheduled fails, it is not retried.
     if (!isDomainError(error)) throw error;
-    return { failure: error.message, rejections: {} };
+    return { awaited: [], failure: error.message, rejections: {} };
   }
 }
 

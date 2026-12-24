@@ -17,42 +17,60 @@ import type {
   InstallationChange,
   InstallationRead,
   PushEvent,
-  RecordedInstallation,
 } from '../domain/github-webhook';
 
-/** A manifest flow under way: the hashed state GitHub brings back, and who started it. */
+/** A manifest flow under way: the hashed state GitHub brings back, and who started it. Each owner has one. */
 export interface GithubAppFlow {
   readonly stateHash: Uint8Array;
   readonly userId: string;
   readonly expiresAt: Date;
-  /** The App it replaces, whose name the owner typed; null for a first App. */
+  /** The App it replaces, whose name the owner typed; null for one more App. */
   readonly replacesAppId: number | null;
+}
+
+/** An installation in place, not removed, of one of the organization's Apps (ADR 0042). */
+export interface GithubAppInstallation {
+  readonly installationId: number;
+  /** The App it is of: the only one whose key opens it. */
+  readonly appId: number;
+  readonly accountLogin: string;
+  readonly accountType: 'User' | 'Organization';
+  readonly repositorySelection: 'all' | 'selected';
+  readonly suspended: boolean;
+}
+
+/** An App whose credentials are gone, and its installations in place until then. */
+export interface RemovedGithubApp extends GithubAppMetadata {
+  readonly installations: readonly number[];
 }
 
 /** The App a flow stored, and what it replaced. */
 export interface StoredGithubApp {
   readonly app: GithubAppMetadata;
-  /** The App replaced, whose credentials are gone, and its installations in place until then. */
-  readonly replaced: (GithubAppMetadata & { readonly installations: readonly number[] }) | null;
+  readonly replaced: RemovedGithubApp | null;
 }
 
 export const GITHUB_APP_STORE = Symbol('GithubAppStore');
 /** Every method runs inside `runTenant` for the organization. */
 export interface GithubAppStore {
   organizationSlug(organizationId: string): Promise<string>;
-  find(organizationId: string): Promise<GithubAppMetadata | undefined>;
-  /** Starts a flow, replacing one under way. */
+  /** The organization's Apps, oldest first. */
+  apps(organizationId: string): Promise<GithubAppMetadata[]>;
+  /** The installations GitHub reported of these Apps, suspended ones included, oldest first. */
+  installations(organizationId: string): Promise<GithubAppInstallation[]>;
+  /** Starts a flow, replacing the one this owner had under way. */
   startFlow(organizationId: string, flow: GithubAppFlow): Promise<void>;
-  flow(organizationId: string): Promise<GithubAppFlow | undefined>;
-  /** The App's identifier and decrypted private key, or undefined without an App. */
-  credentials(organizationId: string): Promise<{ appId: number; privateKey: Secret } | undefined>;
-  /** The installations GitHub reported and did not suspend, oldest first. */
-  activeInstallations(organizationId: string): Promise<number[]>;
+  flow(organizationId: string, userId: string): Promise<GithubAppFlow | undefined>;
+  /** An App's identifier and decrypted private key, or undefined without that App. */
+  credentials(
+    organizationId: string,
+    appId: number,
+  ): Promise<{ appId: number; privateKey: Secret } | undefined>;
   /**
    * Stores the App and ends its flow, if that flow is still the one whose state hashes to
    * `stateHash`; undefined otherwise. The store encrypts the App's secrets. A flow that replaces
-   * an App deletes it first, its encrypted credentials with it, and marks its installations
-   * removed: GitHub gives the new App installations of its own.
+   * an App removes it first, as `remove` does: GitHub gives the new App installations of its own.
+   * Refused when the organization would have more than `MAX_GITHUB_APPS`.
    */
   create(
     organizationId: string,
@@ -61,13 +79,18 @@ export interface GithubAppStore {
     createdBy: string,
     now: Date,
   ): Promise<StoredGithubApp | undefined>;
+  /**
+   * Deletes an App, its encrypted credentials with it, and marks its installations removed;
+   * undefined without that App. The database allows it once a confirmation of it was spent.
+   */
+  remove(organizationId: string, appId: number, now: Date): Promise<RemovedGithubApp | undefined>;
 }
 
 export const GITHUB_WEBHOOK_STORE = Symbol('GithubWebhookStore');
 /** Every method runs inside `runTenant` for the organization. */
 export interface GithubWebhookStore {
-  /** The App's identifier and decrypted webhook secret, or undefined without an App. */
-  webhookSecret(organizationId: string): Promise<{ appId: number; secret: Secret } | undefined>;
+  /** Each App's identifier and decrypted webhook secret: none without an App. */
+  webhookSecrets(organizationId: string): Promise<{ appId: number; secret: Secret }[]>;
   /**
    * Records a delivery; false when its identifier or its body was recorded before. Deliveries
    * older than the retention are forgotten on the way.
@@ -79,29 +102,39 @@ export interface GithubWebhookStore {
     now: Date,
   ): Promise<boolean>;
   /**
-   * The identifier of the organization's App, which stays its App until the transaction ends: a
-   * replacement waits. What an App sent or was asked is then never recorded under another (#844).
+   * Whether the App is the organization's, which it stays until the transaction ends: a replacement
+   * or a removal waits. What an App sent or was asked is then never recorded once it is gone (#844).
    */
-  holdApp(organizationId: string): Promise<number | undefined>;
+  holdApp(organizationId: string, appId: number): Promise<boolean>;
   /**
-   * What is recorded of an installation, under the lock `applyInstallation` takes, until the
-   * transaction ends.
+   * The App an installation is recorded for: null once that App is gone, undefined when nothing is
+   * recorded. An App speaks for no installation of another one (ADR 0042).
    */
-  lockInstallation(
-    organizationId: string,
-    installationId: number,
-  ): Promise<RecordedInstallation | undefined>;
+  appOf(organizationId: string, installationId: number): Promise<number | null | undefined>;
   /**
-   * Applies an installation change under a lock per installation, inside the delivery's
-   * transaction, recording an installation it did not know; a removal leaves a tombstone, even of
-   * one never recorded. False when `changeApplies` refuses the change: older, the same time and
-   * not more restrictive, or aimed at a tombstone.
+   * Applies an installation change an App reported, under a lock per installation, inside the
+   * delivery's transaction, recording an installation it did not know as that App's; a removal
+   * leaves a tombstone, even of one never recorded. False when `changeApplies` refuses the change:
+   * older, the same time and not more restrictive, or aimed at a tombstone. False too when the
+   * installation is recorded for another App.
    */
   applyInstallation(
     organizationId: string,
+    appId: number,
     change: InstallationChange,
     now: Date,
   ): Promise<boolean>;
+  /**
+   * Applies what GitHub itself answered an App about an installation, under the same lock, and
+   * returns the change it made, or undefined when it says nothing new. GitHub answers an App about
+   * its own installations only: whatever another App had said of this one is replaced.
+   */
+  applyRead(
+    organizationId: string,
+    appId: number,
+    read: InstallationRead,
+    now: Date,
+  ): Promise<InstallationChange | undefined>;
 }
 
 export const GITHUB_PUSHES = Symbol('GithubPushes');
@@ -114,7 +147,7 @@ export interface GithubPushes {
 }
 
 export const GITHUB_API = Symbol('GithubApi');
-/** GitHub's REST API, as the organization's App (ADR 0031). */
+/** GitHub's REST API, as an App of the organization (ADR 0031). */
 export interface GithubApi {
   appJwt(appId: number, privateKey: Secret, now: Date): Secret;
   /**

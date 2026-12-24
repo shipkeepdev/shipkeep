@@ -174,11 +174,12 @@ describe('deploying a repository in Chromium', () => {
     await owner.waitForURL(`**/integrations?connected=github`);
     const work = fixture.app.get(PrismaUnitOfWork);
     const now = new Date();
-    await work.runTenant(organizationId, () =>
+    await work.runTenant(organizationId, async () =>
       work.client.githubInstallation.create({
         data: {
           organizationId,
           installationId: 31n,
+          appId: (await work.client.githubApp.findFirstOrThrow()).appId,
           accountLogin: 'acme-corp',
           accountType: 'Organization',
           repositorySelection: 'all',

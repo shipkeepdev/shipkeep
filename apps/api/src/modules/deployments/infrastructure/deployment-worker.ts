@@ -26,6 +26,7 @@ export class DeploymentWorker implements OnModuleDestroy {
   ) {}
 
   async start(): Promise<void> {
+    this.pipeline.listening(new Date());
     await this.jobs.work<unknown>(
       DEPLOYMENT_QUEUE,
       { batchSize: 1, pollingIntervalSeconds: 2 },

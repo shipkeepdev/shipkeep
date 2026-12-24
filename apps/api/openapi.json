@@ -8646,6 +8646,72 @@
         ]
       }
     },
+    "/api/v1/organizations/{organizationId}/github-app/{appId}/remove": {
+      "post": {
+        "operationId": "removeGithubApp",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "appId",
+            "required": true,
+            "in": "path",
+            "description": "The App’s identifier on GitHub.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "description": "Exact API origin.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Shipkeep-CSRF",
+            "in": "header",
+            "description": "Session-bound CSRF proof.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemoveGithubAppDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "git"
+        ]
+      }
+    },
     "/api/v1/webhooks/github/{organizationId}": {
       "post": {
         "operationId": "receiveGithubWebhook",
@@ -13074,6 +13140,7 @@
               "volume.restore",
               "backup_target.delete",
               "github_app.replace",
+              "github_app.remove",
               "organization.delete"
             ]
           },
@@ -16224,6 +16291,10 @@
           "branch": {
             "type": "string"
           },
+          "installationId": {
+            "type": "integer",
+            "description": "The GitHub App’s installation it is reached through, in place or gone."
+          },
           "connected": {
             "type": "boolean",
             "description": "False when its installation is gone: it keeps running, and is connected again to deploy from its repository."
@@ -16238,6 +16309,7 @@
           "environmentName",
           "repository",
           "branch",
+          "installationId",
           "connected"
         ]
       },
@@ -17855,80 +17927,6 @@
           "createdAt"
         ]
       },
-      "GithubAppStatusDto": {
-        "type": "object",
-        "properties": {
-          "app": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/GithubAppDto"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": [
-          "app"
-        ]
-      },
-      "StartGithubAppDto": {
-        "type": "object",
-        "properties": {
-          "owner": {
-            "type": "string",
-            "enum": [
-              "user",
-              "organization"
-            ],
-            "description": "Create the App on the owner’s own GitHub account, or on a GitHub organization."
-          },
-          "githubOrganization": {
-            "type": "string",
-            "description": "The GitHub organization, when `owner` is `organization`.",
-            "maxLength": 39
-          },
-          "confirmation": {
-            "type": "string",
-            "maxLength": 2048,
-            "description": "Confirmation token for `github_app.replace` on the App in place (SPEC 3.6): the App GitHub creates then replaces it. Needed when the organization has an App."
-          }
-        },
-        "required": [
-          "owner"
-        ]
-      },
-      "GithubAppCreationDto": {
-        "type": "object",
-        "properties": {
-          "url": {
-            "type": "string",
-            "description": "Where the browser posts the manifest, as the `manifest` field."
-          },
-          "manifest": {
-            "type": "string",
-            "description": "The App’s manifest, as JSON."
-          }
-        },
-        "required": [
-          "url",
-          "manifest"
-        ]
-      },
-      "CheckGithubInstallationDto": {
-        "type": "object",
-        "properties": {
-          "installationId": {
-            "type": "integer",
-            "minimum": 1,
-            "description": "The `installation_id` GitHub sent the browser back with: GitHub is asked for it."
-          }
-        },
-        "required": [
-          "installationId"
-        ]
-      },
       "GithubInstallationDto": {
         "type": "object",
         "properties": {
@@ -17964,6 +17962,137 @@
           "accountType",
           "repositorySelection",
           "suspended"
+        ]
+      },
+      "InstalledGithubAppDto": {
+        "type": "object",
+        "properties": {
+          "appId": {
+            "type": "integer"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "ownerLogin": {
+            "type": "string",
+            "description": "The GitHub account the App belongs to."
+          },
+          "url": {
+            "type": "string",
+            "description": "The App’s page on GitHub."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "installations": {
+            "description": "Oldest first.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GithubInstallationDto"
+            }
+          }
+        },
+        "required": [
+          "appId",
+          "slug",
+          "name",
+          "ownerLogin",
+          "url",
+          "createdAt",
+          "installations"
+        ]
+      },
+      "GithubAppStatusDto": {
+        "type": "object",
+        "properties": {
+          "app": {
+            "deprecated": true,
+            "description": "The oldest App, from when an organization had one only. Read `apps`.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GithubAppDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "apps": {
+            "description": "The organization’s Apps, oldest first: one for each GitHub account, at most 10.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InstalledGithubAppDto"
+            }
+          }
+        },
+        "required": [
+          "app",
+          "apps"
+        ]
+      },
+      "StartGithubAppDto": {
+        "type": "object",
+        "properties": {
+          "owner": {
+            "type": "string",
+            "enum": [
+              "user",
+              "organization"
+            ],
+            "description": "Create the App on the owner’s own GitHub account, or on a GitHub organization."
+          },
+          "githubOrganization": {
+            "type": "string",
+            "description": "The GitHub organization, when `owner` is `organization`.",
+            "maxLength": 39
+          },
+          "replacesAppId": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The App in place that the new one replaces, with its `confirmation`. Without it, the new App comes beside the others."
+          },
+          "confirmation": {
+            "type": "string",
+            "maxLength": 2048,
+            "description": "Confirmation token for `github_app.replace` on that App (SPEC 3.6). Needed with `replacesAppId`."
+          }
+        },
+        "required": [
+          "owner"
+        ]
+      },
+      "GithubAppCreationDto": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "Where the browser posts the manifest, as the `manifest` field."
+          },
+          "manifest": {
+            "type": "string",
+            "description": "The App’s manifest, as JSON."
+          }
+        },
+        "required": [
+          "url",
+          "manifest"
+        ]
+      },
+      "CheckGithubInstallationDto": {
+        "type": "object",
+        "properties": {
+          "installationId": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The `installation_id` GitHub sent the browser back with: GitHub is asked for it."
+          }
+        },
+        "required": [
+          "installationId"
         ]
       },
       "CompleteGithubAppDto": {
@@ -18028,6 +18157,19 @@
           "url",
           "createdAt",
           "replaced"
+        ]
+      },
+      "RemoveGithubAppDto": {
+        "type": "object",
+        "properties": {
+          "confirmation": {
+            "type": "string",
+            "maxLength": 2048,
+            "description": "Confirmation token for `github_app.remove` on this App (SPEC 3.6)."
+          }
+        },
+        "required": [
+          "confirmation"
         ]
       },
       "SecretDto": {

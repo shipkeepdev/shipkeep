@@ -2,12 +2,15 @@ import { InvalidInputError } from '@shipkeep/domain';
 
 import {
   assertNodeName,
+  HEARTBEAT_EVERY_MS,
   nodeNameFromHostname,
   nodeSpiffeId,
   observedStatus,
   parseNodeSpiffeId,
+  RECORD_HEARTBEAT_AFTER_MS,
   sanitizeFacts,
   statusAfterHeartbeat,
+  SUSPECT_AFTER_MS,
 } from './node';
 
 describe('node names', () => {
@@ -88,6 +91,22 @@ describe('node liveness', () => {
     expect(observedStatus({ status: 'ready', lastHeartbeatAt: null }, now)).toBe('down');
     // A clock skewed into the future never makes a node look healthier than ready.
     expect(observedStatus({ status: 'ready', lastHeartbeatAt: ago(-5_000) }, now)).toBe('ready');
+  });
+
+  it('calls no node down before it has listened for as long', () => {
+    const quiet = { status: 'ready', lastHeartbeatAt: ago(600_000) } as const;
+    expect(observedStatus(quiet, now, ago(59_999))).toBe('suspect');
+    expect(observedStatus(quiet, now, ago(60_000))).toBe('down');
+    expect(observedStatus({ ...quiet, lastHeartbeatAt: null }, now, ago(1_000))).toBe('suspect');
+    expect(observedStatus({ ...quiet, lastHeartbeatAt: ago(5_000) }, now, ago(1_000))).toBe(
+      'ready',
+    );
+    expect(observedStatus({ ...quiet, status: 'down' }, now, ago(1_000))).toBe('down');
+  });
+
+  it('records heartbeats often enough that one may be missed', () => {
+    // Recorded on the first heartbeat past the threshold: at most one interval later.
+    expect(RECORD_HEARTBEAT_AFTER_MS + HEARTBEAT_EVERY_MS).toBeLessThan(SUSPECT_AFTER_MS);
   });
 
   it('keeps other stored statuses as they are', () => {

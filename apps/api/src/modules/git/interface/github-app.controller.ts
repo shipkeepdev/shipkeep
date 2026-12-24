@@ -1,5 +1,11 @@
 import { Body, Controller, Get, HttpCode, Param, Post, Req } from '@nestjs/common';
-import { ApiCookieAuth, ApiCreatedResponse, ApiOkResponse, ApiTags } from '@nestjs/swagger';
+import {
+  ApiCookieAuth,
+  ApiCreatedResponse,
+  ApiNoContentResponse,
+  ApiOkResponse,
+  ApiTags,
+} from '@nestjs/swagger';
 import { Secret } from '@shipkeep/domain';
 
 import { AllowApiToken } from '../../identity/interface/api-token-access';
@@ -17,20 +23,23 @@ import {
   ConnectedGithubAppDto,
   connectedGithubAppDto,
   GithubAppCreationDto,
-  githubAppDto,
+  GithubAppPathDto,
+  githubAppStatusDto,
   GithubAppStatusDto,
   GithubInstallationDto,
   githubInstallationDto,
   GithubRepositoriesDto,
   GitOrganizationPathDto,
+  RemoveGithubAppDto,
   StartGithubAppDto,
 } from './github-app.dto';
 
 const APP = ':organizationId/github-app';
 
 /**
- * An organization's GitHub App (ADR 0031). Creating it, replacing it and coming back from its
- * installation are browser flows of an owner, so they take a session only, never an API token.
+ * An organization's GitHub Apps (ADR 0031, ADR 0042). Creating one, replacing it, removing it and
+ * coming back from its installation are browser flows of an owner, so they take a session only,
+ * never an API token.
  */
 @ApiTags('git')
 @ApiCookieAuth('session')
@@ -62,8 +71,7 @@ export class GithubAppController {
     @Req() request: IdentityRequest,
     @Param() path: GitOrganizationPathDto,
   ): Promise<GithubAppStatusDto> {
-    const app = await this.apps.find(resourceContext(request), path.organizationId);
-    return { app: app ? githubAppDto(app) : null };
+    return githubAppStatusDto(await this.apps.list(resourceContext(request), path.organizationId));
   }
 
   @Post(`${APP}/manifests`)
@@ -78,7 +86,10 @@ export class GithubAppController {
   ): Promise<GithubAppCreationDto> {
     return this.apps.start(resourceContext(request), path.organizationId, {
       githubOrganization: body.owner === 'organization' ? body.githubOrganization : undefined,
-      confirmation: body.confirmation === undefined ? undefined : new Secret(body.confirmation),
+      replaces:
+        body.confirmation === undefined || body.replacesAppId === undefined
+          ? undefined
+          : { appId: body.replacesAppId, confirmation: new Secret(body.confirmation) },
     });
   }
 
@@ -120,6 +131,25 @@ export class GithubAppController {
         code: body.code,
         state: body.state,
       }),
+    );
+  }
+
+  /** Erases the App's key and secrets here, with its name typed; it stays on GitHub. */
+  @Post(`${APP}/:appId/remove`)
+  @HttpCode(204)
+  @RequireTenant('integration.manage', 'organization')
+  @SessionHeaders()
+  @ApiNoContentResponse()
+  async removeGithubApp(
+    @Req() request: IdentityRequest,
+    @Param() path: GithubAppPathDto,
+    @Body() body: RemoveGithubAppDto,
+  ): Promise<void> {
+    await this.apps.remove(
+      resourceContext(request),
+      path.organizationId,
+      Number(path.appId),
+      new Secret(body.confirmation),
     );
   }
 }

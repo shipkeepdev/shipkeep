@@ -449,6 +449,30 @@ describe('organization export against PostgreSQL', () => {
     for (const line of byType('secret')) expect(Object.keys(line)).not.toContain('value');
   });
 
+  it('names each GitHub App by its identifier, one page after the other (ADR 0042)', async () => {
+    await admin.query(
+      `INSERT INTO github_apps (organization_id, app_id, slug, name, owner_login, client_id,
+         private_key_enc, webhook_secret_enc, client_secret_enc, created_at)
+       SELECT $1, app_id, 'shipkeep-export-' || app_id, 'Shipkeep export', 'acme-corp',
+         'Iv23liFakeClient', '\\x00', '\\x00', '\\x00', now()
+       FROM unnest(ARRAY[990, 7201, 7202]::bigint[]) AS app_id`,
+      [fixture.organizationId],
+    );
+    const store = fixture.app.get<OrganizationExportStore>(ORGANIZATION_EXPORT_STORE);
+    const page = async (after: string | undefined, limit: number) =>
+      (await store.page(fixture.organizationId, 'github_app', after, limit)).map(({ id }) => id);
+    try {
+      // In the order of the identifiers, not of their text.
+      expect(await page(undefined, 1)).toEqual(['990']);
+      expect(await page('990', 2)).toEqual(['7201', '7202']);
+      expect(await page('7202', 2)).toEqual([]);
+    } finally {
+      await admin.query('DELETE FROM github_apps WHERE organization_id = $1', [
+        fixture.organizationId,
+      ]);
+    }
+  });
+
   it('allows one export an hour, and audits each', async () => {
     const again = await exportAs('owner').expect(429);
     expect(Number(again.headers['retry-after'])).toBeGreaterThan(3500);

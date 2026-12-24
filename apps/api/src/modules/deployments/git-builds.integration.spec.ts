@@ -120,8 +120,9 @@ describe('deployments built from a repository', () => {
     await fixture.post(`${fixture.root}/github-app`, 'owner', { code: 'c', state }).expect(201);
     await admin.query(
       `INSERT INTO github_installations (organization_id, installation_id, account_login, account_type,
-         repository_selection, suspended_at, created_at, updated_at)
-       VALUES ($1, 41, 'acme-corp', 'Organization', 'selected', NULL, now(), now())`,
+         repository_selection, suspended_at, created_at, updated_at, app_id)
+       SELECT $1, 41, 'acme-corp', 'Organization', 'selected', NULL, now(), now(), app_id
+       FROM github_apps WHERE organization_id = $1`,
       [fixture.organizationId],
     );
     nodeId = await enrollTestNode(fixture, {

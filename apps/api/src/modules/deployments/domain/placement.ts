@@ -76,6 +76,7 @@ export function schedulableNodes(
   nodes: readonly NodeView[],
   load: ReadonlyMap<string, NodeLoad>,
   now: Date,
+  listeningSince?: Date,
 ): SchedulableNode[] {
   // A machine that runs the control plane alone never takes an application (ADR 0028).
   return nodes
@@ -95,6 +96,7 @@ export function schedulableNodes(
             lastHeartbeatAt: node.lastHeartbeatAt,
           },
           now,
+          listeningSince,
         ),
         architecture:
           typeof node.facts['architecture'] === 'string' ? node.facts['architecture'] : '',

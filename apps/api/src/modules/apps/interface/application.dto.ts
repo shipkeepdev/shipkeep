@@ -261,6 +261,11 @@ export class RepositoryConnectionDto {
   @ApiProperty({ description: '`owner/name`.' }) repository!: string;
   @ApiProperty() branch!: string;
   @ApiProperty({
+    type: 'integer',
+    description: 'The GitHub App’s installation it is reached through, in place or gone.',
+  })
+  installationId!: number;
+  @ApiProperty({
     description:
       'False when its installation is gone: it keeps running, and is connected again to deploy from its repository.',
   })

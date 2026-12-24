@@ -1,4 +1,5 @@
 import { Inject, Injectable, ServiceUnavailableException } from '@nestjs/common';
+import { ConflictError, type Secret } from '@shipkeep/domain';
 
 import { AccountMutationAuthority } from '../../identity/application/account-mutation-authority';
 import { type ResourceSecurityContext as SecurityContext } from '../../identity/application/resource-security-context';
@@ -17,7 +18,7 @@ import {
 /** How long an organization's list is reused: each listing costs GitHub several calls. */
 const CACHE_MS = 60_000;
 
-/** The repositories an organization's App reaches, and what the listing could not reach. */
+/** The repositories an organization's Apps reach, and what the listing could not reach. */
 export interface RepositoryListing {
   readonly repositories: GithubRepository[];
   /** True when the listing stopped at its bound with pages or installations left. */
@@ -27,9 +28,11 @@ export interface RepositoryListing {
 }
 
 /**
- * The repositories an organization's App can reach, for choosing an application's source
- * (ADR 0031). Each installation is asked with a token that reads metadata only, revoked once
- * read; an installation GitHub does not answer for is reported, not fatal, unless none answers.
+ * The repositories an organization's Apps can reach, for choosing an application's source
+ * (ADR 0031). Each installation is asked with a token of its own App that reads metadata only,
+ * revoked once read. An installation GitHub does not answer for, or whose App can no longer be
+ * used, is reported, not fatal, unless none answers. A repository that several installations reach
+ * is listed once, through the first.
  * A listing is reused for a minute while the installations stay the same. Nothing changes here,
  * so nothing is audited.
  */
@@ -61,33 +64,39 @@ export class GithubRepositories {
       context,
       async () => {
         await this.access.require(context.userId, 'organization.read', scope);
-        return this.transaction.runTenant(organizationId, async () => ({
-          app: await this.store.credentials(organizationId),
-          installations: await this.store.activeInstallations(organizationId),
-        }));
+        return this.transaction.runTenant(organizationId, async () => {
+          const installations = (await this.store.installations(organizationId)).filter(
+            ({ suspended }) => !suspended,
+          );
+          return { installations, keys: await this.keys(organizationId, installations) };
+        });
       },
       { permission: 'organization.read', target: scope },
     );
-    // Without an App there is nothing to list, as `GET …/github-app` answers `{app: null}`.
-    if (!found.app) return { repositories: [], truncated: false, unreachable: [] };
     // An installation added or removed since is a new listing.
-    const key = `${organizationId}:${found.installations.join(',')}`;
+    const key = `${organizationId}:${found.installations.map((each) => each.installationId).join(',')}`;
     const cached = this.cache.get(key);
     if (cached && now.getTime() - cached.at < CACHE_MS) return cached.listing;
-    const app = found.app;
     // GitHub is asked outside any transaction: the answers take their time.
-    const repositories: GithubRepository[] = [];
+    const repositories = new Map<number, GithubRepository>();
     const unreachable: number[] = [];
+    let unusable: ConflictError | undefined;
     let truncated = false;
-    for (const [index, installationId] of found.installations.entries()) {
-      const room = MAX_LISTED_REPOSITORIES - repositories.length;
+    for (const { installationId, appId } of found.installations) {
+      const room = MAX_LISTED_REPOSITORIES - repositories.size;
       if (room <= 0) {
-        truncated = index < found.installations.length;
+        truncated = true;
         break;
+      }
+      const privateKey = found.keys.get(appId);
+      if (!privateKey || privateKey instanceof ConflictError) {
+        unusable ??= privateKey;
+        unreachable.push(installationId);
+        continue;
       }
       try {
         // A JWT for each installation: it lasts nine minutes, a long listing may not.
-        const jwt = this.github.appJwt(app.appId, app.privateKey, new Date());
+        const jwt = this.github.appJwt(appId, privateKey, new Date());
         const minted = await this.github.installationToken(jwt, installationId, {
           permissions: { metadata: 'read' },
         });
@@ -96,7 +105,8 @@ export class GithubRepositories {
         const { token } = minted;
         try {
           const page = await this.github.repositories(token, installationId, room);
-          repositories.push(...page.repositories);
+          for (const repository of page.repositories)
+            if (!repositories.has(repository.id)) repositories.set(repository.id, repository);
           truncated ||= page.truncated;
         } finally {
           await this.github.revoke(token);
@@ -108,12 +118,35 @@ export class GithubRepositories {
       }
     }
     if (found.installations.length > 0 && unreachable.length === found.installations.length)
-      throw new ServiceUnavailableException('GitHub could not be reached. Try again in a moment.');
-    repositories.sort((a, b) => a.fullName.localeCompare(b.fullName));
-    const listing = { repositories, truncated, unreachable };
+      throw (
+        unusable ??
+        new ServiceUnavailableException('GitHub could not be reached. Try again in a moment.')
+      );
+    const listing = {
+      repositories: [...repositories.values()].sort((a, b) => a.fullName.localeCompare(b.fullName)),
+      truncated,
+      unreachable,
+    };
     for (const [stale, entry] of this.cache)
       if (now.getTime() - entry.at >= CACHE_MS) this.cache.delete(stale);
     this.cache.set(key, { at: now.getTime(), listing });
     return listing;
+  }
+
+  /** Each App's private key, or why it cannot be used: one of them never hides the others. */
+  private async keys(
+    organizationId: string,
+    installations: readonly { readonly appId: number }[],
+  ): Promise<Map<number, Secret | ConflictError>> {
+    const keys = new Map<number, Secret | ConflictError>();
+    for (const appId of new Set(installations.map((each) => each.appId)))
+      try {
+        const app = await this.store.credentials(organizationId, appId);
+        if (app) keys.set(appId, app.privateKey);
+      } catch (error: unknown) {
+        if (!(error instanceof ConflictError)) throw error;
+        keys.set(appId, error);
+      }
+    return keys;
   }
 }

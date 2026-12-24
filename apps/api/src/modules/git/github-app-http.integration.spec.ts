@@ -176,9 +176,8 @@ describe('the GitHub App manifest flow over HTTP', () => {
     });
     expect(codes).toEqual(['code-1']);
 
-    // The flow is over: the same state again is refused, and so is a new flow.
-    await complete({ code: 'code-2', state }).expect(409);
-    await fixture.post(`${app()}/manifests`, 'owner', { owner: 'user' }).expect(409);
+    // The flow is over: the same state again is refused.
+    await complete({ code: 'code-2', state }).expect(400);
     expect(codes).toEqual(['code-1']);
 
     const shown = await fixture.get(app(), 'member').expect(200);
@@ -209,7 +208,7 @@ describe('the GitHub App manifest flow over HTTP', () => {
     const foreign = await fixture
       .get(`/api/v1/organizations/${fixture.foreignId}/github-app`, 'owner')
       .expect(200);
-    expect(foreign.body).toEqual({ app: null });
+    expect(foreign.body).toEqual({ app: null, apps: [] });
 
     const events = await auditLog().findMany({
       where: { action: { startsWith: 'github.' } },

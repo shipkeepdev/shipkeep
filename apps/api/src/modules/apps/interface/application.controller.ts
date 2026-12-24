@@ -157,6 +157,7 @@ export class ApplicationController {
         environmentName: item.environmentName,
         repository: item.repository,
         branch: item.branch,
+        installationId: item.installationId,
         connected: item.connected,
       })),
       truncated,

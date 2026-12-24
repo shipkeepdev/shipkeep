@@ -63,6 +63,7 @@ domain policy. Do not edit by hand: run the API unit tests with `-u` and review 
 | POST | `/organizations/:organizationId/export` | organization.delete @ organization | - | yes | no | no | no | no | no | no | no | no | no | no |
 | GET | `/organizations/:organizationId/github-app` | organization.read @ organization | organization.read | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | no |
 | POST | `/organizations/:organizationId/github-app` | integration.manage @ organization | - | yes | no | no | no | no | no | no | no | no | no | no |
+| POST | `/organizations/:organizationId/github-app/:appId/remove` | integration.manage @ organization | - | yes | no | no | no | no | no | no | no | no | no | no |
 | GET | `/organizations/:organizationId/github-app/applications` | integration.manage @ organization | - | yes | no | no | no | no | no | no | no | no | no | no |
 | POST | `/organizations/:organizationId/github-app/installations` | integration.manage @ organization | - | yes | no | no | no | no | no | no | no | no | no | no |
 | POST | `/organizations/:organizationId/github-app/manifests` | integration.manage @ organization | - | yes | no | no | no | no | no | no | no | no | no | no |

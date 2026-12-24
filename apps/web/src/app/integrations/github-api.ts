@@ -16,15 +16,14 @@ export type RepositoryConnection = Schema<'RepositoryConnectionDto'>;
  */
 @Injectable({ providedIn: 'root' })
 export class GithubApi extends WorkspaceApi {
-  /** The App, or null before an owner creates it. */
+  /** The oldest App, or null before an owner creates one. */
   async app(organizationId: string): Promise<GithubApp | null> {
-    return (
-      await this.required(() =>
-        this.client.GET('/api/v1/organizations/{organizationId}/github-app', {
-          params: { path: { organizationId } },
-        }),
-      )
-    ).app;
+    const { apps } = await this.required(() =>
+      this.client.GET('/api/v1/organizations/{organizationId}/github-app', {
+        params: { path: { organizationId } },
+      }),
+    );
+    return apps.at(0) ?? null;
   }
   /** The manifest and the GitHub page to post it to; the browser then leaves for GitHub. */
   startManifest(
@@ -46,7 +45,7 @@ export class GithubApi extends WorkspaceApi {
     organizationId: string,
     app: GithubApp,
     name: string,
-    where: Omit<Schema<'StartGithubAppDto'>, 'confirmation'>,
+    where: Omit<Schema<'StartGithubAppDto'>, 'confirmation' | 'replacesAppId'>,
   ): Promise<GithubAppCreation> {
     const { token } = await this.required(() =>
       this.client.POST('/api/v1/organizations/{organizationId}/confirmations', {
@@ -54,7 +53,11 @@ export class GithubApi extends WorkspaceApi {
         params: { path: { organizationId }, header: this.browser() },
       }),
     );
-    return this.startManifest(organizationId, { ...where, confirmation: token });
+    return this.startManifest(organizationId, {
+      ...where,
+      replacesAppId: app.appId,
+      confirmation: token,
+    });
   }
   /** Stores the App GitHub created, from the code and state it sent back. */
   connect(

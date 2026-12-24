@@ -72,3 +72,4 @@ Write the requirement instead. "The backup is at another provider than the host"
 | [0039](0039-one-click-deployment-from-a-repository.md)        | One-click deployment from a repository                          |
 | [0040](0040-mcp-server-in-the-cli.md)                         | An MCP server in the CLI                                        |
 | [0041](0041-cpu-limits-beyond-the-node.md)                    | Placement reserves a quarter of the CPU limit                   |
+| [0042](0042-several-github-apps-per-organization.md)          | Several GitHub Apps per organization                            |

@@ -100,6 +100,15 @@ export function sanitizeFacts(input: Readonly<Record<string, unknown>>): NodeFac
  */
 export const AGENT_VERSION = /^[0-9A-Za-z][0-9A-Za-z.+-]{0,63}$/;
 
+/** How often an agent sends a heartbeat: its Welcome says so. */
+export const HEARTBEAT_EVERY_MS = 5_000;
+/**
+ * A heartbeat is recorded once the last record is this old: every other one. Not twice the interval,
+ * since none arrives to the millisecond: one that came a moment early was left out, and a healthy
+ * server, recorded every 15 s, read as suspect just before each record.
+ */
+export const RECORD_HEARTBEAT_AFTER_MS = 1.5 * HEARTBEAT_EVERY_MS;
+
 /** SPEC 5.2: a node is suspect 15 s after its last heartbeat and down at lease expiry (60 s). */
 export const SUSPECT_AFTER_MS = 15_000;
 export const DOWN_AFTER_MS = 60_000;
@@ -107,15 +116,18 @@ export const DOWN_AFTER_MS = 60_000;
 /**
  * The status as observed at `now`: a ready node whose heartbeats stopped reads as suspect, then
  * down. Persisting those transitions with fencing is M4.5; until then this view drives the API and
- * scheduling.
+ * scheduling. While the control plane has listened to the agents for less than the lease, since
+ * `listeningSince`, a server it has not heard yet is suspect, not down: it was not there to hear it.
  */
 export function observedStatus(
   node: Pick<NodeRecord, 'status' | 'lastHeartbeatAt'>,
   now: Date,
+  listeningSince?: Date,
 ): NodeStatus {
   if (node.status !== 'ready') return node.status;
   const age = node.lastHeartbeatAt ? now.getTime() - node.lastHeartbeatAt.getTime() : Infinity;
-  if (age >= DOWN_AFTER_MS) return 'down';
+  const listened = listeningSince ? now.getTime() - listeningSince.getTime() : Infinity;
+  if (age >= DOWN_AFTER_MS && listened >= DOWN_AFTER_MS) return 'down';
   return age >= SUSPECT_AFTER_MS ? 'suspect' : 'ready';
 }
 

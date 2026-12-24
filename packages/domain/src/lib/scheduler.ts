@@ -260,6 +260,50 @@ export function placeReplicas(
   return { nodes: placed, unplaced: 0 };
 }
 
+/**
+ * The servers to wait for before placing these replicas: a suspect one missed a few heartbeats, and
+ * within a minute it is ready again or down (SPEC 5.2). Those that run the workload, or ran it until
+ * it was stopped, are waited for, since a server that is only quiet still serves it and its domains
+ * point there; so is any other when no ready server can take the workload. None when it would not
+ * fit even then.
+ */
+export function awaitedServers(
+  request: PlacementRequest,
+  replicas: number,
+  nodes: readonly SchedulableNode[],
+): string[] {
+  const suspect = new Set(
+    nodes.filter(({ status }) => status === 'suspect').map(({ name }) => name),
+  );
+  if (!suspect.size) return [];
+  const heard = nodes.map((node) => (suspect.has(node.name) ? { ...node, status: 'ready' } : node));
+  const later = placeReplicas(request, replicas, heard);
+  if (later.unplaced > 0) return [];
+  const chosen = [...new Set(later.nodes)].filter((name) => suspect.has(name));
+  const own = nodes.some(
+    ({ name, apps, servedLast }) =>
+      chosen.includes(name) && (apps.includes(request.app) || servedLast === true),
+  );
+  return own || placeReplicas(request, replicas, nodes).unplaced > 0 ? chosen : [];
+}
+
+/** Why each server that runs the workload, and gets none of its replicas, could not keep one. */
+export function leftServers(
+  request: PlacementRequest,
+  nodes: readonly SchedulableNode[],
+  placed: readonly string[],
+): Record<string, PlacementRejection> {
+  const left: Record<string, PlacementRejection> = {};
+  for (const node of nodes) {
+    if (placed.includes(node.name) || !(node.apps.includes(request.app) || node.servedLast))
+      continue;
+    // It could have: the workload has fewer replicas than servers now.
+    const why = reject(request, node, node.apps.includes(request.app));
+    if (why) left[node.name] = why;
+  }
+  return left;
+}
+
 function reject(
   request: PlacementRequest,
   node: SchedulableNode,

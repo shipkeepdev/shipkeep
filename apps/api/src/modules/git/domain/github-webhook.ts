@@ -57,6 +57,15 @@ export interface InstallationChange {
   readonly updatedAt: Date;
 }
 
+/** The audit event of each installation change, learned from an event or read from GitHub. */
+export const INSTALLATION_AUDITED = {
+  created: 'github.installation_added',
+  deleted: 'github.installation_removed',
+  suspend: 'github.installation_suspended',
+  unsuspend: 'github.installation_unsuspended',
+  repositories: 'github.installation_repositories_changed',
+} as const;
+
 /** What an installation's order keeps: GitHub's time of its last change, and its states. */
 export interface RecordedInstallation {
   readonly updatedAt: Date;
@@ -228,7 +237,7 @@ export function pushOf(organizationId: string, payload: unknown): PushEvent | un
   const ref = value?.['ref'];
   const after = value?.['after'];
   const repositoryId = record(value?.['repository'])?.['id'];
-  const installationId = record(value?.['installation'])?.['id'];
+  const installationId = installationOf(payload);
   if (
     typeof ref !== 'string' ||
     !ref.startsWith(BRANCH_REF) ||
@@ -239,9 +248,7 @@ export function pushOf(organizationId: string, payload: unknown): PushEvent | un
     typeof repositoryId !== 'number' ||
     !Number.isSafeInteger(repositoryId) ||
     repositoryId <= 0 ||
-    typeof installationId !== 'number' ||
-    !Number.isSafeInteger(installationId) ||
-    installationId <= 0
+    installationId === undefined
   )
     return undefined;
   const branch = ref.slice(BRANCH_REF.length);
@@ -255,6 +262,12 @@ export function pushOf(organizationId: string, payload: unknown): PushEvent | un
     commit: after,
     pusher: typeof sender === 'string' && LOGIN.test(sender) ? sender : null,
   };
+}
+
+/** The installation a payload is about, or undefined when it names none GitHub could. */
+export function installationOf(payload: unknown): number | undefined {
+  const id = record(record(payload)?.['installation'])?.['id'];
+  return typeof id === 'number' && Number.isSafeInteger(id) && id > 0 ? id : undefined;
 }
 
 /** The App a `ping` names: it must be this organization's. */

@@ -17,6 +17,8 @@ const location = {
   branch: 'main',
   configPath: 'shipkeep.yml',
 };
+/** An installation in place, of the App whose identifier is 1. */
+const installed = (installationId: number) => ({ installationId, appId: 1, suspended: false });
 /** The change's name, as RepositoryConfigs makes it, its marker, and its pull request's branch. */
 const ID = 'ab'.repeat(32);
 const MARKER = `Shipkeep-Change: ${ID}`;
@@ -178,7 +180,7 @@ function world(
   } as unknown as GithubApi;
   const store = {
     credentials: () => Promise.resolve({ appId: 1, privateKey: new Secret('key') }),
-    activeInstallations: () => Promise.resolve([7]),
+    installations: () => Promise.resolve([installed(7)]),
   } as unknown as GithubAppStore;
   const transaction = {
     runTenant: (_org: string, work: () => Promise<unknown>) => work(),
@@ -713,7 +715,7 @@ describe('finding the installation that reaches a repository now (#844)', () => 
     } as unknown as GithubApi;
     const store = {
       credentials: () => Promise.resolve({ appId: 1, privateKey: new Secret('key') }),
-      activeInstallations: () => Promise.resolve(ids),
+      installations: () => Promise.resolve(ids.map(installed)),
     } as unknown as GithubAppStore;
     const transaction: GitTransaction = { runTenant: (_organization, work) => work() };
     return { sources: new GithubSources(store, github, transaction), revoked, scopes };
@@ -795,7 +797,7 @@ describe('a look at a repository (ADR 0039)', () => {
     } as unknown as GithubApi;
     const store = {
       credentials: () => Promise.resolve({ appId: 1, privateKey: new Secret('key') }),
-      activeInstallations: () => Promise.resolve([7]),
+      installations: () => Promise.resolve([installed(7)]),
     } as unknown as GithubAppStore;
     const transaction: GitTransaction = { runTenant: (_organization, work) => work() };
     return { sources: new GithubSources(store, github, transaction), asked, revoked, scopes };

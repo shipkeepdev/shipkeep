@@ -9,7 +9,10 @@ import type { ConfirmationRequest } from '../../confirmations/domain/confirmatio
 
 import { GITHUB_APP_STORE, type GithubAppStore } from './ports';
 
-/** `github_app.replace` confirms against the name of the organization's App (SPEC 3.6, #844). */
+/**
+ * `github_app.replace` and `github_app.remove` confirm against the name of the App they are about,
+ * one of the organization's (SPEC 3.6, #844, ADR 0042).
+ */
 @Injectable()
 export class GithubAppConfirmationTarget implements ConfirmationTargetResolver, OnModuleInit {
   constructor(
@@ -19,11 +22,13 @@ export class GithubAppConfirmationTarget implements ConfirmationTargetResolver, 
 
   onModuleInit(): void {
     this.targets.register('github_app.replace', this);
+    this.targets.register('github_app.remove', this);
   }
 
   /** Called inside the requester's tenant transaction. */
   async resolve(request: ConfirmationRequest): Promise<ConfirmationTarget | null> {
-    const app = await this.store.find(request.organizationId);
-    return app && String(app.appId) === request.target ? { name: app.name } : null;
+    const apps = await this.store.apps(request.organizationId);
+    const app = apps.find(({ appId }) => String(appId) === request.target);
+    return app ? { name: app.name } : null;
   }
 }
