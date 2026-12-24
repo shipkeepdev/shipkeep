@@ -339,6 +339,105 @@ describe('several GitHub Apps in an organization', () => {
     ]);
   });
 
+  describe('an installation another App claimed first', () => {
+    /** What the invited person's App signs about an installation that is not its own. */
+    const claim = (id: number, action: string) =>
+      github.sign(github.app(invited.appId), 'installation', {
+        action,
+        installation: {
+          id,
+          app_id: invited.appId,
+          repository_selection: 'all',
+          updated_at: new Date().toISOString(),
+          account: { login: 'mallory', type: 'User' },
+        },
+        sender: { login: 'mallory' },
+      });
+    const asked = (id: number) => `GET /app/installations/${String(id)}`;
+    const recorded = async (id: number) =>
+      (
+        await admin.query<{ app_id: string; account_login: string; removed: boolean }>(
+          `SELECT app_id, account_login, deleted_at IS NOT NULL AS removed
+           FROM github_installations WHERE organization_id = $1 AND installation_id = $2`,
+          [fixture.organizationId, id],
+        )
+      ).rows.at(0);
+    const audited = async (id: number) =>
+      (
+        await auditLog().findMany({
+          where: { targetType: 'github_installation', targetId: String(id) },
+          orderBy: { createdAt: 'asc' },
+        })
+      ).map(({ action, actorKind }) => [action, actorKind]);
+    /** Installed on the team's App, but the other one speaks of it first. */
+    const claimed = async (action: string) => {
+      const installed = github.install(team.appId, [502], {
+        login: 'acme-corp',
+        type: 'Organization',
+      });
+      await deliver(claim(installed.id, action)).expect(204);
+      expect(await recorded(installed.id)).toEqual({
+        app_id: String(invited.appId),
+        account_login: 'mallory',
+        removed: action === 'deleted',
+      });
+      github.requests.length = 0;
+      return installed;
+    };
+    const theTeams = () => ({
+      app_id: String(team.appId),
+      account_login: 'acme-corp',
+      removed: false,
+    });
+
+    for (const action of ['created', 'deleted'])
+      it(`is its own App's once that one delivers, GitHub asked: ${action}`, async () => {
+        const { id, event } = await claimed(action);
+        await deliver(event).expect(204);
+        expect(await recorded(id)).toEqual(theTeams());
+        expect(github.requests).toEqual([asked(id)]);
+        expect((await audited(id)).at(-1)).toEqual(['github.installation_added', 'system']);
+
+        // The other App speaks again: GitHub knows no such installation of it, so nothing changes.
+        await deliver(claim(id, 'deleted')).expect(204);
+        expect(await recorded(id)).toEqual(theTeams());
+        // Its own App's next change is applied as any other, and GitHub is not asked.
+        github.requests.length = 0;
+        await deliver(github.choose(id, [501, 502]).event).expect(204);
+        expect(github.requests).toEqual([]);
+        expect((await audited(id)).at(-1)?.[0]).toBe('github.installation_repositories_changed');
+      });
+
+    it('is its own App’s from a push, which deploys', async () => {
+      const { id } = await claimed('deleted');
+      pushes.length = 0;
+      await deliver(github.push(id, 502, 'main', NEXT)).expect(204);
+      expect(await recorded(id)).toEqual(theTeams());
+      expect(pushes.map(({ installationId }) => installationId)).toEqual([id]);
+      pushes.length = 0;
+    });
+
+    it('is its own App’s once an owner comes back from GitHub', async () => {
+      const { id } = await claimed('created');
+      const answered = await check(id).expect(200);
+      expect(answered.body).toMatchObject({ accountLogin: 'acme-corp' });
+      expect(await recorded(id)).toEqual(theTeams());
+      // The App it was recorded for is asked first, then the others.
+      expect(github.requests).toEqual([asked(id), asked(id)]);
+      expect((await audited(id)).at(-1)).toEqual(['github.installation_added', 'user']);
+    });
+
+    it('waits for GitHub: a delivery it could not check is processed when it comes again', async () => {
+      const { id, event } = await claimed('deleted');
+      github.intercept = () => new Response('{}', { status: 502 });
+      await deliver(event).expect(503);
+      github.intercept = null;
+      expect((await recorded(id))?.removed).toBe(true);
+      await deliver(event).expect(204);
+      expect(await recorded(id)).toEqual(theTeams());
+    });
+  });
+
   it('still lists the others when GitHub no longer knows one App, or its key cannot be read', async () => {
     github.intercept = (method, path) =>
       method === 'POST' && path.startsWith(`/app/installations/${String(invited.installation)}/`)

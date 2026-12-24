@@ -7,6 +7,7 @@ import {
   deliveryHeaders,
   type InstallationChange,
   installationChange,
+  installationOf,
   installationRead,
   pingedApp,
   WebhookRejected,
@@ -264,5 +265,13 @@ describe('a push to a branch (#213)', () => {
       [],
     ])
       expect(pushOf(ORG, other), JSON.stringify(other)).toBeUndefined();
+  });
+
+  it('names the installation a payload is about, or none GitHub could not have sent', () => {
+    expect(installationOf(payload())).toBe(31);
+    for (const id of ['31', 0, -1, 1.5, 2 ** 60, null, { id: 31 }])
+      expect(installationOf({ installation: { id } }), JSON.stringify(id)).toBeUndefined();
+    for (const other of [undefined, null, 'installation', [], {}, { installation: [31] }])
+      expect(installationOf(other)).toBeUndefined();
   });
 });

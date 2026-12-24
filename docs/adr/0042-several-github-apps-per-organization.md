@@ -17,7 +17,8 @@ People do not work that way. A team invites someone whose repositories are on an
 - **Adding.** An owner starts the flow again. It needs no confirmation, since it takes nothing away. An organization has at most 10 Apps.
 - **Each installation belongs to one App.** `github_installations` names it. A token for an installation is asked for with the key of that App and no other.
 - **Webhooks.** Every App of an organization delivers to the same URL. The control plane looks for the App whose secret signed the body, among those of the organization. A delivery then speaks for that App alone: it cannot change an installation of another one, nor push through it.
-- **Coming back from GitHub.** The identifier in the URL is still only a question. An installation recorded already is asked for as its App. For a new one, the control plane asks as each App of the organization in turn, the latest first: GitHub answers an App about its own installations only.
+- **Whose an installation is.** The first App that speaks of an installation has it recorded as its own, which is a claim and no proof: a signature does not show that GitHub installed that App. When another App then delivers for it, the control plane asks GitHub as that App. An installation has one App, so if GitHub answers, the record is corrected, a removal included; otherwise the delivery changes nothing. GitHub is not asked while nothing is contested.
+- **Coming back from GitHub.** The identifier in the URL is still only a question. The control plane asks as the App the installation is recorded for, then as each other App of the organization, the latest first, until one is answered: GitHub answers an App about its own installations only.
 - **Replacing** names the App it replaces, beside the typed confirmation, and leaves the others as they are.
 - **Removing.** An owner removes an App with its name typed (`github_app.remove`). Its key and secrets are deleted and its installations end, in one transaction. Applications that follow their repositories keep running, as when an App is replaced (#844).
 - **One App that fails does not hide the others.** When an App was deleted on GitHub, or GitHub does not answer for it, the repositories of the others are still listed.
@@ -36,6 +37,6 @@ The database holds these rules too. The runtime role deletes an App only when a 
 ## Consequences
 
 - Someone who joins an organization connects their own GitHub account once an owner has made them an owner. Otherwise the owner shares a GitHub organization with them, as before.
-- Each App's owner on GitHub knows its webhook secret, and can sign what they like with it. What they sign reaches the installations of that App only.
-- An installation's App is known from the first delivery or from GitHub's answer. The installations recorded before this decision belong to the App that was in place, the only one there was.
+- Whoever holds an App's webhook secret can sign what they like with it. What they sign reaches the installations of that App only: one it claims from another App comes back to that App with its next delivery, or when an owner comes back from GitHub.
+- An installation's App is known from the first delivery, or from GitHub's answer, which prevails. The installations recorded before this decision belong to the App that was in place, the only one there was.
 - GitLab, Gitea and Bitbucket (#841) will be further sources beside these Apps.

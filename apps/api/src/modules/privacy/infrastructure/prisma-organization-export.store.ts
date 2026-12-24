@@ -361,31 +361,29 @@ const READERS: Readonly<Record<ExportRecord, Reader>> = {
       endedAt: iso(row.endedAt),
     })),
   // Its identity on GitHub, never its private key, webhook secret or client secret (ADR 0031).
-  github_app: async (client, organizationId, after) =>
-    after.id
-      ? []
-      : (
-          await client.githubApp.findMany({
-            where: { organizationId },
-            // At most MAX_GITHUB_APPS (ADR 0042): one page holds them all.
-            orderBy: [{ createdAt: 'asc' }, { appId: 'asc' }],
-            select: {
-              organizationId: true,
-              appId: true,
-              slug: true,
-              name: true,
-              ownerLogin: true,
-              clientId: true,
-              createdBy: true,
-              createdAt: true,
-            },
-          })
-        ).map(({ organizationId: id, ...row }) => ({
-          id,
-          ...row,
-          appId: row.appId.toString(),
-          createdAt: iso(row.createdAt),
-        })),
+  // Named by its identifier on GitHub: an organization has several (ADR 0042).
+  github_app: async (client, organizationId, after, limit) =>
+    (
+      await client.githubApp.findMany({
+        where: { organizationId, ...(after.id ? { appId: { gt: BigInt(after.id.gt) } } : {}) },
+        orderBy: { appId: 'asc' },
+        take: limit,
+        select: {
+          appId: true,
+          slug: true,
+          name: true,
+          ownerLogin: true,
+          clientId: true,
+          createdBy: true,
+          createdAt: true,
+        },
+      })
+    ).map((row) => ({
+      id: row.appId.toString(),
+      ...row,
+      appId: row.appId.toString(),
+      createdAt: iso(row.createdAt),
+    })),
   release: async (client, organizationId, after, limit) =>
     (
       await client.release.findMany({

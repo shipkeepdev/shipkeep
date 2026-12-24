@@ -9,10 +9,9 @@ import {
 } from '../../identity/application/resource-security-context';
 import { TenantAccess } from '../../organizations/application/tenant-access';
 import { appMissing } from '../domain/github-app';
-import { changeSince, type InstallationRead } from '../domain/github-webhook';
+import { INSTALLATION_AUDITED, type InstallationRead } from '../domain/github-webhook';
 
 import { GithubRepositories } from './github-repositories';
-import { INSTALLATION_AUDITED } from './github-webhooks';
 import {
   GIT_TRANSACTION,
   GITHUB_API,
@@ -55,12 +54,14 @@ export class GithubInstallations {
     now = new Date(),
   ): Promise<InstallationRead> {
     const asked = await this.scoped(context, organizationId, async () => {
-      const known = (await this.store.installations(organizationId)).find(
-        (installation) => installation.installationId === installationId,
-      );
-      if (known) return [known.appId];
-      // The latest App first: it is the one an owner has just installed, most often.
-      return (await this.store.apps(organizationId)).map(({ appId }) => appId).reverse();
+      // The App it is recorded for, then the latest: the one an owner has just installed, most
+      // often. A record another App made of it is only a claim: the others are asked too.
+      const known = await this.installations.appOf(organizationId, installationId);
+      const apps = (await this.store.apps(organizationId)).map(({ appId }) => appId).reverse();
+      return [
+        ...apps.filter((appId) => appId === known),
+        ...apps.filter((appId) => appId !== known),
+      ];
     });
     if (asked.length === 0) throw appMissing();
     const { appId, read } = await this.ask(organizationId, asked, installationId, now);
@@ -71,11 +72,8 @@ export class GithubInstallations {
           'github_app_replaced',
           'This GitHub App was just replaced or removed. Install the one in place.',
         );
-      const change = changeSince(
-        read,
-        await this.installations.lockInstallation(organizationId, installationId),
-      );
-      if (!(await this.installations.applyInstallation(organizationId, appId, change, now))) return;
+      const change = await this.installations.applyRead(organizationId, appId, read, now);
+      if (!change) return;
       await this.events.publish([
         createEvent({
           type: INSTALLATION_AUDITED[change.action],
@@ -98,6 +96,24 @@ export class GithubInstallations {
   }
 
   /**
+   * What GitHub answers one App of the organization about an installation: undefined when it is not
+   * one of that App's, or when the App is gone. Never inside a transaction: GitHub takes its time.
+   */
+  async asApp(
+    organizationId: string,
+    appId: number,
+    installationId: number,
+    now: Date,
+  ): Promise<InstallationRead | undefined> {
+    const app = await this.transaction.runTenant(organizationId, () =>
+      this.store.credentials(organizationId, appId),
+    );
+    if (!app) return undefined;
+    const jwt = this.github.appJwt(appId, app.privateKey, now);
+    return this.github.installation(jwt, appId, installationId, now);
+  }
+
+  /**
    * The App GitHub answers for, and what it answers, asked outside any transaction: its answer takes
    * its time. An App that GitHub refuses, or does not answer for, is why nothing was found only when
    * no other has the installation.
@@ -111,12 +127,7 @@ export class GithubInstallations {
     let failure: ConflictError | ServiceUnavailableException | undefined;
     for (const appId of appIds)
       try {
-        const app = await this.transaction.runTenant(organizationId, () =>
-          this.store.credentials(organizationId, appId),
-        );
-        if (!app) continue;
-        const jwt = this.github.appJwt(appId, app.privateKey, now);
-        const read = await this.github.installation(jwt, appId, installationId, now);
+        const read = await this.asApp(organizationId, appId, installationId, now);
         if (read) return { appId, read };
       } catch (error: unknown) {
         if (!(error instanceof ConflictError || error instanceof ServiceUnavailableException))

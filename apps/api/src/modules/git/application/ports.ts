@@ -17,7 +17,6 @@ import type {
   InstallationChange,
   InstallationRead,
   PushEvent,
-  RecordedInstallation,
 } from '../domain/github-webhook';
 
 /** A manifest flow under way: the hashed state GitHub brings back, and who started it. Each owner has one. */
@@ -108,24 +107,16 @@ export interface GithubWebhookStore {
    */
   holdApp(organizationId: string, appId: number): Promise<boolean>;
   /**
-   * Whether an App may speak for an installation: it is recorded as that App's, or not recorded
-   * yet. One of another App is not (ADR 0042).
+   * The App an installation is recorded for: null once that App is gone, undefined when nothing is
+   * recorded. An App speaks for no installation of another one (ADR 0042).
    */
-  speaksFor(organizationId: string, appId: number, installationId: number): Promise<boolean>;
-  /**
-   * What is recorded of an installation, under the lock `applyInstallation` takes, until the
-   * transaction ends.
-   */
-  lockInstallation(
-    organizationId: string,
-    installationId: number,
-  ): Promise<RecordedInstallation | undefined>;
+  appOf(organizationId: string, installationId: number): Promise<number | null | undefined>;
   /**
    * Applies an installation change an App reported, under a lock per installation, inside the
    * delivery's transaction, recording an installation it did not know as that App's; a removal
    * leaves a tombstone, even of one never recorded. False when `changeApplies` refuses the change:
    * older, the same time and not more restrictive, or aimed at a tombstone. False too when the
-   * installation is another App's.
+   * installation is recorded for another App.
    */
   applyInstallation(
     organizationId: string,
@@ -133,6 +124,17 @@ export interface GithubWebhookStore {
     change: InstallationChange,
     now: Date,
   ): Promise<boolean>;
+  /**
+   * Applies what GitHub itself answered an App about an installation, under the same lock, and
+   * returns the change it made, or undefined when it says nothing new. GitHub answers an App about
+   * its own installations only: whatever another App had said of this one is replaced.
+   */
+  applyRead(
+    organizationId: string,
+    appId: number,
+    read: InstallationRead,
+    now: Date,
+  ): Promise<InstallationChange | undefined>;
 }
 
 export const GITHUB_PUSHES = Symbol('GithubPushes');
