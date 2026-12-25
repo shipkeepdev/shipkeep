@@ -190,6 +190,21 @@ describe('fleet administration over HTTP', () => {
     expect(ids).not.toContain(target.nodeId);
     const gone = await fixture.get(`${fixture.root}/nodes/${target.nodeId}`, 'admin').expect(200);
     expect(gone.body).toMatchObject({ name: 'edge-remove', status: 'removed' });
+    // Installed again, it gets its name back, as often as it leaves; two never have it at once.
+    const again = await enroll('edge-remove.example.com');
+    await expect(enroll('edge-remove.example.com')).rejects.toMatchObject({
+      code: 'node_name_taken',
+    });
+    await remove(again.nodeId, {
+      confirmation: await confirm(again.nodeId, 'edge-remove'),
+    }).expect(204);
+    const third = await enroll('edge-remove.example.com');
+    const named = await fixture.get(`${fixture.root}/nodes`, 'admin').expect(200);
+    expect(
+      (named.body as { items: { id: string; name: string }[] }).items
+        .filter(({ name }) => name === 'edge-remove')
+        .map(({ id }) => id),
+    ).toEqual([third.nodeId]);
     // The machine of the control plane stays while its agent is connected: it upgrades the control
     // plane, and nothing else would. Silent past its lease, as a machine lost and restored elsewhere,
     // it goes.

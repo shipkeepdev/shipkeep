@@ -85,8 +85,8 @@ export class PrismaNodeStore implements NodeStore {
   }
 
   async findByName(organizationId: string, name: string): Promise<NodeRecord | undefined> {
-    const row = await this.database.client.node.findUnique({
-      where: { organizationId_name: { organizationId, name } },
+    const row = await this.database.client.node.findFirst({
+      where: { organizationId, name, status: { not: 'removed' } },
     });
     return row ? nodeRecord(row) : undefined;
   }

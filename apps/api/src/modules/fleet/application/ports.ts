@@ -178,6 +178,7 @@ export interface WireGuardStore {
 
 export interface NodeStore {
   insert(node: NodeRecord): Promise<void>;
+  /** The server of the organization with this name; a removed one has given it up. */
   findByName(organizationId: string, name: string): Promise<NodeRecord | undefined>;
   /** A server of the organization with this public address, removed ones left out. */
   findByAddress(organizationId: string, address: string): Promise<NodeRecord | undefined>;

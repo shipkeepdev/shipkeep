@@ -205,6 +205,23 @@ describe('the servers quota (ADR 0037)', () => {
     await enrollWith(enroll, await issue.execute({ organizationId: org, actor }), 'two');
   });
 
+  it('gives the name of a removed server again, and of no other', async () => {
+    const { issue, enroll, nodes } = setup();
+    const token = () => issue.execute({ organizationId: org, actor });
+    await enrollWith(enroll, await token(), 'one');
+    await expect(enrollWith(enroll, await token(), 'one')).rejects.toMatchObject({
+      code: 'node_name_taken',
+    });
+    const removed = nodes.nodes.at(0);
+    if (!removed) throw new Error('no node');
+    nodes.nodes[0] = { ...removed, status: 'removed' };
+    await enrollWith(enroll, await token(), 'one');
+    expect(nodes.nodes.map(({ name, status }) => [name, status])).toEqual([
+      ['one', 'removed'],
+      ['one', 'enrolling'],
+    ]);
+  });
+
   it('serializes the enrollments of one organization on the quota, and checks nothing unlimited', async () => {
     const limited = setup(5);
     await enrollWith(
