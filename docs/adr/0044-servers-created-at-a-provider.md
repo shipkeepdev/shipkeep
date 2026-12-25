@@ -49,12 +49,18 @@ The control plane calls one fixed HTTPS host per provider, follows no redirect, 
 
 Another provider is another adapter behind the same port. It qualifies when its API takes a first-boot script, gives the price and gives the server's address.
 
+### The providers that do not qualify
+
+16. **A provider whose API takes no first-boot script is guided.** The page says what to choose there and links to it, then gives the command of ADR 0043. The control plane calls nothing at that provider and holds no key for it. It can neither order there nor delete.
+17. A provider that sponsors the project is named as such beside the choice. The link on the page is a plain one, without an affiliate code. Offers are in the documentation, which changes without a release.
+
 ## Alternatives considered
 
 - **Accepting whichever server knows the reference.** The provider keeps the first-boot script, and any program on the server can read it. The address is what a stranger cannot take.
 - **Typing the code for an ordered server too.** The code is in a terminal that nobody has opened. It stays as the way out when the address does not match, as behind a proxy that hides it.
 - **A join token in the first-boot script.** It would be a secret kept by the provider, valid when the server happens to start (ADR 0043).
 - **SSH from the control plane**, as other platforms do once the server exists. The control plane holds no SSH key (rule 4).
+- **Ordering through an API that takes no first-boot script.** The server would arrive empty, and somebody would still open a terminal on it: a key that spends money, kept to save one form.
 - **Letting administrators order.** They manage servers, but the bill is the owner's. Opening this later takes nothing from anyone; closing it would.
 - **Deleting at the provider by default.** It would save money, and one day lose somebody's data.
 
