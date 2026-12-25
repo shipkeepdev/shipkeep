@@ -1,4 +1,4 @@
-import type { AppConfig } from '../../../platform/config/app-config';
+import type { AppConfig } from './app-config';
 
 /** The name agents verify in the gateway certificate, with the gateway's port. */
 export function gatewayAddress(config: AppConfig): string {

@@ -1,7 +1,7 @@
 import { constants } from 'node:fs';
 import { createHash, randomBytes } from 'node:crypto';
 import { open, opendir, realpath } from 'node:fs/promises';
-import { extname, join } from 'node:path';
+import { extname, join, resolve } from 'node:path';
 
 import type { INestApplication } from '@nestjs/common';
 import type { NextFunction, Request, Response } from 'express';
@@ -40,6 +40,14 @@ export function socketOrigin(publicUrl: string): string {
   const url = new URL(publicUrl);
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
   return url.origin;
+}
+
+/** Where the built browser files and the installer are; undefined when this process serves none. */
+export function webDirectory(config: AppConfig): string | undefined {
+  return (
+    config.get('WEB_DIST_DIR') ??
+    (config.isProduction ? resolve('dist/apps/web/browser') : undefined)
+  );
 }
 
 /** Snapshot the trusted build before listening: requests never resolve user paths on disk. */

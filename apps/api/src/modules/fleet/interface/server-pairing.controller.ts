@@ -24,7 +24,7 @@ import { ServerPairings } from '../application/server-pairings';
 import { publicPeerAddress } from '../domain/node-address';
 
 import { FleetOrganizationPathDto } from './fleet-administration.dto';
-import { gatewayAddress } from './gateway-address';
+import { gatewayAddress } from '../../../platform/config/gateway-address';
 import {
   AcceptServerDto,
   PairingAnswerDto,

@@ -53,7 +53,7 @@ import {
   StartAgentUpgradeDto,
   StartControlPlaneUpgradeDto,
 } from './fleet-administration.dto';
-import { gatewayAddress } from './gateway-address';
+import { gatewayAddress } from '../../../platform/config/gateway-address';
 
 /**
  * Session-only fleet administration (PLAN M2.7a). Join tokens have no encrypted retry: a lost

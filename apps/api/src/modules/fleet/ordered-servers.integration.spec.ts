@@ -7,7 +7,6 @@ import { enrollTestNode } from '../../testing/enroll-test-node';
 import { tenantHttpFixture } from '../../testing/tenant-http';
 
 import { OrderedServers } from './application/ordered-servers';
-import type { OpenedPairing } from './application/pairing-lifecycle';
 import { PairingRequests } from './application/pairing-requests';
 import {
   FLEET_TRANSACTION,
@@ -27,15 +26,29 @@ const facts = {
 };
 const given = { ipv4: '8.8.8.8', ipv6: '2a01:4f8:c17::/64' };
 
+interface Opened {
+  readonly id: string;
+  readonly reference: Secret;
+}
+
 /** ADR 0044: a server that was ordered is known by the address its provider gave it. */
 describe('a server that was ordered', () => {
   let fixture: Awaited<ReturnType<typeof tenantHttpFixture>>;
   const ordered = () => fixture.app.get(OrderedServers);
   const requests = () => fixture.app.get(PairingRequests);
-  const open = (name: string, now?: Date) =>
-    ordered().open(fixture.organizationId, name, SYSTEM_ACTOR, now);
+  // The script itself has its own spec: here, a server is given the reference as it is.
+  const open = async (name: string, now?: Date): Promise<Opened> => {
+    const { pairingId, firstBoot } = await ordered().open(
+      fixture.organizationId,
+      name,
+      (reference) => reference,
+      SYSTEM_ACTOR,
+      now,
+    );
+    return { id: pairingId, reference: new Secret(firstBoot) };
+  };
   /** A server runs the command of a pairing, from an address. */
-  const present = async ({ reference }: OpenedPairing, sourceAddress: string) => {
+  const present = async ({ reference }: Opened, sourceAddress: string) => {
     const secret = randomBytes(32).toString('base64url');
     const secretHash = createHash('sha256').update(secret).digest('hex');
     const { code } = await requests().present({ reference, secretHash, facts, sourceAddress });
@@ -55,7 +68,7 @@ describe('a server that was ordered', () => {
       });
   const accepted = (name: string) => ({ state: 'confirmed', name, publicAddress: '8.8.8.8' });
   const waiting = { state: 'waiting', name: null, publicAddress: null };
-  const typed = (pairing: OpenedPairing, code: string, name: string) =>
+  const typed = (pairing: Opened, code: string, name: string) =>
     fixture.post(`${fixture.root}/server-pairings/${pairing.id}/accept`, 'admin', {
       code,
       name,
@@ -144,9 +157,14 @@ describe('a server that was ordered', () => {
     await typed(pairing, code, 'web-later').expect(200);
   });
 
-  it('refuses a name that no server can have', () => {
-    expect(() => open('Web 1; reboot')).toThrow(
-      expect.objectContaining({ code: 'node_name_invalid' }),
-    );
+  it('refuses a name that no server can have', async () => {
+    await expect(open('Web 1; reboot')).rejects.toMatchObject({ code: 'node_name_invalid' });
+  });
+
+  it('is not ordered by a panel that has nothing to install it with', async () => {
+    // The panel of the tests has no HTTPS and no built installer.
+    await expect(ordered().firstBoot()).rejects.toMatchObject({
+      code: 'server_installer_unavailable',
+    });
   });
 });

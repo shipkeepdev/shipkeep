@@ -5,7 +5,6 @@
 // in sync (CLAUDE.md, rule 9).
 
 import { writeFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
 
 import { Logger } from 'nestjs-pino';
 
@@ -35,7 +34,7 @@ import { AppConfig } from './platform/config/app-config';
 import { API_VERSION } from './platform/health/health.controller';
 import { API_PREFIX } from './platform/http/constants';
 import { ControlPlaneUpgradingError } from './platform/http/hold';
-import { installWebApp } from './platform/http/web-app';
+import { installWebApp, webDirectory } from './platform/http/web-app';
 import { buildOpenApiDocument, OPENAPI_JSON_PATH } from './platform/openapi/openapi';
 import { allowOperatorScope } from './platform/prisma/prisma-unit-of-work';
 import {
@@ -61,13 +60,11 @@ async function main(): Promise<void> {
   }
 
   const config = app.get(AppConfig);
-  const webDirectory =
-    config.get('WEB_DIST_DIR') ??
-    (config.isProduction ? resolve('dist/apps/web/browser') : undefined);
+  const browserFiles = webDirectory(config);
   const port = config.get('API_PORT');
   try {
     // Browser assets must be installed before init() so they sit ahead of Nest's not-found handler.
-    if (webDirectory) await installWebApp(app, webDirectory);
+    if (browserFiles) await installWebApp(app, browserFiles);
     await app.init();
     await app.get(AgentGateway).start();
     // On hold, nothing runs: what a job would do could not be taken back with the database.
