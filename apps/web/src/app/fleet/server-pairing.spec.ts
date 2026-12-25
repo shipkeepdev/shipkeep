@@ -239,6 +239,19 @@ describe('adding a server', () => {
       expect(words()).toContain('Enzonic and is*hosting sponsor Shipkeep.');
     });
 
+    it('keeps the focus on the choice when what follows it changes', async () => {
+      routes[`GET ${BASE}/server-providers`] = () => json({ items: [] });
+      await show();
+      await toCreate();
+      host('Enzonic').focus();
+      await pick('Enzonic');
+      expect(document.activeElement).toBe(host('Enzonic'));
+      host('Hetzner').focus();
+      await pick('Hetzner');
+      expect(element().querySelector('sk-server-creation')).not.toBeNull();
+      expect(document.activeElement).toBe(host('Hetzner'));
+    });
+
     it('guides the order at the others, up to the same command', async () => {
       routes[`GET ${BASE}/server-providers`] = () => json({ items: [] });
       await show();

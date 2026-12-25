@@ -1,4 +1,3 @@
-import { NgTemplateOutlet } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -47,7 +46,6 @@ type Way = 'here' | 'create' | 'first-boot';
   imports: [
     GuidedOrder,
     Icon,
-    NgTemplateOutlet,
     Said,
     ServerAcceptance,
     ServerCreation,
@@ -113,19 +111,42 @@ type Way = 'here' | 'create' | 'first-boot';
         </div>
       </div>
       <div class="p-5 max-sm:p-4">
+        <!-- Outside the switch: the choice keeps the keyboard's focus when what follows it changes. -->
+        @if (stage() === 'hetzner' || stage() === 'command') {
+          <div class="mb-5 flex flex-col gap-4">
+            <div
+              class="seg self-start max-sm:self-stretch"
+              role="group"
+              [attr.aria-label]="'Where the server is' | t"
+            >
+              @for (choice of choices; track choice.key) {
+                <button
+                  type="button"
+                  class="text-[12.5px]! max-sm:flex-1 max-sm:px-1!"
+                  [attr.aria-pressed]="way() === choice.key"
+                  (click)="choose(choice.key)"
+                >
+                  @if (choice.short; as short) {
+                    <span class="sm:hidden">{{ short | t }}</span>
+                  }
+                  <span [class.max-sm:hidden]="choice.short">{{ choice.label | t }}</span>
+                </button>
+              }
+            </div>
+            @if (host(); as chosen) {
+              <sk-server-hosts [host]="chosen" (chosen)="go($event)" />
+            }
+          </div>
+        }
         @switch (stage()) {
           @case ('hetzner') {
-            <div class="flex flex-col gap-5">
-              <ng-container [ngTemplateOutlet]="ways" />
-              <sk-server-creation
-                [organizationId]="organizationId()"
-                (ordered)="ordered.emit($event)"
-              />
-            </div>
+            <sk-server-creation
+              [organizationId]="organizationId()"
+              (ordered)="ordered.emit($event)"
+            />
           }
           @case ('command') {
             <div class="flex flex-col gap-4">
-              <ng-container [ngTemplateOutlet]="ways" />
               @if (guided(); as host) {
                 <sk-guided-order [host]="host" />
               }
@@ -288,30 +309,6 @@ type Way = 'here' | 'create' | 'first-boot';
             </div>
           }
         }
-        <ng-template #ways>
-          <div
-            class="seg self-start max-sm:self-stretch"
-            role="group"
-            [attr.aria-label]="'Where the server is' | t"
-          >
-            @for (choice of choices; track choice.key) {
-              <button
-                type="button"
-                class="text-[12.5px]! max-sm:flex-1 max-sm:px-1!"
-                [attr.aria-pressed]="way() === choice.key"
-                (click)="choose(choice.key)"
-              >
-                @if (choice.short; as short) {
-                  <span class="sm:hidden">{{ short | t }}</span>
-                }
-                <span [class.max-sm:hidden]="choice.short">{{ choice.label | t }}</span>
-              </button>
-            }
-          </div>
-          @if (host(); as chosen) {
-            <sk-server-hosts [host]="chosen" (chosen)="go($event)" />
-          }
-        </ng-template>
         @if (unread()) {
           <p class="m-0 mt-4 text-[12.5px] text-mute" role="status">
             {{ 'The control plane does not answer. This page keeps asking.' | t }}

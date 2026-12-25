@@ -151,7 +151,8 @@ describe('ordering a server in Chromium', () => {
     await page.getByRole('link', { name: 'Open is*hosting' }).waitFor();
     await page.getByRole('button', { name: 'Copy the command' }).waitFor();
     await readable(page);
-    await page.getByRole('radio', { name: 'is*hosting' }).press('ArrowDown');
+    // The focus stayed on the choice: the keyboard alone goes on to the next one.
+    await page.keyboard.press('ArrowDown');
 
     await page.getByLabel('Hetzner key').waitFor();
     await readable(page);
