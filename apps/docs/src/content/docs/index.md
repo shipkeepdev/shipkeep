@@ -22,7 +22,7 @@ The agent runs a closed list of typed actions, such as building or pulling an im
 
 ## What you do with it
 
-1. [Install](/start/install/) the control plane, and add a server.
+1. [Install](/start/install/) the control plane, then [add a server](/start/install/#add-a-server) that you have, or [create one at Hetzner](/guides/create-a-server/) from the page.
 2. Describe an application in `shipkeep.yml`. This one runs an image:
 
    ```yaml
@@ -45,6 +45,7 @@ Every change is recorded in the audit log. Anything destructive, such as deletin
 ## Where to go next
 
 - [Install](/start/install/) the control plane, on one machine or on several.
+- Create a server [at Hetzner](/guides/create-a-server/), without a terminal, or [at Enzonic or is\*hosting](/guides/create-a-server-at-a-partner/).
 - [First deployment](/start/first-deployment/), from the web UI or the CLI.
 - [Deploy from GitHub](/guides/deploy-from-github/): build from a repository and deploy on every push.
 - [Use an AI assistant](/guides/use-an-ai-assistant/): it deploys, explains a failure and rolls back.

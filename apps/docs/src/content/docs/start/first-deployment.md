@@ -8,7 +8,7 @@ This page deploys a public container image, `nginx:1.27`, and gives it a domain 
 ## Before you start
 
 - The control plane is [installed](/start/install/), and you can sign in.
-- **Servers** lists at least one server as `ready`. On [one machine for everything](/start/install/#one-machine-for-everything), the machine of the control plane is that server already. Otherwise, add one as [Add a server](/start/install/#add-a-server) says.
+- **Servers** lists at least one server as `ready`. On [one machine for everything](/start/install/#one-machine-for-everything), the machine of the control plane is that server already. Otherwise, [add one](/start/install/#add-a-server) that you have, or [create one](/guides/create-a-server/) at Hetzner.
 
 Public images, from Docker Hub or another public registry, need no setting. For a private registry, add its credentials under **Organization**, **Registries** first.
 

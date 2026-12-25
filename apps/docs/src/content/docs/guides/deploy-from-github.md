@@ -8,7 +8,7 @@ Choose a repository: Shipkeep reads it, proposes the `shipkeep.yml` it lacks, an
 New in `v0.1.0-beta.8`: before it, the repository had to hold its `shipkeep.yml` first.
 
 :::note[What has been tested]
-On real servers, with github.com itself: the organization's App created and installed, a public and a private repository built with their Dockerfile, a push that deploys, and the state shown on the commit. Railpack and Nixpacks have built in continuous integration only. The proposed `shipkeep.yml`, and pull requests opened by Shipkeep, have been tested in a browser against a stand-in for GitHub. The [README](https://github.com/shipkeepdev/shipkeep#what-works-today) keeps this status up to date.
+On real servers, with github.com itself: the organization's App created and installed, a public and a private repository built with their Dockerfile, a push that deploys, and the state shown on the commit. With `v0.1.0-beta.12`, a repository without a `shipkeep.yml` was deployed from this page, built with Railpack, and Shipkeep opened the pull request that adds the file. Nixpacks has built in continuous integration only. The [README](https://github.com/shipkeepdev/shipkeep#what-works-today) keeps this status up to date.
 :::
 
 ## Before you start

@@ -92,7 +92,7 @@ Service ports on the host: PostgreSQL 5432, VictoriaLogs 9428, VictoriaMetrics 8
 
 The web UI works without an agent. To connect one to your local control plane, install Go, then:
 
-1. In the web UI, open **Servers** and create a join token. Copy the token and the CA fingerprint.
+1. In the web UI, open **Servers**, then **Add a server**. Without HTTPS, the page offers the manual setup: type your password and choose **Create a join token**. Copy the token and the CA fingerprint.
 2. Save the token in a private file outside the repository, for example `~/shipkeep-agent/join-token`, and run `chmod 600` on it.
 3. Copy `deploy/agent/agent.example.yaml` to `~/shipkeep-agent/agent.yaml`. Set `control_plane.address` to `localhost:7443`, `control_plane.ca_fingerprint` to the fingerprint, `control_plane.join_token_file` to the token file, and `paths.state_dir` and `paths.run_dir` to folders you can write to. Every path must be absolute: `~` is not expanded.
 4. Start the agent with an absolute path to the file:

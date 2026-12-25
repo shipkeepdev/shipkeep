@@ -20,11 +20,11 @@ Then, as an owner or an administrator:
 
 ## Choose their role
 
-| Role in the organization | What it may do                                                                                                                                                                  |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Owner**                | Everything. Alone, an owner connects GitHub, upgrades the control plane, exports or deletes the organization, and makes another owner. An organization always has at least one. |
-| **Admin**                | Everything else: servers, registries, backup storage, projects, people, and every environment, the protected ones included.                                                     |
-| **Member**               | Reads the organization's name. The rest comes from the roles below.                                                                                                             |
+| Role in the organization | What it may do                                                                                                                                                                                                                      |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Owner**                | Everything. Alone, an owner connects GitHub, orders servers at a provider or deletes them there, upgrades the control plane, exports or deletes the organization, and makes another owner. An organization always has at least one. |
+| **Admin**                | Everything else: adding and removing servers, registries, backup storage, projects, people, and every environment, the protected ones included.                                                                                     |
+| **Member**               | Reads the organization's name. The rest comes from the roles below.                                                                                                                                                                 |
 
 For a member, open the project or the environment, then **Members**. Under **Give someone a role**, enter their email and choose:
 

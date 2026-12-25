@@ -8,7 +8,7 @@ description: Organizations, projects, environments, servers, applications, relea
 - **Organization**: the top level. It owns its members, its projects, its servers and its GitHub Apps. You belong to one or more organizations, each with a role.
 - **Project**: a group of environments for one product or one client. Its settings say how a change to a repository's `shipkeep.yml`, made in the web UI, reaches the repository: a pull request by default, or a commit.
 - **Environment**: an isolated target inside a project, such as `production` or `staging`. It has its own applications, secrets and domains. A protected environment accepts deployments from administrators only, and a push to GitHub does not deploy there by itself.
-- **Server**: a machine you own that runs the Shipkeep agent, enrolled in one organization. The control plane places applications on the servers that have room for them, and a server builds the images of the applications it runs.
+- **Server**: a machine you own that runs the Shipkeep agent, enrolled in one organization. You [add one](/start/install/#add-a-server) that you have, or [create one](/guides/create-a-server/) at a provider. The control plane places applications on the servers that have room for them, and a server builds the images of the applications it runs.
 - **Application**: a deployable unit inside an environment, described by its `shipkeep.yml`. It comes from one of two sources:
   - **An image.** The file names a container image and is kept by the control plane. You paste it in the web UI, or send it with the CLI.
   - **A GitHub repository.** The file lives in the repository, on a branch. Shipkeep builds the image from the repository with its Dockerfile, Railpack or Nixpacks, or runs the image the file names, and deploys each push to that branch. See [Deploy from GitHub](/guides/deploy-from-github/).
@@ -65,7 +65,7 @@ Secrets are set per environment, by name, and are write-only: nobody reads a val
 ## Roles and safety
 
 - Organization roles are `owner`, `admin` and `member`. Members get `admin`, `developer` or `viewer` on a project or an environment. [People and roles](/guides/people-and-roles/) says what each one may do.
-- Only an owner connects a GitHub account, or removes one.
+- Only an owner connects a GitHub account or a provider of servers, and orders a server there or deletes it.
 - Every change is recorded in the audit log, with who made it.
 - Anything destructive, such as deleting an application or removing a server, asks you to confirm it by typing its name.
 - [API tokens](/guides/account-and-tokens/#create-an-api-token) carry scopes, which can only narrow what their owner may do.

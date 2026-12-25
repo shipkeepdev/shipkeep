@@ -51,7 +51,7 @@ On an environment's page, **Create an API token for this environment** opens the
 | An export of the audit log      | an organization | Read and export the audit log                                                                         |
 
 - **A token never does more than you.** If your role shrinks, so does what your tokens can do.
-- **It cannot** add people, connect GitHub, open a terminal, upgrade the control plane, or create another token.
+- **It cannot** add people, connect GitHub, add or order a server, open a terminal, upgrade the control plane, or create another token.
 - You can have 50 active tokens.
 
 To stop one at once, **Revoke** it. A token that leaked is to be revoked first, then replaced. The administrators of a project see the tokens tied to it, under **API tokens** on its page, and can revoke them.

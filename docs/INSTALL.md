@@ -699,6 +699,7 @@ With the published artifacts of `v0.1.0-beta.12`, on 24 December 2026:
 
 - The checksums of its 16 files and the attestations of the bundle, of both agents and of the CLI were verified. The control plane below went from `0.1.0-beta.11` to `0.1.0-beta.12` with `upgrade.sh`, in 38 seconds in all. The web interface answered 502 or 503 for about 15 of them, and four sites on its servers answered each time they were asked. The GitHub App in place stayed connected, with its installation.
 - **A wrong port,** with the agents on `0.1.0-beta.11`, on a server for applications: a release set to port 81 for a program that listens on 80 failed after two minutes, and its deployment said that nothing answers on `run.port` but that the container answers on port 80. The previous release kept serving.
+- **A repository deployed from one screen,** by an outside tester, on a server of their own: a github.com repository without a `shipkeep.yml`. Shipkeep proposed the file, built the image on the server with Railpack, deployed it in 2 minutes 40 seconds, showed the state on the commit, and opened the pull request that adds the file. The firewall of the server's provider still kept visitors out, and nothing said so: since `v0.1.0-beta.13`, [the page does](#open-ports-80-and-443).
 - **Not tried yet:** two real GitHub accounts in one organization.
 
 With the published artifacts of `v0.1.0-beta.11`, on 24 December 2026:

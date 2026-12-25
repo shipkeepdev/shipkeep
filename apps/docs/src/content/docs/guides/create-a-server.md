@@ -11,7 +11,7 @@ New in `v0.1.0-beta.13`. Hetzner Cloud is the only provider that Shipkeep orders
 
 - You are an **owner** of the organization: an order spends money, so administrators cannot place one.
 - You have an account at [Hetzner](https://console.hetzner.com/), with a way to pay.
-- Your control plane is reached from the internet at an address in HTTPS: the new server calls it.
+- Your control plane is reached from the internet at an address in HTTPS: the new server calls it. It reaches `api.hetzner.cloud` on port 443, to order.
 
 ## 1. Connect Hetzner
 
