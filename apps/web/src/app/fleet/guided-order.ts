@@ -5,11 +5,12 @@ import { I18n, T } from '../ui/i18n';
 
 import { Said } from './said';
 import { GUIDED, type Purchase, total } from './server-shops';
+import { SponsorOffer } from './sponsor-offer';
 
 /** After the order at a provider: what was chosen, then the way to the command to run on it. */
 @Component({
   selector: 'sk-guided-order',
-  imports: [Icon, Said, T],
+  imports: [Icon, Said, SponsorOffer, T],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @let there = shop();
@@ -45,8 +46,9 @@ import { GUIDED, type Purchase, total } from './server-shops';
                 <li class="text-[12.5px] leading-[1.5] text-mute">{{ option | said }}</li>
               }
             </ul>
+            <sk-sponsor-offer class="mt-2.5 block max-w-[420px]" [offer]="there.offer" />
             <a
-              class="mt-1.5 inline-flex items-center gap-1.5 text-[12.5px] text-fg3 underline decoration-ctl2 underline-offset-4 hover:text-fg"
+              class="mt-2.5 inline-flex items-center gap-1.5 text-[12.5px] text-fg3 underline decoration-ctl2 underline-offset-4 hover:text-fg"
               [href]="page()"
               target="_blank"
               rel="noopener noreferrer"

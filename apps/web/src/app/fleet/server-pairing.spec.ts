@@ -311,11 +311,23 @@ describe('adding a server', () => {
         'VPS M, Europe $3.87',
         'Dedicated IPv4 address $1.00',
         'Every month, before tax $4.87',
+        'With the code, the first 6 months $3.32',
       ]);
       expect(plan('VPS M').checked).toBe(true);
       expect(words()).toContain('Read on Dec 25, 2026; what counts is their page.');
       expect(words()).toContain('Shipkeep adds nothing to the price.');
-      expect(button('Discount codes for Shipkeep users')?.getAttribute('href')).toBe(
+      // The discount of the sponsor, on its card and with its code.
+      expect(
+        [...element().querySelectorAll('sk-server-hosts .pill')].map((one) =>
+          one.textContent.trim(),
+        ),
+      ).toEqual(['40% off', '20% off']);
+      expect(words()).toContain('40% off for 6 months');
+      expect(words()).toContain('Enter the code when you pay. On monthly plans, once per account.');
+      await press('SHIPKEEP40');
+      expect(copied).toEqual(['SHIPKEEP40']);
+      expect(words()).toContain('Code copied.');
+      expect(button('Offers of the day')?.getAttribute('href')).toBe(
         'https://docs.shipkeep.dev/guides/create-a-server-at-a-partner/',
       );
       expect(button('See all their servers')?.getAttribute('href')).toBe(
@@ -329,6 +341,7 @@ describe('adding a server', () => {
         'VPS XL, Asia $15.31',
         'Dedicated IPv4 address Included',
         'Every month, before tax $15.31',
+        'With the code, the first 6 months $9.19',
       ]);
       const order = button('Order at Enzonic');
       expect(order?.getAttribute('href')).toBe(
@@ -346,6 +359,7 @@ describe('adding a server', () => {
         'Medium $39.98',
         'IPv4 address See their page',
         'Every month, without the IPv4 address $39.98',
+        'With the code, the first month $31.98',
       ]);
       expect(element().querySelector('sk-server-places')).toBeNull();
       expect(button('Order at is*hosting')?.getAttribute('href')).toBe(
@@ -363,6 +377,7 @@ describe('adding a server', () => {
       expect(words()).toContain('VPS M at $4.87 a month');
       expect(steps()[0]).toContain('Finish the order on their page');
       expect(steps()[0]).toContain('A dedicated IPv4 address');
+      expect(steps()[0]).toContain('SHIPKEEP40');
       expect(steps()[1]).toContain('The Terminal tab of the server');
       expect(button('Open their page again')?.getAttribute('href')).toBe(
         'https://vps.panel.enzonic.com/new?plan_id=79&region=europe',

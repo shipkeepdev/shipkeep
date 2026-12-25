@@ -1,7 +1,5 @@
 import { ChangeDetectionStrategy, Component, input } from '@angular/core';
 
-import { T } from '../ui/i18n';
-
 import { Said } from './said';
 import type { Text } from './server-view';
 
@@ -14,7 +12,7 @@ export interface BillLine {
 /** What a server costs, line by line, up to the amount that is paid every month. */
 @Component({
   selector: 'sk-server-bill',
-  imports: [Said, T],
+  imports: [Said],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <dl class="m-0 flex flex-col gap-2 text-[13px]">
@@ -30,10 +28,15 @@ export interface BillLine {
           {{ total() }}
         </dd>
       </div>
-      @if (taxed(); as amount) {
-        <div class="flex items-baseline justify-between gap-4 text-mute">
-          <dt>{{ 'With tax' | t }}</dt>
-          <dd class="m-0">{{ amount }}</dd>
+      @if (below(); as line) {
+        <div
+          class="flex items-baseline justify-between gap-4"
+          [class]="strong() ? 'text-fg' : 'text-mute'"
+        >
+          <dt class="min-w-0">{{ line.label | said }}</dt>
+          <dd class="m-0 shrink-0 text-right" [class]="strong() ? 'text-[16px]' : ''">
+            {{ line.value | said }}
+          </dd>
         </div>
       }
     </dl>
@@ -44,6 +47,7 @@ export class ServerBill {
   /** What the total covers. */
   readonly label = input.required<Text>();
   readonly total = input.required<string>();
-  /** The same with tax, when it is known. */
-  readonly taxed = input<string>();
+  /** The same amount seen otherwise: with tax, or with a discount. */
+  readonly below = input<BillLine>();
+  readonly strong = input(false);
 }

@@ -164,7 +164,7 @@ const OUTDATED: ReadonlySet<string> = new Set(['provider_sold_out', 'server_pric
                 [lines]="lines()"
                 [label]="{ t: 'A month at most, before tax' }"
                 [total]="price()"
-                [taxed]="taxed(one)"
+                [below]="taxed(one)"
               />
               <p class="m-0 text-[12.5px] leading-[1.55] text-mute">
                 {{
@@ -369,8 +369,10 @@ export class ServerChoice {
     if (at < 0) type.setValue(suggestedModel(models)?.type ?? '');
   }
 
-  protected taxed({ monthly: { net, gross } }: ServerOffer): string | undefined {
-    return gross === net ? undefined : this.money('gross');
+  protected taxed({ monthly: { net, gross } }: ServerOffer): BillLine | undefined {
+    return gross === net
+      ? undefined
+      : { label: { t: 'With tax' }, value: raw(this.money('gross')) };
   }
   protected lines(): readonly BillLine[] {
     return [

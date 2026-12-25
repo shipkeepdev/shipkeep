@@ -27,7 +27,7 @@ This page adds a server to a Shipkeep that already runs. To install Shipkeep its
 - **The IPv4 address is not optional.** Visitors reach your applications on its ports 80 and 443. At Enzonic, a server without its own shares an address with other customers, and those two ports are not yours there.
 - **The offers** are for new customers at is\*hosting, and once per account at Enzonic, where the code does not combine with another offer.
 
-In Shipkeep, open **Servers**, **Add a server**, then **Create a server** and the provider. Its servers show with their prices, and **What you pay** adds up the month, with the IPv4 address when the provider publishes its price. **Order at …** opens the provider's page on the server you chose. The prices are those of the day your version was made: what counts is that page.
+In Shipkeep, open **Servers**, **Add a server**, then **Create a server** and the provider. Its servers show with their prices, and **What you pay** adds up the month, with the IPv4 address when the provider publishes its price. It also shows the code of the offer, to copy, and what the month costs with it. **Order at …** opens the provider's page on the server you chose. The prices are those of the day your version was made: what counts is that page.
 
 You pay the provider, and the server is in your account there. Shipkeep adds nothing to the price, and cannot order, stop or delete the server.
 

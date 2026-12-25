@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, input, output } f
 
 import { I18n, T } from '../ui/i18n';
 
-import { cheapest, isGuided, type ServerHost, SHOPS } from './server-shops';
+import { cheapest, GUIDED, isGuided, type ServerHost, SHOPS } from './server-shops';
 
 /** The providers, by their logo: from what price, where, and who orders the server there. */
 @Component({
@@ -40,6 +40,12 @@ import { cheapest, isGuided, type ServerHost, SHOPS } from './server-shops';
                 [alt]="one.name"
                 [class]="one.key === 'enzonic' ? '-ml-2' : ''"
               />
+              @if (one.offer; as offer) {
+                <span
+                  class="pill ml-auto border-fg3 py-px text-[11.5px] whitespace-nowrap text-fg"
+                  >{{ '{percent}% off' | t: { percent: offer.percent } }}</span
+                >
+              }
               <span
                 class="grid size-[16px] shrink-0 place-items-center rounded-full border"
                 [class]="host() === one.key ? 'border-paper' : 'border-ctl2'"
@@ -79,6 +85,7 @@ export class ServerHosts {
       return {
         ...shop,
         key,
+        offer: isGuided(key) ? GUIDED[key].offer : null,
         price: this.i18n.money(cheapest(plans), currency),
         from: plans.some(({ ipv4 }) => ipv4 === null)
           ? 'From {price} a month, IPv4 address not included'

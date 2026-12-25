@@ -3393,6 +3393,19 @@ export const FR: Readonly<Record<string, string>> = {
   'Create a server': 'Créer un serveur',
   'Another provider': 'Autre hébergeur',
   // The catalogue of a provider, and who is paid.
+  '{percent}% off': '−{percent} %',
+  '40% off for 6 months': '−40 % pendant 6 mois',
+  '20% off your first server': '−20 % sur votre premier serveur',
+  'With the code, the first 6 months': 'Avec le code, les 6 premiers mois',
+  'With the code, the first month': 'Avec le code, le premier mois',
+  'On monthly plans, once per account. It does not combine with their other offers.':
+    'Sur les offres au mois, une fois par compte. Ne se cumule pas avec leurs autres offres.',
+  'For new customers, on their first VPS order.':
+    'Pour les nouveaux clients, sur leur premier achat de VPS.',
+  'Copy the code {code}': 'Copier le code {code}',
+  'Code copied.': 'Code copié.',
+  'Enter the code when you pay.': 'Entrez le code au moment de payer.',
+  'Offers of the day': 'Offres du moment',
   'From {price} a month, IPv4 address not included':
     'À partir de {price} par mois, sans l’adresse IPv4',
   'Ordered here, installed by Shipkeep.': 'Acheté ici, installé par Shipkeep.',
@@ -3451,7 +3464,6 @@ export const FR: Readonly<Record<string, string>> = {
     'Une adresse IPv4 : sans elle, les visiteurs n’atteignent pas vos applications',
   'You pay on their site, from your own account, and cancel there too. Shipkeep adds nothing to the price.':
     'Vous payez sur leur site, depuis votre propre compte, et vous y résiliez aussi. Shipkeep n’ajoute rien au prix.',
-  'Discount codes for Shipkeep users': 'Codes de réduction pour les utilisateurs de Shipkeep',
   '{host} bills your own account by the hour, until the server is deleted. Shipkeep adds nothing to the price.':
     '{host} facture votre propre compte à l’heure, jusqu’à la suppression du serveur. Shipkeep n’ajoute rien au prix.',
   '{host} bills your own account by the hour, even switched off, until the server is deleted. Shipkeep adds nothing to the price.':

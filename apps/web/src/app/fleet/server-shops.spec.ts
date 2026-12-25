@@ -1,5 +1,5 @@
 import { suggestedModel } from './server-offers';
-import { cheapest, GUIDED, isGuided, isHost, SHOPS, total } from './server-shops';
+import { cheapest, GUIDED, isGuided, isHost, reduced, SHOPS, total } from './server-shops';
 
 describe('the price lists that Shipkeep carries', () => {
   it('knows its providers, and nothing that only looks like one', () => {
@@ -22,6 +22,12 @@ describe('the price lists that Shipkeep carries', () => {
     expect(total(small)).toBe(small.monthly + 100);
     expect(cheapest(GUIDED.enzonic.plans)).toBe(293);
     expect(total(GUIDED.ishosting.plans[0])).toBe(1918);
+  });
+
+  it('takes the discount of a sponsor off the server, not off its address', () => {
+    const { enzonic, ishosting } = GUIDED;
+    expect(reduced(enzonic.plans[1], enzonic.offer)).toBe(387 - 155 + 100);
+    expect(reduced(ishosting.plans[1], ishosting.offer)).toBe(3998 - 800);
   });
 
   it('opens the order page on the server that was chosen', () => {

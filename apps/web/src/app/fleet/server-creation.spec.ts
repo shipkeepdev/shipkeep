@@ -130,7 +130,7 @@ describe('creating a server at Hetzner', () => {
     expect(screen.words()).toContain('CX33 in Nuremberg, Ubuntu 24.04');
     expect(screen.words()).toContain('IPv4 addressIncluded');
     expect(screen.words()).toContain('A month at most, before tax €8.99');
-    expect(screen.words()).toContain('With tax€10.70');
+    expect(screen.words()).toContain('With tax €10.70');
     expect(screen.words()).toContain('See the 2 other models');
     screen.choose('CPX22');
     expect(screen.words()).toContain('A month at most, before tax €19.99');

@@ -28,6 +28,17 @@ export interface Shop {
   readonly plans: readonly Plan[];
 }
 
+/** What a sponsor takes off for the users of Shipkeep, as it told us. */
+export interface Offer {
+  readonly code: string;
+  /** Taken off the server. Nothing says that it goes for the IPv4 address too. */
+  readonly percent: number;
+  readonly headline: Text;
+  /** How long the lower price lasts. */
+  readonly period: Text;
+  readonly terms: Text;
+}
+
 /** A provider whose servers are bought on its own site. */
 export interface GuidedShop extends Shop {
   /** Regions to choose from here; none when their page asks. */
@@ -38,6 +49,7 @@ export interface GuidedShop extends Shop {
   readonly options: readonly Text[];
   /** How to get into the server. */
   readonly enter: string;
+  readonly offer: Offer;
 }
 
 /** What a person chose to buy, or bought before coming here (without a plan). */
@@ -53,7 +65,7 @@ export interface Purchase {
  */
 export const PRICES_READ = '2026-12-25T12:00:00Z';
 
-/** What each one offers changes: the documentation says it, never the software. */
+/** An offer may end after a version is installed: the documentation says what each one offers now. */
 export const OFFERS = 'https://docs.shipkeep.dev/guides/create-a-server-at-a-partner/';
 
 type Row = readonly [
@@ -119,6 +131,15 @@ export const GUIDED: Readonly<Record<GuidedHost, GuidedShop>> = {
       { t: 'A dedicated IPv4 address: visitors cannot reach applications on the shared one' },
     ],
     enter: 'The Terminal tab of the server opens one in your browser.',
+    offer: {
+      code: 'SHIPKEEP40',
+      percent: 40,
+      headline: { t: '40% off for 6 months' },
+      period: { t: 'With the code, the first 6 months' },
+      terms: {
+        t: 'On monthly plans, once per account. It does not combine with their other offers.',
+      },
+    },
   },
   /** Read on https://ishosting.com/en/vps: paid by the month. */
   ishosting: {
@@ -142,6 +163,13 @@ export const GUIDED: Readonly<Record<GuidedHost, GuidedShop>> = {
       { t: 'An IPv4 address: without one, visitors cannot reach your applications' },
     ],
     enter: 'Its address, its user and its password are in your client area.',
+    offer: {
+      code: 'SHIPKEEP20',
+      percent: 20,
+      headline: { t: '20% off your first server' },
+      period: { t: 'With the code, the first month' },
+      terms: { t: 'For new customers, on their first VPS order.' },
+    },
   },
 };
 export const SHOPS: Readonly<Record<ServerHost, Shop>> = { hetzner: HETZNER, ...GUIDED };
@@ -156,6 +184,10 @@ export function isHost(place: string): place is ServerHost {
 /** What the server costs a month with the address it needs, as far as its price list says. */
 export function total({ monthly, ipv4 }: Plan): number {
   return monthly + (ipv4 ?? 0);
+}
+/** The same with the code of the sponsor. */
+export function reduced(plan: Plan, { percent }: Offer): number {
+  return total(plan) - Math.round((plan.monthly * percent) / 100);
 }
 export function cheapest(plans: readonly Plan[]): number {
   return Math.min(...plans.map(total));

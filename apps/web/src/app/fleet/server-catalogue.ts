@@ -18,15 +18,16 @@ import { ServerPlans } from './server-plans';
 import {
   GUIDED,
   isGuided,
-  OFFERS,
   PRICES_READ,
   type Purchase,
+  reduced,
   type ServerHost,
   SHOPS,
   total,
 } from './server-shops';
 import { raw, type Text } from './server-view';
 import { Said } from './said';
+import { SponsorOffer } from './sponsor-offer';
 
 /**
  * The servers of a provider, what the chosen one costs a month and who is paid. It is bought on the
@@ -34,7 +35,7 @@ import { Said } from './said';
  */
 @Component({
   selector: 'sk-server-catalogue',
-  imports: [Icon, Said, ServerBill, ServerPlaces, ServerPlans, T],
+  imports: [Icon, Said, ServerBill, ServerPlaces, ServerPlans, SponsorOffer, T],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @let name = shop().name;
@@ -85,8 +86,15 @@ import { Said } from './said';
         <h3 id="server-bill-label" class="m-0 text-[14px] font-medium text-fg">
           {{ 'What you pay {host}' | t: { host: name } }}
         </h3>
-        <sk-server-bill [lines]="lines()" [label]="period()" [total]="sum()" />
+        <sk-server-bill
+          [lines]="lines()"
+          [label]="period()"
+          [total]="sum()"
+          [below]="lower()"
+          [strong]="true"
+        />
         @if (guided(); as there) {
+          <sk-sponsor-offer [offer]="there.offer" />
           <div class="border-t border-line2 pt-4">
             <div class="text-[13px] text-fg">
               {{ 'Choose this on their page' | t }}
@@ -115,9 +123,6 @@ import { Said } from './said';
             }}
           </p>
           <div class="flex flex-col items-start gap-2 text-[12.5px]">
-            <a [class]="link" [href]="offers" target="_blank" rel="noopener">{{
-              'Discount codes for Shipkeep users' | t
-            }}</a>
             <button type="button" [class]="link" (click)="buy(null)">
               {{ 'I already have it: show the command' | t }}
             </button>
@@ -151,7 +156,6 @@ export class ServerCatalogue {
   /** The model to order here, once its provider is connected. */
   readonly connect = output<string>();
 
-  protected readonly offers = OFFERS;
   protected readonly link =
     'cursor-pointer text-mute underline decoration-ctl2 underline-offset-4 hover:text-fg';
   protected readonly shop = computed(() => SHOPS[this.host()]);
@@ -224,6 +228,10 @@ export class ServerCatalogue {
         ? 'Every month, without the IPv4 address'
         : 'Every month, before tax',
   }));
+  protected readonly lower = computed((): BillLine | undefined => {
+    const offer = this.guided()?.offer;
+    return offer && { label: offer.period, value: raw(this.money(reduced(this.plan(), offer))) };
+  });
   protected readonly sum = computed(() => this.money(total(this.plan())));
 
   private money(hundredths: number): string {
