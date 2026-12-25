@@ -342,9 +342,17 @@ export class PrismaNodeStore implements NodeStore {
     }
   }
 
-  async list(organizationId: string, beforeId?: string): Promise<NodeRecord[]> {
+  list(organizationId: string, beforeId?: string): Promise<NodeRecord[]> {
+    return this.page({ organizationId }, beforeId);
+  }
+
+  listPresent(organizationId: string, beforeId?: string): Promise<NodeRecord[]> {
+    return this.page({ organizationId, status: { not: 'removed' } }, beforeId);
+  }
+
+  private async page(where: Prisma.NodeWhereInput, beforeId?: string): Promise<NodeRecord[]> {
     const rows = await this.database.client.node.findMany({
-      where: { organizationId, ...(beforeId ? { id: { lt: beforeId } } : {}) },
+      where: { ...where, ...(beforeId ? { id: { lt: beforeId } } : {}) },
       orderBy: { id: 'desc' },
       take: 100,
     });

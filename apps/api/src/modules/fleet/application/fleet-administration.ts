@@ -275,7 +275,7 @@ export class FleetAdministration {
       async () => {
         await this.access.require(context.userId, 'node.manage', target);
         return this.transaction.runTenant(organizationId, () =>
-          this.nodes.list(organizationId, beforeId),
+          this.nodes.listPresent(organizationId, beforeId),
         );
       },
       { permission: 'node.manage', target },

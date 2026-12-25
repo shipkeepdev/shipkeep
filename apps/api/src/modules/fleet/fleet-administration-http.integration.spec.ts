@@ -183,6 +183,13 @@ describe('fleet administration over HTTP', () => {
     await remove(target.nodeId, { confirmation: token }, 'member').expect(404);
     await remove(target.nodeId, { confirmation: token }).expect(204);
     await remove(target.nodeId, { confirmation: token }).expect(404);
+    // Out of the list, and still found by its id: past deployments name it.
+    const left = await fixture.get(`${fixture.root}/nodes`, 'admin').expect(200);
+    const ids = (left.body as { items: { id: string }[] }).items.map(({ id }) => id);
+    expect(ids).toContain(sibling.nodeId);
+    expect(ids).not.toContain(target.nodeId);
+    const gone = await fixture.get(`${fixture.root}/nodes/${target.nodeId}`, 'admin').expect(200);
+    expect(gone.body).toMatchObject({ name: 'edge-remove', status: 'removed' });
     // The machine of the control plane stays while its agent is connected: it upgrades the control
     // plane, and nothing else would. Silent past its lease, as a machine lost and restored elsewhere,
     // it goes.

@@ -285,8 +285,13 @@ export interface NodeStore {
    * holds that endpoint or is removed. True when it changed.
    */
   setSeenEndpoint(organizationId: string, id: string, endpoint: string, at: Date): Promise<boolean>;
-  /** Run under `runTenant(organizationId)`: at most 100 nodes, newest first, exclusive cursor. */
+  /**
+   * Run under `runTenant(organizationId)`: at most 100 nodes, newest first, exclusive cursor. The
+   * removed ones are among them, for the work that outlives a removal.
+   */
   list(organizationId: string, beforeId?: string): Promise<NodeRecord[]>;
+  /** The same page without the removed nodes: the servers an organization has. */
+  listPresent(organizationId: string, beforeId?: string): Promise<NodeRecord[]>;
   /**
    * Run under `runTenant(organizationId)`: locks the node's row until the transaction ends, so that
    * action admissions on one node happen one at a time. False when the node does not exist.
