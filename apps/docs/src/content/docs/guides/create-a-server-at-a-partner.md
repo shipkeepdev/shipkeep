@@ -42,6 +42,28 @@ The public address must be the server's own. At Enzonic, that is the dedicated I
 
 The page follows the installation, then checks that visitors can reach the server. If it says that they cannot, see [Open ports 80 and 443](/start/install/#open-ports-80-and-443).
 
+## Keep only your SSH key
+
+The first password of a server was made by someone else, and servers on the internet receive password attempts all day. Turn passwords off as soon as your key works. Shipkeep never signs in over SSH, so nothing changes for it.
+
+1. From your computer, copy your key, then check that a new connection no longer asks for the password:
+
+   ```sh
+   ssh-copy-id <user>@<address>
+   ssh <user>@<address>
+   ```
+
+2. On the server, refuse passwords:
+
+   ```sh
+   echo 'PasswordAuthentication no' | sudo tee /etc/ssh/sshd_config.d/00-keys-only.conf
+   sudo sshd -t && sudo systemctl restart ssh
+   ```
+
+3. Leave that terminal open, and check from another one that you can still connect.
+
+`sudo sshd -T | grep -i passwordauthentication` must answer `passwordauthentication no`.
+
 ## Stop paying for it
 
 Removing a server from Shipkeep leaves it at the provider, which goes on billing it. Move or delete its applications, remove it in **Servers**, then cancel it in your account at the provider.
