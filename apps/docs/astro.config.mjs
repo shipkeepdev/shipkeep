@@ -45,6 +45,10 @@ export default defineConfig({
             { label: 'Install', slug: 'start/install' },
             { label: 'Install on is*hosting', slug: 'guides/install-on-ishosting' },
             { label: 'Create a server at Hetzner', slug: 'guides/create-a-server' },
+            {
+              label: 'Create a server at Enzonic or is*hosting',
+              slug: 'guides/create-a-server-at-a-partner',
+            },
             { label: 'First deployment', slug: 'start/first-deployment' },
             { label: 'Concepts', slug: 'concepts/overview' },
             { label: 'Test a prerelease', slug: 'start/test-a-prerelease' },

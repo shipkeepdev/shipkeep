@@ -5,7 +5,7 @@ description: Connect your Hetzner project, order a server with its price in view
 
 Without a server yet, order one from Shipkeep. It is created in your own Hetzner account, installs itself, and appears in **Servers**, ready to deploy. Hetzner bills you; Shipkeep takes nothing on it.
 
-New after `v0.1.0-beta.12`. Hetzner Cloud is the only provider so far. For a server at another one, or that you already have, see [Add a server](/start/install/#add-a-server).
+New after `v0.1.0-beta.12`. Hetzner Cloud is the only provider that Shipkeep orders from by itself so far. For a server at [Enzonic or is\*hosting](/guides/create-a-server-at-a-partner/), at another provider, or that you already have, you run a command on it: see [Add a server](/start/install/#add-a-server).
 
 ## Before you start
 
@@ -18,7 +18,7 @@ New after `v0.1.0-beta.12`. Hetzner Cloud is the only provider so far. For a ser
 1. In the Hetzner console, create a project for Shipkeep alone. A key opens its project only, so your other servers stay out of reach.
 2. To enter the server yourself later, add your SSH public key to that project, under **Security**. Shipkeep has no SSH access to your servers.
 3. Under **Security**, **API tokens**, create a token with the **Read & Write** permission.
-4. In Shipkeep, open **Servers**, **Add a server**, then **Create at Hetzner**. Paste the token, type your password, and your second factor if your account has one. Then **Connect Hetzner**.
+4. In Shipkeep, open **Servers**, **Add a server**, then **Create a server** and **Hetzner**. Paste the token, type your password, and your second factor if your account has one. Then **Connect Hetzner**.
 
 The key is tried at once, and nothing is ordered. It is then encrypted for your organization, and never shown again.
 
@@ -56,4 +56,4 @@ Shipkeep only deletes servers that it ordered.
 
 ## Disconnect Hetzner
 
-In **Create at Hetzner**, open **Change the Hetzner key**, then **Disconnect Hetzner**. The key is deleted here, and your servers stay. Delete the token in the Hetzner console too. Without a key, Shipkeep can no longer delete a server there: do it in the console.
+In **Create a server**, **Hetzner**, open **Change the Hetzner key**, then **Disconnect Hetzner**. The key is deleted here, and your servers stay. Delete the token in the Hetzner console too. Without a key, Shipkeep can no longer delete a server there: do it in the console.

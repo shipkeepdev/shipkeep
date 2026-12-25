@@ -1,0 +1,47 @@
+---
+title: Create a server at Enzonic or is*hosting
+description: Order a VPS at Enzonic or is*hosting with the settings Shipkeep needs, run one command on it, and find it in Shipkeep.
+---
+
+Order the server on their site, run one command on it, and it appears in **Servers**, ready to deploy. This page says what to choose at each of them.
+
+:::note[Enzonic and is\*hosting sponsor Shipkeep]
+Both provide servers to the project. The link to is\*hosting below is an affiliate link: the project's maintainer earns a commission on orders made through it. Shipkeep runs the same way on any Ubuntu 24.04 server: see [Add a server](/start/install/#add-a-server).
+:::
+
+New after `v0.1.0-beta.12` in the web interface: **Servers**, **Add a server**, **Create a server**, then the provider. With an older version, choose the same settings and use the command it gives.
+
+This page adds a server to a Shipkeep that already runs. To install Shipkeep itself on a first server, see [Install on is\*hosting](/guides/install-on-ishosting/).
+
+## Order it
+
+|                  | Enzonic                                                                     | is\*hosting                                                                                                        |
+| ---------------- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| Where            | <a href="https://vps.enzonic.com/" rel="sponsored noopener">Enzonic VPS</a> | <a href="https://ishosting.com/affiliate/ODM1MyM2" rel="sponsored noopener">is\*hosting</a>, then its **VPS** page |
+| Plan             | **VPS M** (2 vCPU, 4 GB, 60 GB)                                             | **Medium** (3 vCPU, 4 GB, 40 GB)                                                                                   |
+| Operating system | **Ubuntu 24.04 LTS**                                                        | **Ubuntu 24.04**, without a control panel                                                                          |
+| IPv4 address     | **Dedicated IPv4**, an option of the smaller plans                          | **One**, an option of the plan                                                                                     |
+| Offer            | `SHIPKEEP40`: 40% off monthly plans for 6 months                            | `SHIPKEEP20`: 20% off your first VPS                                                                               |
+
+- **4 GB of memory** lets the server build your applications. 2 GB is enough to run ready-made images.
+- **The IPv4 address is not optional.** Visitors reach your applications on its ports 80 and 443. At Enzonic, a server without its own shares an address with other customers, and those two ports are not yours there.
+- **The offers** are for new customers at is\*hosting, and once per account at Enzonic, where the code does not combine with another offer.
+
+You pay the provider, and the server is in your account there. Shipkeep cannot order, stop or delete it.
+
+## Run the command
+
+1. In Shipkeep, open **Servers**, **Add a server**, then **Create a server**. Choose the provider and copy the command. It holds no secret, and works for an hour.
+2. Open a terminal on the server:
+   - **Enzonic:** the **Terminal** tab of the server, in their panel, opens one in your browser. Wait until the dedicated IPv4 is attached: it usually takes minutes, and up to 48 hours when none is free.
+   - **is\*hosting:** its address, its user and its password are in your client area. From your computer, `ssh <user>@<address>`.
+3. Paste the command. The terminal then shows a code of six letters.
+4. Type the code in Shipkeep, check the name and the public address, and confirm.
+
+The public address must be the server's own. At Enzonic, that is the dedicated IPv4.
+
+The page follows the installation, then checks that visitors can reach the server. If it says that they cannot, see [Open ports 80 and 443](/start/install/#open-ports-80-and-443).
+
+## Stop paying for it
+
+Removing a server from Shipkeep leaves it at the provider, which goes on billing it. Move or delete its applications, remove it in **Servers**, then cancel it in your account at the provider.

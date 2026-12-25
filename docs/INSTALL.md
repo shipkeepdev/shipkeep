@@ -260,7 +260,7 @@ New after `v0.1.0-beta.12`; an older control plane gives a command and [a token 
 
 ### When you create the server
 
-Most hosting providers run a script the first time a server starts, and call it cloud-init, user data or a startup script. In **Add a server**, choose **Server to create**, copy the script and paste it there, with Ubuntu 24.04 as the system. Create the server within the hour that the page shows.
+Most hosting providers run a script the first time a server starts, and call it cloud-init, user data or a startup script. In **Add a server**, choose **Another provider**, copy the script and paste it there, with Ubuntu 24.04 as the system. Create the server within the hour that the page shows.
 
 The server then runs the same command by itself, and waits for its code. Nobody has its terminal open, so read the code at the end of its log, over SSH or in the console of your provider's site:
 
@@ -268,7 +268,7 @@ The server then runs the same command by itself, and waits for its code. Nobody 
 sudo tail /var/log/cloud-init-output.log
 ```
 
-A provider keeps the scripts it is given, which is why this one holds no secret. When something on the server is in the way, the log says what and nothing is installed: settle it, then run the command from **Existing server** there.
+A provider keeps the scripts it is given, which is why this one holds no secret. When something on the server is in the way, the log says what and nothing is installed: settle it, then run the command from **I have a server** there.
 
 A new server often installs its own updates while it starts. The installer waits for them, 15 minutes at most.
 
