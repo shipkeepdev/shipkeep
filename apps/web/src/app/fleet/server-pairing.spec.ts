@@ -208,12 +208,12 @@ describe('adding a server', () => {
 
   describe('created at a provider', () => {
     const steps = () =>
-      [...element().querySelectorAll('sk-guided-order li')].map((one) =>
+      [...element().querySelectorAll('sk-guided-order ol > li')].map((one) =>
         one.textContent.replace(/\s+/g, ' ').trim(),
       );
     const host = (name: string) => {
       const label = [...element().querySelectorAll('sk-server-hosts label')].find((one) =>
-        one.textContent.includes(name),
+        one.querySelector('img')?.alt.includes(name),
       );
       const radio = label?.querySelector('input');
       if (!radio) throw new Error(`missing ${name}`);
@@ -224,18 +224,66 @@ describe('adding a server', () => {
       [...element().querySelectorAll<HTMLElement>('.seg button')][1]?.click();
       await settle();
     }
+    const labelled = (selector: string, name: string) => {
+      const label = [...element().querySelectorAll(`${selector} label`)].find((one) =>
+        one.textContent.includes(name),
+      );
+      const radio = label?.querySelector('input');
+      if (!radio) throw new Error(`missing ${name}`);
+      return radio;
+    };
+    const plan = (name: string) => labelled('sk-server-plans', name);
+    const place = (name: string) => labelled('sk-server-places', name);
+    const bill = () =>
+      [...element().querySelectorAll('sk-server-bill dl > div')].map((one) =>
+        [...one.children].map((part) => part.textContent.trim()).join(' '),
+      );
+    const current = () =>
+      element().querySelector('[aria-current="step"]')?.textContent.replace(/\s+/g, '');
+    /** The link opens the site of the provider: the test stays where it is. */
+    async function order(name: string): Promise<void> {
+      const link = button(`Order at ${name}`);
+      link?.addEventListener('click', (event) => {
+        event.preventDefault();
+      });
+      await press(`Order at ${name}`);
+    }
     async function pick(name: string): Promise<void> {
       host(name).click();
       await settle();
     }
 
-    it('starts at the one where Shipkeep orders by itself', async () => {
+    it('shows the providers by their logo, from a price, and who orders there', async () => {
       routes[`GET ${BASE}/server-providers`] = () => json({ items: [] });
       await show();
       await toCreate();
       expect(host('Hetzner').checked).toBe(true);
       expect(element().querySelector('sk-server-creation')).not.toBeNull();
-      expect(element().querySelector('sk-guided-order')).toBeNull();
+      expect(element().querySelector('pre')).toBeNull();
+      const cards = [...element().querySelectorAll('sk-server-hosts label')].map((one) => [
+        one.querySelector('img')?.getAttribute('src'),
+        ...[...one.querySelectorAll('span.block')].map((line) => line.textContent.trim()),
+      ]);
+      expect(cards).toEqual([
+        [
+          '/hosts/hetzner.svg',
+          'From €5.99 a month',
+          'Europe, United States, Singapore',
+          'Ordered here, installed by Shipkeep.',
+        ],
+        [
+          '/hosts/enzonic.svg',
+          'From $2.93 a month',
+          'Europe, United States, Asia',
+          'Ordered on their site, then one command to run.',
+        ],
+        [
+          '/hosts/ishosting.svg',
+          'From $19.18 a month, IPv4 address not included',
+          'More than 40 locations',
+          'Ordered on their site, then one command to run.',
+        ],
+      ]);
       expect(words()).toContain('Enzonic and is*hosting sponsor Shipkeep.');
     });
 
@@ -252,39 +300,97 @@ describe('adding a server', () => {
       expect(document.activeElement).toBe(host('Hetzner'));
     });
 
-    it('guides the order at the others, up to the same command', async () => {
-      routes[`GET ${BASE}/server-providers`] = () => json({ items: [] });
+    it('says what a server costs and who is paid before it gives a command', async () => {
       await show();
       await toCreate();
       await pick('Enzonic');
-      expect(steps()[0]).toContain('Order a VPS at Enzonic.');
-      expect(steps()[0]).toContain('a dedicated IPv4');
+      expect(current()).toBe('1Server');
+      expect(element().querySelector('pre')).toBeNull();
+      // The address that visitors need is in the price, on its own line.
+      expect(bill()).toEqual([
+        'VPS M, Europe $3.87',
+        'Dedicated IPv4 address $1.00',
+        'Every month, before tax $4.87',
+      ]);
+      expect(plan('VPS M').checked).toBe(true);
+      expect(words()).toContain('Read on Dec 25, 2026; what counts is their page.');
+      expect(words()).toContain('Shipkeep adds nothing to the price.');
+      expect(button('Discount codes for Shipkeep users')?.getAttribute('href')).toBe(
+        'https://docs.shipkeep.dev/guides/create-a-server-at-a-partner/',
+      );
+      expect(button('See all their servers')?.getAttribute('href')).toBe(
+        'https://vps.enzonic.com/pricing',
+      );
+
+      plan('VPS XL').click();
+      place('Asia').click();
+      await settle();
+      expect(bill()).toEqual([
+        'VPS XL, Asia $15.31',
+        'Dedicated IPv4 address Included',
+        'Every month, before tax $15.31',
+      ]);
+      const order = button('Order at Enzonic');
+      expect(order?.getAttribute('href')).toBe(
+        'https://vps.panel.enzonic.com/new?plan_id=85&region=asia',
+      );
+      expect(order?.getAttribute('target')).toBe('_blank');
+      expect(order?.getAttribute('rel')).toBe('noopener noreferrer');
+    });
+
+    it('does not guess what a price list leaves out', async () => {
+      await show();
+      await toCreate();
+      await pick('is*hosting');
+      expect(bill()).toEqual([
+        'Medium $39.98',
+        'IPv4 address See their page',
+        'Every month, without the IPv4 address $39.98',
+      ]);
+      expect(element().querySelector('sk-server-places')).toBeNull();
+      expect(button('Order at is*hosting')?.getAttribute('href')).toBe(
+        'https://ishosting.com/en/vps/158_1m',
+      );
+    });
+
+    it('gives the command once the server is ordered', async () => {
+      await show();
+      await toCreate();
+      await pick('Enzonic');
+      await order('Enzonic');
+      expect(current()).toBe('2Command');
+      expect(document.activeElement?.textContent.trim()).toBe('Add a server');
+      expect(words()).toContain('VPS M at $4.87 a month');
+      expect(steps()[0]).toContain('Finish the order on their page');
+      expect(steps()[0]).toContain('A dedicated IPv4 address');
       expect(steps()[1]).toContain('The Terminal tab of the server');
-      expect(steps()[0]).toContain('Enzonic bills you');
-      const open = button('Open Enzonic');
-      expect(open?.getAttribute('href')).toBe('https://vps.enzonic.com/');
-      expect(open?.getAttribute('rel')).toBe('noopener noreferrer');
+      expect(button('Open their page again')?.getAttribute('href')).toBe(
+        'https://vps.panel.enzonic.com/new?plan_id=79&region=europe',
+      );
       expect(element().querySelector('pre')?.textContent).toBe(COMMAND);
       expect(words()).toContain('It appears here as soon as the command runs.');
 
+      // Another choice, then a server that was ordered before: the command stays the same.
+      await press('Choose another server');
+      expect(element().querySelector('pre')).toBeNull();
+      expect(host('Enzonic').checked).toBe(true);
       await pick('is*hosting');
-      expect(host('Enzonic').checked).toBe(false);
-      expect(steps()[0]).toContain('Ubuntu 24.04 without a control panel');
-      expect(button('Open is*hosting')?.getAttribute('href')).toBe('https://ishosting.com/en/vps');
-      expect(button('Guide and current offers')?.getAttribute('href')).toBe(
-        'https://docs.shipkeep.dev/guides/create-a-server-at-a-partner/',
+      await press('I already have it: show the command');
+      expect(words()).toContain('The server you ordered there');
+      expect(button('Open their page again')?.getAttribute('href')).toBe(
+        'https://ishosting.com/en/vps',
       );
-      // The command is the same everywhere: looking around makes no other one.
       expect(sent(PAIRINGS)).toHaveLength(1);
 
       // Its code is read in a terminal that is open, as on any server.
       await becomes({ servers: [mine] });
+      expect(current()).toBe('3Confirmation');
       expect(element().querySelector('label[for="pairing-code"]')?.textContent.trim()).toBe(
         'Code shown in your terminal',
       );
     });
 
-    it('makes the command when the first choice was to order', async () => {
+    it('makes no command while a server is chosen, then one', async () => {
       routes[`GET ${BASE}/server-providers`] = () => json({ items: [] });
       await show();
       fixture.destroy();
@@ -293,13 +399,20 @@ describe('adding a server', () => {
       kept.place.set('hetzner');
       create();
       await settle();
-      expect(sent(PAIRINGS)).toHaveLength(1);
       await pick('is*hosting');
+      expect(sent(PAIRINGS)).toHaveLength(1);
+      await order('is*hosting');
       expect(sent(PAIRINGS)).toHaveLength(2);
       expect(element().querySelector('pre')?.textContent).toBe(COMMAND);
       // Coming back to the tab it is on changes nothing.
       await toCreate();
-      expect(host('is*hosting').checked).toBe(true);
+      expect(words()).toContain('Medium at $39.98 a month, without the IPv4 address');
+      // The next server is another purchase.
+      await becomes({
+        state: 'confirmed',
+        servers: [{ ...mine, state: 'confirmed', name: 'web-1', nodeId: NODE }],
+      });
+      expect(kept.bought()).toBeNull();
     });
   });
 

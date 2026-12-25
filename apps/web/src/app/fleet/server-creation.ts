@@ -13,14 +13,19 @@ import {
 import { ShellContext } from '../shell/shell-context';
 import { T } from '../ui/i18n';
 
+import { OpenPairings } from './open-pairings';
 import { ProviderConnection } from './provider-connection';
+import { ServerCatalogue } from './server-catalogue';
 import { ServerChoice } from './server-choice';
 import { type ServerOrder, type ServerProvider, ServerOrdersApi } from './server-orders-api';
 
-/** Ordering a server at Hetzner (ADR 0044): its key first, once, then the server. Owners only. */
+/**
+ * Ordering a server at Hetzner (ADR 0044). Its key is asked once, after the first choice: nobody
+ * creates one before knowing what it buys, and at what price. Owners only.
+ */
 @Component({
   selector: 'sk-server-creation',
-  imports: [ProviderConnection, ServerChoice, T],
+  imports: [ProviderConnection, ServerCatalogue, ServerChoice, T],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (!owner()) {
@@ -41,19 +46,21 @@ import { type ServerOrder, type ServerProvider, ServerOrdersApi } from './server
       </div>
     } @else if (provider() === undefined) {
       <p class="m-0 text-[13px] text-mute" role="status">{{ 'Loading…' | t }}</p>
-    } @else if (provider() && !rekeying()) {
+    } @else if (!provider() && !connecting()) {
+      <sk-server-catalogue host="hetzner" (connect)="begin($event)" />
+    } @else if (provider() && !connecting()) {
       <sk-server-choice
         [organizationId]="organizationId()"
         [provider]="provider()!"
         (ordered)="ordered.emit($event)"
-        (rekey)="rekeying.set(true)"
+        (rekey)="turn(true)"
       />
     } @else {
       <sk-provider-connection
         [organizationId]="organizationId()"
         [connected]="provider() ?? null"
-        (changed)="provider.set($event); rekeying.set(false)"
-        (cancelled)="rekeying.set(false)"
+        (changed)="provider.set($event); turn(false)"
+        (cancelled)="turn(false)"
       />
     }
   `,
@@ -61,12 +68,16 @@ import { type ServerOrder, type ServerProvider, ServerOrdersApi } from './server
 export class ServerCreation {
   private readonly api = inject(ServerOrdersApi);
   private readonly shell = inject(ShellContext);
+  private readonly pairings = inject(OpenPairings);
   readonly organizationId = input.required<string>();
   readonly ordered = output<ServerOrder>();
+  /** Something else shows, which is read from its top. */
+  readonly turned = output();
   /** Undefined until it is read, null when none is connected. */
   protected readonly provider = signal<ServerProvider | null | undefined>(undefined);
   protected readonly failed = signal(false);
-  protected readonly rekeying = signal(false);
+  /** The key is asked, for the first time or to take the place of another. */
+  protected readonly connecting = signal(false);
   /** A role that could not be read is left to the API, which refuses anybody else. */
   protected readonly owner = computed(() =>
     ['owner', null].includes(this.shell.roleIn(this.organizationId())),
@@ -77,10 +88,20 @@ export class ServerCreation {
     effect(() => {
       const organizationId = this.organizationId();
       untracked(() => {
-        this.rekeying.set(false);
+        this.connecting.set(false);
         void this.load(organizationId);
       });
     });
+  }
+
+  /** What is chosen before the key is what the prices of the day begin with. */
+  protected begin(type: string): void {
+    this.pairings.wanted.set({ name: '', place: '', type });
+    this.turn(true);
+  }
+  protected turn(connecting: boolean): void {
+    this.connecting.set(connecting);
+    this.turned.emit();
   }
 
   protected async load(organizationId: string): Promise<void> {

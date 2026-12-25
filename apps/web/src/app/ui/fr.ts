@@ -3392,25 +3392,81 @@ export const FR: Readonly<Record<string, string>> = {
   'I have a server': 'J’ai un serveur',
   'Create a server': 'Créer un serveur',
   'Another provider': 'Autre hébergeur',
-  'Shipkeep orders and installs it.': 'Shipkeep le commande et l’installe.',
-  'You order it, then run a command.': 'Vous l’achetez, puis collez une commande.',
+  // The catalogue of a provider, and who is paid.
+  'From {price} a month, IPv4 address not included':
+    'À partir de {price} par mois, sans l’adresse IPv4',
+  'Ordered here, installed by Shipkeep.': 'Acheté ici, installé par Shipkeep.',
+  'Ordered on their site, then one command to run.':
+    'Acheté sur leur site, puis une commande à lancer.',
   'Enzonic and is*hosting sponsor Shipkeep. Any other host works too: see “Another provider”.':
     'Enzonic et is*hosting soutiennent Shipkeep. Tout autre hébergeur convient aussi : voir « Autre hébergeur ».',
-  'Order a VPS at {host}.': 'Achetez un VPS chez {host}.',
-  'Ubuntu 24.04, 4 GB of memory, and a dedicated IPv4. On the shared address, visitors cannot reach your applications.':
-    'Ubuntu 24.04, 4 Go de mémoire et une IPv4 dédiée. Sur l’adresse partagée, les visiteurs ne peuvent pas atteindre vos applications.',
-  'Ubuntu 24.04 without a control panel, 4 GB of memory, and an IPv4 address. Without it, visitors cannot reach your applications.':
-    'Ubuntu 24.04 sans panneau de contrôle, 4 Go de mémoire et une adresse IPv4. Sans elle, les visiteurs ne peuvent pas atteindre vos applications.',
-  'Open {host}': 'Ouvrir {host}',
-  'Guide and current offers': 'Guide et offres du moment',
+  'I already have it: show the command': 'Je l’ai déjà acheté : voir la commande à lancer',
+  'See their page': 'Voir leur page',
+  'Every month, without the IPv4 address': 'Chaque mois, sans l’adresse IPv4',
+  'Prices without the IPv4 address that your visitors need: the order page says what it adds, and any tax. Read on {date}; what counts is their page.':
+    'Prix sans l’adresse IPv4 dont vos visiteurs ont besoin : leur page d’achat dit ce qu’elle ajoute, et les taxes s’il y en a. Relevés le {date} ; c’est leur page qui fait foi.',
+  '{model} at {price} a month': '{model} à {price} par mois',
+  '{model} at {price} a month, without the IPv4 address':
+    '{model} à {price} par mois, sans l’adresse IPv4',
+  'Order at {host}': 'Acheter chez {host}',
+  'Connect {host} to order it': 'Relier {host} pour l’acheter',
+  'The server you ordered there': 'Le serveur que vous y avez acheté',
+  'Finish the order on their page, with:': 'Terminez l’achat sur leur page, avec :',
+  'Connect Hetzner, once': 'Relier Hetzner, une seule fois',
+  'Another Hetzner key': 'Une autre clé Hetzner',
+  'Hosting provider': 'Hébergeur',
+  'From {price} a month': 'À partir de {price} par mois',
+  'Europe, United States, Singapore': 'Europe, États-Unis, Singapour',
+  'Europe, United States, Asia': 'Europe, États-Unis, Asie',
+  'More than 40 locations': 'Plus de 40 emplacements',
+  'With 4 GB of memory, it also builds your applications. 2 GB is enough to run ready-made images.':
+    'Avec 4 Go de mémoire, il construit aussi vos applications. 2 Go suffisent pour lancer des images déjà prêtes.',
+  Recommended: 'Conseillé',
+  '{n} ARM processor': '{n} processeur ARM',
+  '{n} ARM processors': '{n} processeurs ARM',
+  '{n} dedicated processor': '{n} processeur dédié',
+  '{n} dedicated processors': '{n} processeurs dédiés',
+  '{memory} GB of memory': '{memory} Go de mémoire',
+  '{disk} GB disk': '{disk} Go de disque',
+  'See all their servers': 'Voir tous leurs serveurs',
+  'United States': 'États-Unis',
+  Asia: 'Asie',
+  'Prices in Europe, before tax, with the IPv4 address. Read on {date}.':
+    'Prix en Europe, hors taxe, avec l’adresse IPv4. Relevés le {date}.',
+  'Prices before tax, with the dedicated IPv4 address that your visitors need. Read on {date}; what counts is their page.':
+    'Prix hors taxe, avec l’adresse IPv4 dédiée dont vos visiteurs ont besoin. Relevés le {date} ; c’est leur page qui fait foi.',
+  'What you pay {host}': 'Ce que vous payez à {host}',
+  'IPv4 address': 'Adresse IPv4',
+  'Dedicated IPv4 address': 'Adresse IPv4 dédiée',
+  Included: 'Comprise',
+  'With tax': 'Avec la taxe',
+  'Every month, before tax': 'Chaque mois, hors taxe',
+  'A month at most, before tax': 'Par mois au plus, hors taxe',
+  'Choose this on their page': 'À choisir sur leur page',
+  'A dedicated IPv4 address: visitors cannot reach applications on the shared one':
+    'Une adresse IPv4 dédiée : les visiteurs n’atteignent pas les applications sur l’adresse partagée',
+  'The location you want': 'L’emplacement que vous voulez',
+  'Ubuntu 24.04, without a control panel': 'Ubuntu 24.04, sans panneau de contrôle',
+  'An IPv4 address: without one, visitors cannot reach your applications':
+    'Une adresse IPv4 : sans elle, les visiteurs n’atteignent pas vos applications',
+  'You pay on their site, from your own account, and cancel there too. Shipkeep adds nothing to the price.':
+    'Vous payez sur leur site, depuis votre propre compte, et vous y résiliez aussi. Shipkeep n’ajoute rien au prix.',
+  'Discount codes for Shipkeep users': 'Codes de réduction pour les utilisateurs de Shipkeep',
+  '{host} bills your own account by the hour, until the server is deleted. Shipkeep adds nothing to the price.':
+    '{host} facture votre propre compte à l’heure, jusqu’à la suppression du serveur. Shipkeep n’ajoute rien au prix.',
+  '{host} bills your own account by the hour, even switched off, until the server is deleted. Shipkeep adds nothing to the price.':
+    '{host} facture votre propre compte à l’heure, même serveur éteint, jusqu’à sa suppression. Shipkeep n’ajoute rien au prix.',
+  'Nothing is bought yet: once connected, you see today’s price and what is left, then you confirm.':
+    'Rien n’est encore acheté : une fois relié, vous voyez le prix du jour et ce qui reste, puis vous confirmez.',
+  'Back to the servers': 'Revenir aux serveurs',
+  'Choose another server': 'Choisir un autre serveur',
+  'Open their page again': 'Rouvrir leur page',
   'Open a terminal on it.': 'Ouvrez un terminal dessus.',
   'The Terminal tab of the server opens one in your browser.':
     'L’onglet Terminal du serveur en ouvre un dans votre navigateur.',
   'Its address, its user and its password are in your client area.':
     'Son adresse, son utilisateur et son mot de passe sont dans votre espace client.',
   'Run these lines there.': 'Lancez-y ces lignes.',
-  'The account is yours: {host} bills you, and Shipkeep cannot delete the server there.':
-    'Le compte est le vôtre : {host} vous facture, et Shipkeep ne peut pas y supprimer le serveur.',
   'At your provider, choose Ubuntu 24.04 and paste this script where it asks for a first-boot script. It may call it cloud-init or user data.':
     'Chez votre hébergeur, choisissez Ubuntu 24.04 et collez ce script là où il demande un script de premier démarrage. Il peut l’appeler cloud-init ou « user data ».',
   'First-boot script': 'Script de premier démarrage',
@@ -3538,14 +3594,6 @@ export const FR: Readonly<Record<string, string>> = {
     'Changer la clé Hetzner, qui se termine par {hint}',
   Place: 'Lieu',
   Singapore: 'Singapour',
-  Model: 'Modèle',
-  '{n} processor, {memory} GB of memory': '{n} processeur, {memory} Go de mémoire',
-  '{n} processors, {memory} GB of memory': '{n} processeurs, {memory} Go de mémoire',
-  '{n} dedicated processor, {memory} GB of memory': '{n} processeur dédié, {memory} Go de mémoire',
-  '{n} dedicated processors, {memory} GB of memory':
-    '{n} processeurs dédiés, {memory} Go de mémoire',
-  '{model}, Intel or AMD, {disk} GB disk': '{model}, Intel ou AMD, disque de {disk} Go',
-  '{model}, ARM, {disk} GB disk': '{model}, ARM, disque de {disk} Go',
   'a month': 'par mois',
   'Sold out': 'Épuisé',
   'See the other model': 'Voir l’autre modèle',
@@ -3559,10 +3607,6 @@ export const FR: Readonly<Record<string, string>> = {
   'Your Hetzner project has none. Add one there to enter the server yourself: Shipkeep has no SSH access to it.':
     'Votre projet Hetzner n’en a pas. Ajoutez-en une là-bas pour entrer sur le serveur vous-même : Shipkeep n’y a aucun accès SSH.',
   '{model} in {place}, Ubuntu 24.04': '{model} à {place}, Ubuntu 24.04',
-  'A month at most, without tax, IPv4 address included. Hetzner bills it by the hour, even switched off, until it is deleted.':
-    'Par mois au plus, hors taxe, adresse IPv4 comprise. Hetzner vous le facture à l’heure, même éteint, jusqu’à sa suppression.',
-  'A month at most, without tax ({gross} with it), IPv4 address included. Hetzner bills it by the hour, even switched off, until it is deleted.':
-    'Par mois au plus, hors taxe ({gross} avec), adresse IPv4 comprise. Hetzner vous le facture à l’heure, même éteint, jusqu’à sa suppression.',
   'Order at {price} a month': 'Commander à {price} par mois',
   'Ordering…': 'Commande…',
   'Choose a model': 'Choisissez un modèle',

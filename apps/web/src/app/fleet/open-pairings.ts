@@ -1,7 +1,7 @@
 import { Injectable, signal } from '@angular/core';
 
 import type { PairingInstall } from './install-command';
-import type { ServerHost } from './server-hosts';
+import type { Purchase, ServerHost } from './server-shops';
 
 interface OpenPairing {
   readonly id: string;
@@ -13,8 +13,9 @@ interface OpenPairing {
  */
 export type Place = 'here' | ServerHost | 'first-boot';
 
-/** What was chosen for a server that could not be ordered. */
+/** What was chosen for a server that could not be ordered, or before its provider was connected. */
 export interface WantedServer {
+  /** Empty when none was given yet. */
   readonly name: string;
   readonly place: string;
   /** Null to choose another model. */
@@ -32,6 +33,8 @@ export class OpenPairings {
   readonly place = signal<Place>('here');
   /** What an order that failed begins again from. */
   readonly wanted = signal<WantedServer | null>(null);
+  /** The server bought on the site of a provider: it is the command's turn. */
+  readonly bought = signal<Purchase | null>(null);
 
   keep(organizationId: string, pairing: OpenPairing): void {
     this.#kept.set(organizationId, pairing);
