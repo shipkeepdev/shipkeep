@@ -55,9 +55,32 @@ export class PrismaServerOrderStore implements ServerOrderStore {
     });
   }
 
-  async joined(organizationId: string, pairingId: string, nodeId: string): Promise<void> {
-    await this.database.client.serverOrder.updateMany({
+  async joined(organizationId: string, pairingId: string, nodeId: string): Promise<boolean> {
+    const { count } = await this.database.client.serverOrder.updateMany({
       where: { organizationId, pairingId },
+      data: { nodeId },
+    });
+    return count === 1;
+  }
+
+  async standing(organizationId: string): Promise<ServerOrderRecord[]> {
+    const rows = await this.database.client.serverOrder.findMany({
+      where: {
+        organizationId,
+        state: 'created',
+        OR: [{ deletion: null }, { deletion: { not: 'done' satisfies ServerDeletionState } }],
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    });
+    return rows.map(record);
+  }
+
+  async became(
+    { organizationId, id }: Parameters<ServerOrderStore['became']>[0],
+    nodeId: string,
+  ): Promise<void> {
+    await this.database.client.serverOrder.updateMany({
+      where: { organizationId, id },
       data: { nodeId },
     });
   }

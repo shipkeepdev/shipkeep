@@ -156,11 +156,14 @@ export class PairingLifecycle {
     const { organizationId, id: pairingId } = pairing;
     for (const { joinTokenId, name } of await this.pairings.candidates(organizationId, pairingId))
       // The token it was given would still let it in for its fifteen minutes.
-      if (joinTokenId && !(await this.tokens.revoke(organizationId, joinTokenId)))
+      if (joinTokenId && !(await this.tokens.revoke(organizationId, joinTokenId))) {
+        // It joined, and left since: there is nothing to end.
+        if (reason === 'deleted') return;
         throw new ConflictError(
           'pairing_joined',
           `${name ?? 'This server'} has already joined. Remove it from its own page.`,
         );
+      }
     if (pairing.state === 'ended' || pairing.expiresAt.getTime() <= now.getTime()) return;
     await this.pairings.end(organizationId, pairingId);
     await this.events.publish([serverPairingEnded({ organizationId, pairingId, reason, actor })]);

@@ -17,6 +17,7 @@ import type { ConnectedProvider, ServerProviderName } from '../domain/server-pro
 import {
   CONNECTED_PROVIDER_STORE,
   type ConnectedProviderStore,
+  type OpenedProvider,
   PROVIDER_TRANSACTION,
   type ProviderTransaction,
   SERVER_PROVIDER_CLIENTS,
@@ -105,16 +106,11 @@ export class ConnectedProviders {
   }
 
   /** The provider and its key, for whoever may spend the owner's money. */
-  forOrders(
-    context: SecurityContext,
-    organizationId: string,
-    id: string,
-  ): Promise<{ readonly connected: ConnectedProvider; readonly key: Secret }> {
+  forOrders(context: SecurityContext, organizationId: string, id: string): Promise<OpenedProvider> {
     return this.scoped(context, 'billing.manage', organizationId, async () => {
-      const connected = await this.store.find(organizationId, id);
-      const key = connected && (await this.store.key(organizationId, id));
-      if (!key) throw new NotFoundError('resource');
-      return { connected, key };
+      const opened = await this.store.open(organizationId, { id });
+      if (!opened) throw new NotFoundError('resource');
+      return opened;
     });
   }
 

@@ -1,5 +1,8 @@
 -- The deletion, at its provider, of a server that was ordered (ADR 0044).
 ALTER TABLE server_orders
+  -- The IPv6 network that is the server's own: with its address, it tells one connected by hand.
+  ADD COLUMN network varchar(49),
+  ADD CONSTRAINT server_orders_network_check CHECK (network IS NULL OR state = 'created'),
   -- The server it became here, kept once that one is removed.
   ADD COLUMN node_id uuid UNIQUE REFERENCES nodes(id) ON DELETE SET NULL ON UPDATE RESTRICT,
   -- sending: confirmed, and the provider's answer is not known; done: it exists no more; refused: it

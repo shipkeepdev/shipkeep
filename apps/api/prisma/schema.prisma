@@ -402,6 +402,8 @@ model ServerOrder {
   refusal         String?         @db.VarChar(64)
   serverId        BigInt?         @map("server_id")
   address         String?         @db.VarChar(45)
+  /// The IPv6 network that is the server's own
+  network         String?         @db.VarChar(49)
   /// The server it became here, kept once that one is removed.
   nodeId          String?         @unique @map("node_id") @db.Uuid
   /// sending, done or refused; null while nobody asked to delete the server at its provider

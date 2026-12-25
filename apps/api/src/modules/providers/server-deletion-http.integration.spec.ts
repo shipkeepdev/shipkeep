@@ -145,10 +145,12 @@ describe('deleting an ordered server at its provider', () => {
       .post(`${fixture.root}/nodes/${nodeId}/remove`, 'owner', { confirmation })
       .expect(204);
   };
-  /** The same server, connected by hand. */
-  const connectByHand = async () => {
-    const nodeId = await enrollTestNode(fixture, { name: `hand-${String(++count)}`, facts: {} });
-    await admin.query('UPDATE nodes SET public_addresses = $2 WHERE id = $1', [nodeId, [ADDRESS]]);
+  /** The same server, connected by hand: from an address, and with those an administrator declares. */
+  const connectByHand = async (ip?: string, declared: string[] = []) => {
+    const name = `hand-${String(++count)}`;
+    const nodeId = await enrollTestNode(fixture, { name, facts: {}, ...(ip ? { ip } : {}) });
+    await admin.query('UPDATE nodes SET public_addresses = $2 WHERE id = $1', [nodeId, declared]);
+    return { nodeId, name };
   };
 
   beforeAll(async () => {
@@ -166,11 +168,14 @@ describe('deleting an ordered server at its provider', () => {
   afterAll(async () => {
     if (publicUrl === undefined) Reflect.deleteProperty(process.env, 'API_PUBLIC_URL');
     else process.env['API_PUBLIC_URL'] = publicUrl;
-    // A provider is never waited for with a transaction open.
-    expect(hetzner.held.length).toBeGreaterThan(5);
-    expect(hetzner.held).not.toContain(true);
-    await admin.end();
-    await fixture.close();
+    try {
+      // A provider is never waited for with a transaction open.
+      expect(hetzner.held.length).toBeGreaterThan(5);
+      expect(hetzner.held).not.toContain(true);
+    } finally {
+      await admin.end();
+      await fixture.close();
+    }
   });
   beforeEach(async () => {
     await admin.query('DELETE FROM server_orders');
@@ -208,25 +213,59 @@ describe('deleting an ordered server at its provider', () => {
 
   it('refuses while the same machine is connected under another request', async () => {
     const placed = await order();
-    await connectByHand();
+    await connectByHand(undefined, [ADDRESS]);
     await refused(placed, await confirm(placed), 'provider_server_connected');
     expect(hetzner.servers.size).toBe(1);
   });
 
-  it('keeps a server that was still to join from ever joining', async () => {
+  it.each([
+    ['its IPv4 address', `::ffff:${ADDRESS}`],
+    ['its IPv6 network', '2a01:4f8:c17::1'],
+  ])('knows a server connected by hand from %s, without a declared one', async (_, ip) => {
     const placed = await order();
-    const { answer, enroll } = await boot();
-    expect(await deleted(placed)).toMatchObject({ deletion: 'done', nodeId: null });
-    expect(await answer()).toMatchObject({ state: 'refused' });
+    const byHand = await connectByHand(ip);
+    expect(await listed(placed, `?nodeId=${byHand.nodeId}`)).toMatchObject({ id: placed.id });
+    await refused(placed, await confirm(placed), 'provider_server_connected');
+    await removeNode(byHand.nodeId, byHand.name);
+    // Its own pairing never served, and does not serve any more.
+    const { enroll } = await boot();
+    expect(await deleted(placed)).toMatchObject({ deletion: 'done' });
     await expect(enroll()).rejects.toMatchObject({ code: 'join_token_rejected' });
-    expect(
-      await auditLog().count({
+  });
+
+  it('knows a server that came back, and leaves the order of another one alone', async () => {
+    const placed = await order();
+    const { nodeId } = await (await boot()).enroll();
+    await removeNode(nodeId, placed.name);
+    await connectByHand('8.8.4.4');
+    expect(await listed(placed)).toMatchObject({ nodeId });
+    const back = await connectByHand(ADDRESS);
+    expect(await listed(placed)).toMatchObject({ nodeId: back.nodeId });
+    await refused(placed, await confirm(placed), 'provider_server_connected');
+
+    // The provider gave its address to the next one, which has an order of its own.
+    await removeNode(back.nodeId, back.name);
+    const next = await order();
+    const other = await connectByHand(ADDRESS);
+    expect(await listed(next)).toMatchObject({ nodeId: other.nodeId });
+    expect(await listed(placed)).toMatchObject({ nodeId: back.nodeId });
+  });
+
+  it('keeps a server that was still to join from ever joining', async () => {
+    const ended = () =>
+      auditLog().count({
         where: {
           action: 'fleet.server_pairing.ended',
           metadata: { path: ['reason'], equals: 'deleted' },
         },
-      }),
-    ).toBe(1);
+      });
+    const placed = await order();
+    const { answer, enroll } = await boot();
+    const before = await ended();
+    expect(await deleted(placed)).toMatchObject({ deletion: 'done', nodeId: null });
+    expect(await answer()).toMatchObject({ state: 'refused' });
+    await expect(enroll()).rejects.toMatchObject({ code: 'join_token_rejected' });
+    expect(await ended()).toBe(before + 1);
   });
 
   it.each([
@@ -311,11 +350,14 @@ describe('deleting an ordered server at its provider', () => {
     expect(hetzner.servers.size).toBe(1);
   });
 
-  it('keeps a server that was connected again while the provider was away', async () => {
+  it.each([
+    ['by the address it came from', [ADDRESS]],
+    ['by its declared address', [undefined, [ADDRESS]]],
+  ] as const)('keeps a server connected again meanwhile, known %s', async (_, [ip, declared]) => {
     const placed = await order();
     hetzner.down = true;
     expect(await deleted(placed)).toMatchObject({ deletion: 'sending' });
-    await connectByHand();
+    await connectByHand(ip, declared && [...declared]);
     hetzner.down = false;
     await expect(recover(placed)).rejects.toMatchObject({ code: 'provider_server_connected' });
     expect(await listed(placed)).toMatchObject({ deletionRefusal: 'provider_server_connected' });

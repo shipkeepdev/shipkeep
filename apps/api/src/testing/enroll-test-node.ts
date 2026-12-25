@@ -43,6 +43,8 @@ export async function enrollTestNode(
     readonly name?: string;
     readonly heartbeatAt?: Date;
     readonly ready?: boolean;
+    /** Where its agent enrolls from. */
+    readonly ip?: string;
   },
 ): Promise<string> {
   const token = await fixture.app.get(IssueJoinToken).execute({
@@ -55,6 +57,7 @@ export async function enrollTestNode(
     facts: node.facts,
     agentVersion: '0.1.0',
     ...(node.name === undefined ? {} : { name: node.name }),
+    ...(node.ip === undefined ? {} : { ip: node.ip }),
   });
   if (node.ready !== false) {
     await fixture.app

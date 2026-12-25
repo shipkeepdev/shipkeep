@@ -60,6 +60,12 @@ export interface ProviderTransaction {
   runTenant<T>(organizationId: string, work: () => Promise<T>): Promise<T>;
 }
 
+/** A provider and its key, as one read gave them. */
+export interface OpenedProvider {
+  readonly connected: ConnectedProvider;
+  readonly key: Secret;
+}
+
 export const CONNECTED_PROVIDER_STORE = Symbol('ConnectedProviderStore');
 /** The providers of an organization and their keys, inside its tenant transaction. */
 export interface ConnectedProviderStore {
@@ -70,8 +76,14 @@ export interface ConnectedProviderStore {
     organizationId: string,
     provider: ServerProviderName,
   ): Promise<ConnectedProvider | undefined>;
-  /** The key, decrypted for one use. */
-  key(organizationId: string, id: string): Promise<Secret | undefined>;
+  /**
+   * With its key, decrypted for one use. One read gives both: a key that is replaced meanwhile never
+   * passes for the one an order was sent with.
+   */
+  open(
+    organizationId: string,
+    which: Pick<ConnectedProvider, 'id'> | Pick<ConnectedProvider, 'provider'>,
+  ): Promise<OpenedProvider | undefined>;
   /** Keeps a key that was tried, in the place of the one there was for this provider. */
   connect(
     organizationId: string,
@@ -95,8 +107,12 @@ export interface ServerOrderStore {
     limit: number,
     nodeId?: string,
   ): Promise<readonly ServerOrderRecord[]>;
-  /** The server of a pairing joined: the order it was opened for, if there is one, is its own. */
-  joined(organizationId: string, pairingId: string, nodeId: string): Promise<void>;
+  /** The server of a pairing joined: the order it was opened for is its own. False without one. */
+  joined(organizationId: string, pairingId: string, nodeId: string): Promise<boolean>;
+  /** The orders whose server exists, as far as Shipkeep knows, the newest first. */
+  standing(organizationId: string): Promise<readonly ServerOrderRecord[]>;
+  /** The server of an order joined by another way than its own pairing. */
+  became(order: Pick<ServerOrderRecord, 'organizationId' | 'id'>, nodeId: string): Promise<void>;
   /** Records a deletion about to be sent; false when one is under way or done. */
   deleting(order: Pick<ServerOrderRecord, 'organizationId' | 'id'>, now: Date): Promise<boolean>;
   /** What became of a deletion that is being sent: without a refusal, the server is gone. */
@@ -109,7 +125,7 @@ export interface ServerOrderStore {
   end(
     order: Pick<ServerOrderRecord, 'organizationId' | 'id'>,
     end:
-      | ({ readonly state: 'created' } & Omit<ServerOrderResult, 'network'>)
+      | ({ readonly state: 'created' } & ServerOrderResult)
       | { readonly state: 'refused'; readonly refusal: string }
       | { readonly state: 'unknown' },
     now: Date,

@@ -4,7 +4,6 @@ import {
   type DomainEvent,
   isDomainError,
   NotFoundError,
-  type Secret,
   SYSTEM_ACTOR,
 } from '@shipkeep/domain';
 
@@ -25,11 +24,11 @@ import {
   serverOrderIntent,
   type ServerOrderRecord,
 } from '../domain/server-order';
-import type { ConnectedProvider } from '../domain/server-provider';
 
 import {
   CONNECTED_PROVIDER_STORE,
   type ConnectedProviderStore,
+  type OpenedProvider,
   PROVIDER_TRANSACTION,
   type ProviderTransaction,
   type Removal,
@@ -42,10 +41,8 @@ import {
 type Operation = ExternalOperation<ServerOrderIntent, ServerDeletionResult>;
 
 /** What an attempt reads right before it asks the provider. */
-interface Subject {
+interface Subject extends OpenedProvider {
   readonly order: ServerOrderRecord & { readonly serverId: number };
-  readonly connected: ConnectedProvider;
-  readonly key: Secret;
 }
 
 /**
@@ -135,10 +132,10 @@ export class ServerDeletionOperation implements OnModuleInit {
       const order = await this.orders.find(organizationId, intent.orderId);
       if (!order?.serverId) throw new NotFoundError('resource');
       await this.servers.assertGone(organizationId, order);
-      const connected = await this.providers.named(organizationId, order.provider);
-      const key = connected && (await this.providers.key(organizationId, connected.id));
-      if (!key) throw refusal('not_connected');
-      return { order: { ...order, serverId: order.serverId }, connected, key };
+      const { provider, serverId } = order;
+      const opened = await this.providers.open(organizationId, { provider });
+      if (!opened) throw refusal('not_connected');
+      return { ...opened, order: { ...order, serverId } };
     });
   }
 

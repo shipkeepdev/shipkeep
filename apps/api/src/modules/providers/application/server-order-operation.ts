@@ -140,16 +140,16 @@ export class ServerOrderOperation implements OnModuleInit {
   private async lookFor(operation: Operation): Promise<ServerOrderResult> {
     const { organizationId, intent, createdAt } = operation;
     const late = Date.now() - createdAt.getTime() > ORDER_LOST_AFTER_MS;
-    const { order, connected, key } = await this.transaction.runTenant(organizationId, async () => {
+    const { order, opened } = await this.transaction.runTenant(organizationId, async () => {
       const read = await this.orders.find(organizationId, intent.orderId);
       const id = read?.providerId;
       return {
         order: read,
-        connected: id ? await this.providers.find(organizationId, id) : undefined,
-        key: id ? await this.providers.key(organizationId, id) : undefined,
+        opened: id ? await this.providers.open(organizationId, { id }) : undefined,
       };
     });
-    if (!order || !connected || !key) return unanswered(late);
+    if (!order || !opened) return unanswered(late);
+    const { connected, key } = opened;
     let found: OrderedServer | undefined;
     try {
       found = await this.clients[order.provider].findOrdered(key, order.id);
@@ -175,7 +175,7 @@ export class ServerOrderOperation implements OnModuleInit {
     const { pairingId } = order;
     if (outcome.state === 'completed') {
       const { serverId, address, network } = outcome.result;
-      await this.orders.end(order, { state: 'created', serverId, address }, now);
+      await this.orders.end(order, { state: 'created', serverId, address, network }, now);
       if (pairingId)
         await this.servers.created(
           organizationId,

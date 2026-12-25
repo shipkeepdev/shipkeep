@@ -158,7 +158,9 @@ describe('server providers over HTTP', () => {
       expect(place).not.toContain(Buffer.from(FIRST).toString('hex'));
     }
     expect(
-      (await stored((store) => store.key(fixture.organizationId, connected.id)))?.expose(),
+      (
+        await stored((store) => store.open(fixture.organizationId, { id: connected.id }))
+      )?.key.expose(),
     ).toBe(FIRST);
   });
 
@@ -191,11 +193,13 @@ describe('server providers over HTTP', () => {
     const second = await connect(SECOND);
     expect(second).toMatchObject({ id: first.id, keyHint: '2222' });
     expect(await listed()).toEqual([second]);
-    const key = () => stored((store) => store.key(fixture.organizationId, first.id));
-    expect((await key())?.expose()).toBe(SECOND);
+    const open = () => stored((store) => store.open(fixture.organizationId, { id: first.id }));
+    const opened = await open();
+    expect(opened?.key.expose()).toBe(SECOND);
+    expect(opened?.connected).toMatchObject({ id: first.id, version: 2 });
     // The first key put back under the second one's version.
     await admin.query('UPDATE server_providers SET key_enc = $1', [rows[0]?.key_enc]);
-    await expect(key()).rejects.toMatchObject({ code: 'server_provider_unreadable' });
+    await expect(open()).rejects.toMatchObject({ code: 'server_provider_unreadable' });
   });
 
   it('gives one row when two owners connect at the same time', async () => {
@@ -276,7 +280,7 @@ describe('server providers over HTTP', () => {
     const store = fixture.app.get<ConnectedProviderStore>(CONNECTED_PROVIDER_STORE);
     const seen = await fixture.app
       .get(PrismaUnitOfWork)
-      .runTenant(fixture.foreignId, () => store.key(fixture.organizationId, id));
+      .runTenant(fixture.foreignId, () => store.open(fixture.organizationId, { id }));
     expect(seen).toBeUndefined();
     expect(await listed()).toHaveLength(1);
   });

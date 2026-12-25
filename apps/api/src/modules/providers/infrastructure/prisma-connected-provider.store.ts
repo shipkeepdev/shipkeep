@@ -8,7 +8,7 @@ import { z } from 'zod';
 import { ValueDecryptionError } from '../../../platform/crypto/envelope';
 import { EnvelopeService } from '../../../platform/crypto/envelope.service';
 import { PrismaUnitOfWork } from '../../../platform/prisma/prisma-unit-of-work';
-import type { ConnectedProviderStore } from '../application/ports';
+import type { ConnectedProviderStore, OpenedProvider } from '../application/ports';
 import {
   type ConnectedProvider,
   SERVER_PROVIDERS,
@@ -69,19 +69,23 @@ export class PrismaConnectedProviderStore implements ConnectedProviderStore {
     return row ? shown(row) : undefined;
   }
 
-  async key(organizationId: string, id: string): Promise<Secret | undefined> {
-    const row = await this.database.client.serverProvider.findFirst({
-      where: { organizationId, id },
-      select: { id: true, provider: true, version: true, keyEnc: true },
+  async open(
+    organizationId: string,
+    which: Parameters<ConnectedProviderStore['open']>[1],
+  ): Promise<OpenedProvider | undefined> {
+    const found = await this.database.client.serverProvider.findFirst({
+      where: { organizationId, ...which },
+      select: { ...SHOWN, keyEnc: true },
     });
-    if (!row) return undefined;
+    if (!found) return undefined;
+    const { keyEnc, ...row } = found;
     try {
       const value = await this.envelope.decryptFor(
         scope(organizationId),
         purpose(row),
-        Buffer.from(row.keyEnc),
+        Buffer.from(keyEnc),
       );
-      return new Secret(value.toString('utf8'));
+      return { connected: shown(row), key: new Secret(value.toString('utf8')) };
     } catch (error: unknown) {
       // A row that was moved or altered; a database or a key that is down reaches the caller as it
       // is, to be tried again (as for registry credentials).

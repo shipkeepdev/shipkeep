@@ -41,7 +41,9 @@ export interface ServerOrderRecord {
   readonly refusal: string | null;
   /** The server's identifier at the provider. */
   readonly serverId: number | null;
+  /** Its public IPv4 address, and the IPv6 network that is its own. */
   readonly address: string | null;
+  readonly network: string | null;
   /** The server it became here, once it joined; that one may have been removed since. */
   readonly nodeId: string | null;
   /** Null while nobody asked to delete it at its provider. */

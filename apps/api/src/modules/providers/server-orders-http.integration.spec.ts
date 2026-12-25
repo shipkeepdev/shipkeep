@@ -121,11 +121,14 @@ describe('ordering a server over HTTP', () => {
   afterAll(async () => {
     if (publicUrl === undefined) Reflect.deleteProperty(process.env, 'API_PUBLIC_URL');
     else process.env['API_PUBLIC_URL'] = publicUrl;
-    // A provider is never waited for with a transaction open.
-    expect(hetzner.held.length).toBeGreaterThan(5);
-    expect(hetzner.held).not.toContain(true);
-    await admin.end();
-    await fixture.close();
+    try {
+      // A provider is never waited for with a transaction open.
+      expect(hetzner.held.length).toBeGreaterThan(5);
+      expect(hetzner.held).not.toContain(true);
+    } finally {
+      await admin.end();
+      await fixture.close();
+    }
   });
   beforeEach(async () => {
     await admin.query('DELETE FROM server_orders');

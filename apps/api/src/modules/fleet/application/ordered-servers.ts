@@ -147,9 +147,8 @@ export class OrderedServers {
   ): Promise<void> {
     return this.transaction.runTenant(organizationId, async () => {
       await this.assertGone(organizationId, machine);
-      const { nodeId, pairingId } = machine;
-      if (nodeId || !pairingId) return;
-      const pairing = await this.pairings.lock(organizationId, pairingId);
+      const { pairingId } = machine;
+      const pairing = pairingId && (await this.pairings.lock(organizationId, pairingId));
       if (pairing) await this.lifecycle.end(pairing, 'deleted', actor, now);
     });
   }

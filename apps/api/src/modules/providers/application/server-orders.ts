@@ -131,6 +131,7 @@ export class ServerOrders {
             refusal: null,
             serverId: null,
             address: null,
+            network: null,
             nodeId: null,
             deletion: null,
             deletionRefusal: null,
