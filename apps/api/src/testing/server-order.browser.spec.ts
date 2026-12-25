@@ -145,7 +145,13 @@ describe('ordering a server in Chromium', () => {
       route.fulfill({ json: { ...pins, installer: `0123456789ab${'c'.repeat(52)}` } }),
     );
     await page.getByRole('button', { name: 'Add a server', exact: true }).click();
-    await page.getByRole('button', { name: 'Create at Hetzner' }).click();
+    await page.getByRole('button', { name: 'Create a server' }).click();
+    // The other providers are guided, up to a command.
+    await page.getByRole('radio', { name: 'Enzonic' }).press('ArrowDown');
+    await page.getByRole('link', { name: 'Open is*hosting' }).waitFor();
+    await page.getByRole('button', { name: 'Copy the command' }).waitFor();
+    await readable(page);
+    await page.getByRole('radio', { name: 'is*hosting' }).press('ArrowDown');
 
     await page.getByLabel('Hetzner key').waitFor();
     await readable(page);

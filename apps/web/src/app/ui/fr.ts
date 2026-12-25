@@ -3390,8 +3390,27 @@ export const FR: Readonly<Record<string, string>> = {
   'What the command does': 'Ce que fait la commande',
   'Where the server is': 'Où est le serveur',
   'I have a server': 'J’ai un serveur',
-  'Create at Hetzner': 'Créer chez Hetzner',
+  'Create a server': 'Créer un serveur',
   'Another provider': 'Autre hébergeur',
+  'Shipkeep orders and installs it.': 'Shipkeep le commande et l’installe.',
+  'You order it, then run a command.': 'Vous l’achetez, puis collez une commande.',
+  'Enzonic and is*hosting sponsor Shipkeep. Any other host works too: see “Another provider”.':
+    'Enzonic et is*hosting soutiennent Shipkeep. Tout autre hébergeur convient aussi : voir « Autre hébergeur ».',
+  'Order a VPS at {host}.': 'Achetez un VPS chez {host}.',
+  'Ubuntu 24.04, 4 GB of memory, and a dedicated IPv4. On the shared address, visitors cannot reach your applications.':
+    'Ubuntu 24.04, 4 Go de mémoire et une IPv4 dédiée. Sur l’adresse partagée, les visiteurs ne peuvent pas atteindre vos applications.',
+  'Ubuntu 24.04 without a control panel, 4 GB of memory, and an IPv4 address. Without it, visitors cannot reach your applications.':
+    'Ubuntu 24.04 sans panneau de contrôle, 4 Go de mémoire et une adresse IPv4. Sans elle, les visiteurs ne peuvent pas atteindre vos applications.',
+  'Open {host}': 'Ouvrir {host}',
+  'Guide and current offers': 'Guide et offres du moment',
+  'Open a terminal on it.': 'Ouvrez un terminal dessus.',
+  'The Terminal tab of the server opens one in your browser.':
+    'L’onglet Terminal du serveur en ouvre un dans votre navigateur.',
+  'Its address, its user and its password are in your client area.':
+    'Son adresse, son utilisateur et son mot de passe sont dans votre espace client.',
+  'Run these lines there.': 'Lancez-y ces lignes.',
+  'The account is yours: {host} bills you, and Shipkeep cannot delete the server there.':
+    'Le compte est le vôtre : {host} vous facture, et Shipkeep ne peut pas y supprimer le serveur.',
   'At your provider, choose Ubuntu 24.04 and paste this script where it asks for a first-boot script. It may call it cloud-init or user data.':
     'Chez votre hébergeur, choisissez Ubuntu 24.04 et collez ce script là où il demande un script de premier démarrage. Il peut l’appeler cloud-init ou « user data ».',
   'First-boot script': 'Script de premier démarrage',

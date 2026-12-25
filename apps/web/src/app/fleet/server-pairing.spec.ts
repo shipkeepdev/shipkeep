@@ -7,6 +7,7 @@ import { ShellContext } from '../shell/shell-context';
 
 import type { Pairing, PairingServer } from './fleet-api';
 import { InstallCommand } from './install-command';
+import { OpenPairings } from './open-pairings';
 import { ServerPairing } from './server-pairing';
 
 const ORG = '0190f5a8-7b1c-7e2d-8f3a-0000000000aa';
@@ -118,7 +119,7 @@ describe('adding a server', () => {
     TestBed.configureTestingModule({
       providers: [
         provideRouter([]),
-        { provide: ShellContext, useValue: { mfa: () => mfa } },
+        { provide: ShellContext, useValue: { mfa: () => mfa, roleIn: () => 'owner' } },
         { provide: InstallCommand, useValue: { pairing: () => build() } },
         {
           provide: PRIVATE_CLIPBOARD,
@@ -203,6 +204,90 @@ describe('adding a server', () => {
     expect(element().querySelector('#pairing-code-hint')?.textContent).toContain(
       '/var/log/cloud-init-output.log',
     );
+  });
+
+  describe('created at a provider', () => {
+    const steps = () =>
+      [...element().querySelectorAll('sk-guided-order li')].map((one) =>
+        one.textContent.replace(/\s+/g, ' ').trim(),
+      );
+    const host = (name: string) => {
+      const label = [...element().querySelectorAll('sk-server-hosts label')].find((one) =>
+        one.textContent.includes(name),
+      );
+      const radio = label?.querySelector('input');
+      if (!radio) throw new Error(`missing ${name}`);
+      return radio;
+    };
+    /** On a phone the button says less: both words are in it. */
+    async function toCreate(): Promise<void> {
+      [...element().querySelectorAll<HTMLElement>('.seg button')][1]?.click();
+      await settle();
+    }
+    async function pick(name: string): Promise<void> {
+      host(name).click();
+      await settle();
+    }
+
+    it('starts at the one where Shipkeep orders by itself', async () => {
+      routes[`GET ${BASE}/server-providers`] = () => json({ items: [] });
+      await show();
+      await toCreate();
+      expect(host('Hetzner').checked).toBe(true);
+      expect(element().querySelector('sk-server-creation')).not.toBeNull();
+      expect(element().querySelector('sk-guided-order')).toBeNull();
+      expect(words()).toContain('Enzonic and is*hosting sponsor Shipkeep.');
+    });
+
+    it('guides the order at the others, up to the same command', async () => {
+      routes[`GET ${BASE}/server-providers`] = () => json({ items: [] });
+      await show();
+      await toCreate();
+      await pick('Enzonic');
+      expect(steps()[0]).toContain('Order a VPS at Enzonic.');
+      expect(steps()[0]).toContain('a dedicated IPv4');
+      expect(steps()[1]).toContain('The Terminal tab of the server');
+      expect(steps()[0]).toContain('Enzonic bills you');
+      const open = button('Open Enzonic');
+      expect(open?.getAttribute('href')).toBe('https://vps.enzonic.com/');
+      expect(open?.getAttribute('rel')).toBe('noopener noreferrer');
+      expect(element().querySelector('pre')?.textContent).toBe(COMMAND);
+      expect(words()).toContain('It appears here as soon as the command runs.');
+
+      await pick('is*hosting');
+      expect(host('Enzonic').checked).toBe(false);
+      expect(steps()[0]).toContain('Ubuntu 24.04 without a control panel');
+      expect(button('Open is*hosting')?.getAttribute('href')).toBe('https://ishosting.com/en/vps');
+      expect(button('Guide and current offers')?.getAttribute('href')).toBe(
+        'https://docs.shipkeep.dev/guides/create-a-server-at-a-partner/',
+      );
+      // The command is the same everywhere: looking around makes no other one.
+      expect(sent(PAIRINGS)).toHaveLength(1);
+
+      // Its code is read in a terminal that is open, as on any server.
+      await becomes({ servers: [mine] });
+      expect(element().querySelector('label[for="pairing-code"]')?.textContent.trim()).toBe(
+        'Code shown in your terminal',
+      );
+    });
+
+    it('makes the command when the first choice was to order', async () => {
+      routes[`GET ${BASE}/server-providers`] = () => json({ items: [] });
+      await show();
+      fixture.destroy();
+      const kept = TestBed.inject(OpenPairings);
+      kept.forget(ORG);
+      kept.place.set('hetzner');
+      create();
+      await settle();
+      expect(sent(PAIRINGS)).toHaveLength(1);
+      await pick('is*hosting');
+      expect(sent(PAIRINGS)).toHaveLength(2);
+      expect(element().querySelector('pre')?.textContent).toBe(COMMAND);
+      // Coming back to the tab it is on changes nothing.
+      await toCreate();
+      expect(host('is*hosting').checked).toBe(true);
+    });
   });
 
   it('shows a command without a secret, then the server that ran it', async () => {

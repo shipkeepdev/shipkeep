@@ -1,16 +1,17 @@
 import { Injectable, signal } from '@angular/core';
 
 import type { PairingInstall } from './install-command';
+import type { ServerHost } from './server-hosts';
 
 interface OpenPairing {
   readonly id: string;
   readonly install: PairingInstall;
 }
 /**
- * How a server is added: with a command on one that exists, ordered at Hetzner (ADR 0044), or with a
- * first-boot script at another provider.
+ * How a server is added: with a command on one that exists, created at a provider that Shipkeep
+ * knows (ADR 0044), or with a first-boot script at another one.
  */
-export type Place = 'here' | 'hetzner' | 'first-boot';
+export type Place = 'here' | ServerHost | 'first-boot';
 
 /** What was chosen for a server that could not be ordered. */
 export interface WantedServer {
