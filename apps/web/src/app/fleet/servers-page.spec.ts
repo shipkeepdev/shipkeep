@@ -1,8 +1,14 @@
 import { TestBed } from '@angular/core/testing';
-import { provideRouter, withComponentInputBinding, withRouterConfig } from '@angular/router';
+import {
+  provideRouter,
+  Router,
+  withComponentInputBinding,
+  withRouterConfig,
+} from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 
 import { InstallCommand, installCommand } from './install-command';
+import { ORDER } from './server-orders.spec-helpers';
 
 import { appRoutes } from '../app.routes';
 import { BACKUP, DATABASE } from '../data/database-view.spec-helpers';
@@ -82,6 +88,7 @@ describe('servers page', () => {
       [`GET ${BASE}/nodes`]: () => json({ items: nodes, nextCursor: null }),
       [`GET ${BASE}/agent-upgrades`]: () => json(upgrades),
       [`GET ${BASE}/node-readoptions`]: () => json({ items: [] }),
+      [`GET ${BASE}/server-orders`]: () => json({ items: [] }),
       [`POST ${BASE}/agent-upgrades`]: () => {
         const rollout = {
           id: '0190f5a8-7b1c-7e2d-8f3a-0000000000f1',
@@ -587,6 +594,127 @@ describe('servers page', () => {
       await submit('#confirm-name');
       expect(requests.at(-1)?.path).toBe(`${BASE}/nodes/${other.id}/remove`);
     });
+
+    describe('that was ordered at Hetzner', () => {
+      const DELETE = `${BASE}/server-orders/${ORDER.id}/delete-server`;
+      const box = () => dialog()?.querySelector<HTMLInputElement>('input[type="checkbox"]');
+      const posts = () => requests.filter(({ method }) => method === 'POST');
+      let order = ORDER;
+
+      beforeEach(() => {
+        order = { ...ORDER, name: 'edge-1', nodeId: NODE };
+        routes[`GET ${BASE}/server-orders`] = () => json({ items: [order] });
+        routes[`POST ${DELETE}`] = () => {
+          order = { ...order, deletion: 'done' };
+          return json(order);
+        };
+      });
+
+      it('leaves it there, and billed, unless its owner asks', async () => {
+        await ask();
+        expect(words()).toContain('goes on costing you €8.99 a month');
+        expect(box()?.checked).toBe(false);
+        fill('confirm-name', 'edge-1');
+        await submit('#confirm-name');
+        expect(posts().map(({ path }) => path)).toEqual([
+          `${BASE}/confirmations`,
+          `${BASE}/nodes/${NODE}/remove`,
+        ]);
+        expect(TestBed.inject(Router).url).toBe(`/orgs/${ORG}/servers`);
+      });
+
+      it('deletes it there once it left Shipkeep, with a confirmation of its own', async () => {
+        volumes = () => json({ items: [volume], truncated: false });
+        await ask();
+        box()?.click();
+        await settle();
+        expect(words()).toContain('These volumes are erased with its disk.');
+        fill('confirm-name', 'edge-1');
+        await submit('#confirm-name');
+        expect(posts().map(({ path, body }) => [path, body])).toEqual([
+          [`${BASE}/confirmations`, { action: 'node.remove', target: NODE, name: 'edge-1' }],
+          [
+            `${BASE}/nodes/${NODE}/remove`,
+            { confirmation: 'confirmation-fixture', volumes: ['v1'] },
+          ],
+          [
+            `${BASE}/confirmations`,
+            { action: 'provider_server.delete', target: ORDER.id, name: 'edge-1' },
+          ],
+          [DELETE, { confirmation: 'confirmation-fixture' }],
+        ]);
+        expect(TestBed.inject(Router).url).toBe(`/orgs/${ORG}/servers?order=${ORDER.id}`);
+        expect(element().textContent).toContain('edge-1 is deleted');
+      });
+
+      it('keeps it at Hetzner when it could not leave Shipkeep', async () => {
+        removal = () => json({ status: 409, code: 'conflict' }, 409);
+        await ask();
+        box()?.click();
+        fill('confirm-name', 'edge-1');
+        await submit('#confirm-name');
+        expect(sent().at(-1)?.path).toBe(`${BASE}/nodes/${NODE}/remove`);
+        expect(dialog()).not.toBeNull();
+      });
+
+      it('says that it still costs when Hetzner could not be asked', async () => {
+        routes[`POST ${DELETE}`] = () => json({}, 503);
+        await ask();
+        box()?.click();
+        fill('confirm-name', 'edge-1');
+        await submit('#confirm-name');
+        expect(element().textContent).toContain('edge-1 left Shipkeep');
+        expect(element().textContent).toContain('It goes on costing you €8.99 a month');
+      });
+
+      it('knows one that was connected by hand by its address', async () => {
+        order = { ...ORDER, name: 'web-1', address: '203.0.113.24' };
+        nodes = [{ ...node, publicAddresses: ['203.0.113.24'] }, other];
+        await harness.navigateByUrl('/orgs/0190f5a8-7b1c-7e2d-8f3a-0000000000dd/servers');
+        await harness.navigateByUrl(`/orgs/${ORG}/servers`);
+        await settle();
+        expect(element().textContent).not.toContain('Ordered at Hetzner, not in the list');
+        await ask();
+        expect(box()).not.toBeNull();
+      });
+
+      it('leaves the choice to an owner', async () => {
+        vi.spyOn(TestBed.inject(ShellContext), 'roleIn').mockReturnValue('admin');
+        await ask();
+        expect(box()).toBeNull();
+        expect(words()).toContain('Only an owner of the organization can delete it there.');
+      });
+
+      it('removes it all the same when its order cannot be read, and says so', async () => {
+        routes[`GET ${BASE}/server-orders`] = () => json({}, 503);
+        await ask();
+        expect(words()).toContain('could not read whether it was ordered at Hetzner');
+        fill('confirm-name', 'edge-1');
+        expect(action()?.disabled).toBe(false);
+      });
+    });
+  });
+
+  it('names the servers ordered at Hetzner that are not in the list, and follows them', async () => {
+    const order = { ...ORDER, pairingId: null };
+    const listed = { ...ORDER, id: 'listed', name: 'edge-1', nodeId: NODE };
+    routes[`GET ${BASE}/server-orders`] = () => json({ items: [order, listed] });
+    await harness.navigateByUrl('/orgs/0190f5a8-7b1c-7e2d-8f3a-0000000000dd/servers');
+    await harness.navigateByUrl(`/orgs/${ORG}/servers`);
+    await settle();
+    const open = () =>
+      element()
+        .querySelector('section[aria-labelledby="open-orders-title"]')
+        ?.textContent.replace(/\s+/g, ' ');
+    expect(open()).toContain('web-1');
+    expect(open()).toContain('Created, and not connected yet · €8.99 a month');
+    expect(open()).not.toContain('edge-1');
+    element().querySelector<HTMLButtonElement>('button[aria-label="Follow web-1"]')?.click();
+    await settle();
+    expect(TestBed.inject(Router).url).toBe(`/orgs/${ORG}/servers?order=${ORDER.id}`);
+    expect(element().textContent).toContain('It did not present itself within the hour');
+    // Followed above: it is not said twice.
+    expect(open()).toBeUndefined();
   });
 
   it('edits the public addresses of a server, with field messages for refused values', async () => {

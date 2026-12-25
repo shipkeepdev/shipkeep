@@ -17,10 +17,12 @@ import { type EnvironmentRef } from '../delivery/delivery-api';
 import { type Text } from '../delivery/deployment-view';
 import { volumeTitle, volumeUse } from '../delivery/volume-view';
 import { MutationRunner } from '../identity/mutation-runner';
+import { ShellContext } from '../shell/shell-context';
 import { I18n, T } from '../ui/i18n';
 import { ConfirmByName } from '../workspace/confirm-by-name';
 
 import { FleetApi, type FleetNode, type ServerVolume, type ServerVolumeList } from './fleet-api';
+import { type ServerOrder, ServerOrdersApi } from './server-orders-api';
 
 /**
  * The volumes whose backups are counted, each with a request. The age of the last one is said of
@@ -39,6 +41,9 @@ interface Left {
  * Asks for a server's name before it is removed, with the volumes it stores: their data stays on
  * its disk, out of reach (ADR 0038, section 8). The request names each of them, so a server is
  * never removed on a list that is unknown, incomplete or out of date.
+ *
+ * One that was ordered at Hetzner stays there and costs, unless its owner also asks to delete it
+ * (ADR 0044, rule 7): never by default, and once it left Shipkeep.
  */
 @Component({
   selector: 'sk-server-removal',
@@ -49,17 +54,55 @@ interface Left {
       [heading]="i18n.t('Remove {name}', { name: node().name })"
       [resourceName]="node().name"
       [fieldLabel]="i18n.t('Server name')"
-      [actionLabel]="i18n.t('Remove the server')"
+      [actionLabel]="i18n.t(erased() ? 'Remove and delete the server' : 'Remove the server')"
       [busyLabel]="i18n.t('Removing…')"
       [keepLabel]="i18n.t('Keep it')"
       [typeLabel]="i18n.t('This cannot be undone. Type its name to confirm:')"
-      [busy]="runner.busy()"
-      [blocked]="!complete() || !!runner.cooldown()"
+      [busy]="runner.busy() || deleting()"
+      [blocked]="!complete() || order() === undefined || !!runner.cooldown()"
       [revision]="revision()"
       (confirmed)="remove($event)"
       (cancelled)="cancelled.emit()"
     >
       <p>{{ 'Its certificates are revoked and its agent is disconnected.' | t }}</p>
+      @if (order(); as bought) {
+        @if (owner()) {
+          <div class="my-3 flex items-start gap-3 rounded-xl border border-line px-4 py-3.5">
+            <input
+              id="removal-deletes"
+              type="checkbox"
+              class="check"
+              [checked]="erased()"
+              [disabled]="runner.busy() || deleting()"
+              aria-describedby="removal-deletes-cost"
+              (change)="erased.set($any($event.target).checked)"
+            />
+            <div class="min-w-0">
+              <label for="removal-deletes" class="check-label text-[13px]! text-fg">{{
+                'Delete it at Hetzner too' | t
+              }}</label>
+              <span id="removal-deletes-cost" class="field-hint">{{
+                'Its disk is erased, and its billing stops. Otherwise it stays at Hetzner, and goes on costing you {price} a month.'
+                  | t: { price: price(bought) }
+              }}</span>
+            </div>
+          </div>
+        } @else {
+          <p class="mt-2">
+            {{
+              'It stays at Hetzner, which goes on billing {price} a month. Only an owner of the organization can delete it there.'
+                | t: { price: price(bought) }
+            }}
+          </p>
+        }
+      } @else if (unsure()) {
+        <p class="mt-2 text-amber">
+          {{
+            'Shipkeep could not read whether it was ordered at Hetzner, where it would go on costing.'
+              | t
+          }}
+        </p>
+      }
       @if (revision()) {
         <p class="mt-2 text-amber" role="alert">
           {{
@@ -87,8 +130,10 @@ interface Left {
         @if (rows().length) {
           <p class="mt-2">
             {{
-              'These volumes stay on its disk, out of reach of Shipkeep. Copy what you need before you remove it:'
-                | t
+              (erased()
+                ? 'These volumes are erased with its disk. Copy what you need before you remove it:'
+                : 'These volumes stay on its disk, out of reach of Shipkeep. Copy what you need before you remove it:'
+              ) | t
             }}
           </p>
           <ul
@@ -127,12 +172,15 @@ export class ServerRemoval {
   private readonly api = inject(FleetApi);
   private readonly databases = inject(DatabaseApi);
   private readonly volumes = inject(VolumeApi);
+  private readonly orders = inject(ServerOrdersApi);
+  private readonly shell = inject(ShellContext);
   protected readonly i18n = inject(I18n);
   /** The page's own: its other actions wait for a removal, and it shows what went wrong. */
   protected readonly runner = inject(MutationRunner);
   readonly organizationId = input.required<string>();
   readonly node = input.required<FleetNode>();
-  readonly removed = output();
+  /** With the order whose server is being deleted at its provider too, if it was asked. */
+  readonly removed = output<ServerOrder | null>();
   readonly cancelled = output();
 
   /** Null until they are read. */
@@ -152,7 +200,18 @@ export class ServerRemoval {
   );
   /** What is left elsewhere of the data of each volume, by its id, once it is read. */
   private readonly backups = signal<ReadonlyMap<string, Left>>(new Map());
+  /** What it was ordered with, null when it was not, undefined until it is read. */
+  protected readonly order = signal<ServerOrder | null | undefined>(undefined);
+  protected readonly unsure = signal(false);
+  /** Whether it is deleted at its provider too. */
+  protected readonly erased = signal(false);
+  protected readonly deleting = signal(false);
+  /** A role that could not be read is left to the API, which refuses anybody else. */
+  protected readonly owner = computed(() =>
+    ['owner', null].includes(this.shell.roleIn(this.organizationId())),
+  );
   #loads = 0;
+  #orders = 0;
 
   constructor() {
     effect(() => {
@@ -161,8 +220,26 @@ export class ServerRemoval {
       untracked(() => {
         this.revision.set(0);
         void this.load();
+        void this.findOrder();
       });
     });
+  }
+
+  private async findOrder(): Promise<void> {
+    const read = ++this.#orders;
+    this.order.set(undefined);
+    this.unsure.set(false);
+    this.erased.set(false);
+    const order = await this.orders
+      .orderOf(this.organizationId(), this.node())
+      .catch((): undefined => undefined);
+    if (read !== this.#orders) return;
+    this.unsure.set(order === undefined);
+    this.order.set(order ?? null);
+  }
+
+  protected price({ monthly, currency }: ServerOrder): string {
+    return this.i18n.money(monthly.net, currency);
   }
 
   protected async load(): Promise<void> {
@@ -253,12 +330,21 @@ export class ServerRemoval {
       await this.api.removeNode(organizationId, node.id, confirmation, volumes);
     });
     if (outcome.ok) {
-      this.removed.emit();
+      const order = (this.erased() && this.order()) || null;
+      if (order) await this.delete(organizationId, order);
+      this.removed.emit(order);
     } else if (this.runner.problemCode() === 'node_holds_volumes') {
       // Nothing was removed, and the confirmation was not spent: the new list is shown first.
       this.runner.reset();
       this.revision.update((n) => n + 1);
       await this.load();
     }
+  }
+
+  /** It left Shipkeep, whatever becomes of this: the page of its order says so, and asks again. */
+  private async delete(organizationId: string, order: ServerOrder): Promise<void> {
+    this.deleting.set(true);
+    await this.orders.deleteServer(organizationId, order).catch(() => undefined);
+    this.deleting.set(false);
   }
 }

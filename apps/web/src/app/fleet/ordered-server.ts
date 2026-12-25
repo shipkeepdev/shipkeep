@@ -14,12 +14,14 @@ import {
 
 import { IdentityRequestError } from '../identity/identity-api';
 import { Icon } from '../shell/icon';
+import { ShellContext } from '../shell/shell-context';
 import { I18n, T } from '../ui/i18n';
 
 import { FleetApi, type Pairing } from './fleet-api';
 import type { WantedServer } from './open-pairings';
 import { ReachCheck } from './reach-check';
 import { Said } from './said';
+import { ServerDeletion } from './server-deletion';
 import { orderView, type OrderStage } from './server-order-view';
 import { HETZNER_CONSOLE, type ServerOrder, ServerOrdersApi } from './server-orders-api';
 import { ServerReady } from './server-ready';
@@ -27,7 +29,17 @@ import { ServerSteps } from './server-steps';
 
 const POLL_MS = 2500;
 /** Nothing changes by itself any more. */
-const SETTLED: ReadonlySet<OrderStage> = new Set(['refused', 'lost', 'late', 'joined']);
+const SETTLED: ReadonlySet<OrderStage> = new Set([
+  'refused',
+  'lost',
+  'late',
+  'joined',
+  'apart',
+  'deleted',
+  'kept',
+]);
+/** The server is at its provider, and of no use: it may be deleted there. */
+const DELETABLE: ReadonlySet<OrderStage> = new Set(['stopped', 'late', 'apart', 'kept']);
 
 /**
  * Follows a server that was ordered, from the answer of its provider to its agent (ADR 0044). It
@@ -35,7 +47,7 @@ const SETTLED: ReadonlySet<OrderStage> = new Set(['refused', 'lost', 'late', 'jo
  */
 @Component({
   selector: 'sk-ordered-server',
-  imports: [Icon, Said, ServerReady, ServerSteps, T],
+  imports: [Icon, Said, ServerDeletion, ServerReady, ServerSteps, T],
   providers: [ReachCheck],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -82,13 +94,53 @@ const SETTLED: ReadonlySet<OrderStage> = new Set(['refused', 'lost', 'late', 'jo
               </div>
             }
             @case ('stopped')
-            @case ('late') {
-              <div class="flex flex-wrap items-center gap-2.5 max-sm:flex-col max-sm:items-stretch">
-                <button type="button" class="btn btn-primary" (click)="byHand.emit()">
-                  {{ 'Connect it by hand' | t }}
-                </button>
-              </div>
+            @case ('late')
+            @case ('apart')
+            @case ('kept') {
+              @if (confirming()) {
+                <sk-server-deletion
+                  [organizationId]="organizationId()"
+                  [order]="order()!"
+                  (asked)="follow($event)"
+                  (cancelled)="confirming.set(false)"
+                />
+              } @else {
+                <div
+                  class="flex flex-wrap items-center gap-2.5 max-sm:flex-col max-sm:items-stretch"
+                >
+                  @if (shown.stage === 'stopped' || shown.stage === 'late') {
+                    <button type="button" class="btn btn-primary" (click)="byHand.emit()">
+                      {{ 'Connect it by hand' | t }}
+                    </button>
+                  }
+                  @if (owner()) {
+                    <button type="button" class="btn" (click)="confirming.set(true)">
+                      {{ (shown.stage === 'kept' ? 'Try again' : 'Delete it at Hetzner') | t }}
+                    </button>
+                  }
+                  @if (shown.stage === 'kept') {
+                    <a class="btn" [href]="console" target="_blank" rel="noopener noreferrer">{{
+                      'Open the Hetzner console' | t
+                    }}</a>
+                  }
+                </div>
+                @if (!owner()) {
+                  <p class="m-0 text-[12.5px] leading-[1.55] text-mute">
+                    {{ 'Only an owner of the organization can delete it at Hetzner.' | t }}
+                  </p>
+                }
+              }
             }
+            @case ('deleted') {
+              <button
+                type="button"
+                class="btn btn-primary self-start max-sm:self-stretch"
+                (click)="again(null)"
+              >
+                {{ 'Add another server' | t }}
+              </button>
+            }
+            @case ('deleting') {}
             @case ('joined') {
               <sk-server-ready
                 [organizationId]="organizationId()"
@@ -129,6 +181,7 @@ export class OrderedServer {
   private readonly fleet = inject(FleetApi);
   private readonly i18n = inject(I18n);
   private readonly check = inject(ReachCheck);
+  private readonly shell = inject(ShellContext);
   private readonly titleElement = viewChild.required<ElementRef<HTMLElement>>('title');
   readonly organizationId = input.required<string>();
   /** From the address of the page. */
@@ -145,15 +198,22 @@ export class OrderedServer {
   protected readonly order = signal<ServerOrder | null>(null);
   private readonly pairing = signal<Pairing | null | undefined>(undefined);
   protected readonly unread = signal(false);
+  /** Its name is being asked for, before it is deleted at its provider. */
+  protected readonly confirming = signal(false);
+  /** A role that could not be read is left to the API, which refuses anybody else. */
+  protected readonly owner = computed(() =>
+    ['owner', null].includes(this.shell.roleIn(this.organizationId())),
+  );
   protected readonly view = computed(() => {
     const order = this.order();
     if (!order) return null;
     // Created, and nothing read of its pairing yet: a moment without a word, not a wrong one.
-    if (order.state === 'created' && !order.nodeId && this.pairing() === undefined) return null;
+    if (installs(order) && this.pairing() === undefined) return null;
     return orderView(this.i18n, {
       order,
       pairing: this.pairing(),
       reach: this.check.reach(),
+      gone: this.check.gone(),
       place: this.i18n.t(order.city),
     });
   });
@@ -173,6 +233,7 @@ export class OrderedServer {
         ++this.#revision;
         this.order.set(null);
         this.pairing.set(undefined);
+        this.confirming.set(false);
         this.check.reset();
         void this.read();
       });
@@ -192,6 +253,11 @@ export class OrderedServer {
         void this.ask(nodeId);
       });
     });
+    // What may be deleted is decided on what is shown: a server that joins meanwhile takes it back.
+    effect(() => {
+      const stage = this.view()?.stage;
+      if (stage && !DELETABLE.has(stage)) this.confirming.set(false);
+    });
     // Whoever ordered it starts reading at its title.
     effect(() => {
       this.titleElement().nativeElement.focus({ preventScroll: true });
@@ -203,7 +269,7 @@ export class OrderedServer {
     const organizationId = this.organizationId();
     try {
       let order = this.order();
-      if (!order || order.state === 'sending') {
+      if (!order || order.state === 'sending' || order.deletion === 'sending') {
         const orders = await this.api.orders(organizationId);
         order = orders.find(({ id }) => id === this.orderId()) ?? null;
         if (revision !== this.#revision) return;
@@ -213,10 +279,9 @@ export class OrderedServer {
           return;
         }
       }
-      const pairing =
-        order.state === 'created' && !order.nodeId
-          ? await this.readPairing(organizationId, order.pairingId)
-          : undefined;
+      const pairing = installs(order)
+        ? await this.readPairing(organizationId, order.pairingId)
+        : undefined;
       if (revision !== this.#revision) return;
       this.#failures = 0;
       this.unread.set(false);
@@ -240,6 +305,13 @@ export class OrderedServer {
     if (nodeId) await this.check.ask(this.organizationId(), nodeId);
   }
 
+  /** Its deletion was asked: a read on its way is older than this answer. */
+  protected follow(order: ServerOrder): void {
+    ++this.#revision;
+    this.confirming.set(false);
+    this.order.set(order);
+  }
+
   /** `same` keeps the model, false only the place and the name, null nothing. */
   protected again(same: boolean | null): void {
     const order = this.order();
@@ -249,4 +321,9 @@ export class OrderedServer {
         : null,
     );
   }
+}
+
+/** Its pairing says where it is: it was created, did not join yet, and is not being deleted. */
+function installs({ state, nodeId, deletion }: ServerOrder): boolean {
+  return state === 'created' && !nodeId && !deletion;
 }

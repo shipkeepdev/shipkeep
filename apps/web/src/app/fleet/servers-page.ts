@@ -25,9 +25,11 @@ import { FleetApi, type FleetNode, runsApplications, runsControlPlane } from './
 import { JoinTokenCard } from './join-token-card';
 import { NodeMetricsPanel } from './node-metrics';
 import { NodeReadoptions } from './node-readoptions';
+import { OpenOrders } from './open-orders';
 import { OpenPairings, type Place, type WantedServer } from './open-pairings';
 import { OrderedServer } from './ordered-server';
 import { PublicAddressesEditor } from './public-addresses-editor';
+import type { ServerOrder } from './server-orders-api';
 import { ServerPairing } from './server-pairing';
 import { ServerRemoval } from './server-removal';
 
@@ -45,6 +47,7 @@ const COLUMNS =
     JoinTokenCard,
     NodeMetricsPanel,
     NodeReadoptions,
+    OpenOrders,
     OrderedServer,
     PublicAddressesEditor,
     RouterLink,
@@ -106,6 +109,13 @@ const COLUMNS =
       @if (runner.problem(); as problem) {
         <div class="alert" role="alert">{{ problem | t }}</div>
       }
+
+      <sk-open-orders
+        [organizationId]="organizationId()"
+        [nodes]="nodes.state() === 'ready' ? nodes.items() : null"
+        [shown]="order()"
+        (followed)="follow({ order: $event })"
+      />
 
       <sk-agent-upgrades
         [organizationId]="organizationId()"
@@ -263,7 +273,7 @@ const COLUMNS =
         <sk-server-removal
           [organizationId]="organizationId()"
           [node]="node"
-          (removed)="removed()"
+          (removed)="removed($event)"
           (cancelled)="keep()"
         />
       }
@@ -437,8 +447,10 @@ export class ServersPage {
     this.runner.reset();
   }
 
-  protected async removed(): Promise<void> {
+  protected async removed(order: ServerOrder | null): Promise<void> {
     this.removing.set(null);
+    // What becomes of it at its provider, which may take a moment or refuse.
+    if (order) await this.follow({ order: order.id });
     await this.counted();
   }
 

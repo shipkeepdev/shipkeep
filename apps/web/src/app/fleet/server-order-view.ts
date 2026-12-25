@@ -1,6 +1,6 @@
 import type { I18n } from '../ui/i18n';
 
-import type { NodeReachability, Pairing } from './fleet-api';
+import type { FleetNode, NodeReachability, Pairing } from './fleet-api';
 import { say } from './said';
 import { modelName } from './server-offers';
 import type { ServerOrder } from './server-orders-api';
@@ -27,6 +27,18 @@ const REFUSED: Readonly<Partial<Record<string, string>>> = {
   server_price_changed: 'The price went up while this page was open. Here is the new one.',
   server_order_in_progress:
     'Another order still waits for the answer of Hetzner. Try again in a moment.',
+  provider_protected:
+    'This server is protected against deletion at Hetzner. Remove the protection in its console, then try again.',
+  provider_not_connected:
+    'Hetzner is not connected any more. Connect it again, or delete the server in its console.',
+  provider_server_unseen:
+    'The key that is connected now does not show this server: it may be deleted already, or be in another project. Look in the console of Hetzner.',
+  provider_server_not_ours:
+    'This server no longer carries the label that Shipkeep gave it, so it was left alone. Delete it in the console of Hetzner.',
+  provider_unanswered:
+    'Hetzner never answered. Look in its console whether the server is still there.',
+  provider_server_connected:
+    'It is connected to Shipkeep, with what runs on it. Remove it from the list of servers first.',
   server_installer_unavailable:
     'This panel cannot install a server by itself: it needs an address in HTTPS and a published version.',
 };
@@ -63,10 +75,23 @@ export function boughtText(
  * - `waiting`, `installing`: it exists, and has its hour to be installed;
  * - `stopped`: its script gave up, and nobody is there to run it again;
  * - `late`: it exists, and nothing installs it any more;
- * - `joined`.
+ * - `joined`;
+ * - `apart`: it joined, then left Shipkeep, and still costs;
+ * - `deleting`, `deleted`, `kept`: an owner asked to delete it at its provider.
  */
 export type OrderStage =
-  'sending' | 'refused' | 'lost' | 'waiting' | 'installing' | 'stopped' | 'late' | 'joined';
+  | 'sending'
+  | 'refused'
+  | 'lost'
+  | 'waiting'
+  | 'installing'
+  | 'stopped'
+  | 'late'
+  | 'joined'
+  | 'apart'
+  | 'deleting'
+  | 'deleted'
+  | 'kept';
 
 export interface OrderView {
   readonly stage: OrderStage;
@@ -84,6 +109,8 @@ export interface OrderFacts {
   /** Null once it was deleted, some time after its hour; undefined until it is read. */
   readonly pairing: Pairing | null | undefined;
   readonly reach: NodeReachability | null | undefined;
+  /** Whether the server it became was removed from Shipkeep since. */
+  readonly gone: boolean;
   /** The name of its place. */
   readonly place: string;
 }
@@ -95,7 +122,10 @@ const LATER: readonly PairingRow[] = [
 ];
 
 /** An order, from the money it spends to the server that is ready (ADR 0044). */
-export function orderView(i18n: I18n, { order, pairing, reach, place }: OrderFacts): OrderView {
+export function orderView(
+  i18n: I18n,
+  { order, pairing, reach, gone, place }: OrderFacts,
+): OrderView {
   const { name } = order;
   const installing: Text = { t: 'Installing {name}', values: { name } };
   const view = { title: installing, nodeId: null, stranger: false, soldOut: false };
@@ -131,6 +161,7 @@ export function orderView(i18n: I18n, { order, pairing, reach, place }: OrderFac
         },
       ],
     };
+  if (order.deletion) return { ...view, ...deletionView(order) };
   if (order.state === 'sending')
     return {
       ...view,
@@ -163,6 +194,23 @@ export function orderView(i18n: I18n, { order, pairing, reach, place }: OrderFac
     detail: { t: 'It is the one you ordered: no code to type.' },
   };
   const nodeId = order.nodeId ?? accepted?.nodeId ?? null;
+  if (nodeId && gone)
+    return {
+      ...view,
+      stage: 'apart',
+      nodeId,
+      title: { t: '{name} left Shipkeep', values: { name } },
+      rows: [
+        {
+          state: 'warning',
+          text: { t: 'It is still at Hetzner' },
+          detail: {
+            t: 'It goes on costing you {price} a month, until it is deleted there.',
+            values: { price: i18n.money(order.monthly.net, order.currency) },
+          },
+        },
+      ],
+    };
   if (nodeId)
     return {
       ...view,
@@ -207,6 +255,61 @@ export function orderView(i18n: I18n, { order, pairing, reach, place }: OrderFac
   };
 }
 
+/** Nobody can tell whether the server is there: its provider never answered, or does not show it. */
+const UNKNOWN: ReadonlySet<string | null> = new Set([
+  'provider_unanswered',
+  'provider_server_unseen',
+]);
+
+/** Where its deletion at the provider stands. */
+function deletionView({
+  name,
+  deletion,
+  deletionRefusal,
+}: ServerOrder): Pick<OrderView, 'stage' | 'title' | 'rows'> {
+  const values = { name };
+  if (deletion === 'done')
+    return {
+      stage: 'deleted',
+      title: { t: '{name} is deleted', values },
+      rows: [
+        {
+          state: 'done',
+          text: { t: 'Deleted at Hetzner' },
+          detail: { t: 'Its disk is erased, and it costs nothing any more.' },
+        },
+      ],
+    };
+  if (deletion === 'sending')
+    return {
+      stage: 'deleting',
+      title: { t: 'Deleting {name}', values },
+      rows: [
+        {
+          state: 'now',
+          text: { t: 'Waiting for Hetzner to delete it' },
+          detail: { t: 'Shipkeep asks again until it answers. You can close this page.' },
+        },
+      ],
+    };
+  const unknown = UNKNOWN.has(deletionRefusal);
+  return {
+    stage: 'kept',
+    title: { t: unknown ? '{name} may still be at Hetzner' : '{name} was not deleted', values },
+    rows: [
+      {
+        state: 'stopped',
+        text: {
+          t: unknown ? 'Nobody can tell whether Hetzner deleted it' : 'Hetzner did not delete it',
+        },
+        detail: refusedText(deletionRefusal, values) ?? {
+          t: 'Hetzner refused the request without saying why.',
+        },
+      },
+    ],
+  };
+}
+
 function lateRow(pairing: Pairing | null): PairingRow {
   const began = pairing?.servers.some(({ step }) => step !== null) ?? false;
   const refused = pairing?.state === 'ended';
@@ -224,4 +327,26 @@ function lateRow(pairing: Pairing | null): PairingRow {
       : { t: 'It exists at Hetzner, which bills it. Its log says what happened:' },
     ...(refused ? {} : { code: FIRST_BOOT_LOG }),
   };
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** What the servers page still says of an order whose server is not in its list, or null. */
+export function openOrder(
+  { state, deletion, deletionRefusal, nodeId, address, createdAt }: ServerOrder,
+  nodes: readonly Pick<FleetNode, 'publicAddresses'>[],
+  now: number,
+): string | null {
+  if (state === 'sending') return 'Waiting for the answer of Hetzner';
+  // Nothing can be done from here: said for a day, while it is news.
+  if (state === 'unknown')
+    return now - Date.parse(createdAt) < DAY_MS ? 'Hetzner never answered this order' : null;
+  if (state === 'refused' || deletion === 'done') return null;
+  if (deletion === 'sending') return 'Waiting for Hetzner to delete it';
+  // Connected by hand: it is in the list.
+  if (address && nodes.some(({ publicAddresses }) => publicAddresses.includes(address)))
+    return null;
+  if (deletion === 'refused')
+    return UNKNOWN.has(deletionRefusal) ? null : 'Hetzner did not delete it';
+  return nodeId ? null : 'Created, and not connected yet';
 }

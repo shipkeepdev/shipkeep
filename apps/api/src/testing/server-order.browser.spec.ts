@@ -19,6 +19,7 @@ import {
   FIXTURE_PASSWORD,
   submit,
 } from './browser-identity';
+import { enrollTestNode } from './enroll-test-node';
 import { MemoryHetzner } from './memory-hetzner';
 
 const GIB = 2 ** 30;
@@ -208,6 +209,58 @@ describe('ordering a server in Chromium', () => {
       );
     await page.getByText('Its installation did not finish within the hour').waitFor();
     await readable(page);
+
+    // The list of servers does not show it: the page says so until somebody settles it.
+    await page.getByRole('button', { name: 'Close', exact: true }).click();
+    await page.getByText('Created, and not connected yet', { exact: false }).waitFor();
+    await readable(page);
+    await page.getByRole('button', { name: 'Follow web-1' }).click();
+    await page.getByRole('button', { name: 'Delete it at Hetzner' }).click();
+    await page.getByLabel('Server name').fill('web-1');
+    await readable(page);
+    hetzner.removal = 'protected';
+    await page.getByRole('button', { name: 'Delete the server' }).click();
+    await page.getByText('This server is protected against deletion', { exact: false }).waitFor();
+    await readable(page);
+    hetzner.removal = 'deleted';
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await page.getByLabel('Server name').fill('web-1');
+    await page.getByRole('button', { name: 'Delete the server' }).click();
+    await page.getByRole('heading', { name: 'web-1 is deleted' }).waitFor();
+    await readable(page);
+    expect(hetzner.servers.size).toBe(0);
+
+    // Another one, which joins: removing it from Shipkeep leaves it there, unless its owner asks.
+    await page.getByRole('button', { name: 'Add another server' }).click();
+    await page.getByRole('radio', { name: /CX33/ }).check({ force: true });
+    await fillPrivate(page.locator('#order-password'), FIXTURE_PASSWORD);
+    await page.getByRole('button', { name: 'Order at €8.99 a month' }).click();
+    await page.getByText('It starts, then calls Shipkeep by itself.', { exact: false }).waitFor();
+    const name = hetzner.sent.at(-1)?.name ?? '';
+    const session = (await (await page.context().request.get('/api/v1/auth/session')).json()) as {
+      userId: string;
+    };
+    const nodeId = await enrollTestNode(
+      { app: fixture.app, organizationId, actors: { owner: { id: session.userId } } },
+      { name: 'web-9', facts: { hostname: 'web-9.example.com', cpu_count: 4 } },
+    );
+    await fixture.app.get(PrismaUnitOfWork).runTenant(organizationId, () =>
+      fixture.app.get(PrismaUnitOfWork).client.serverOrder.updateMany({
+        where: { name, state: 'created', deletion: null },
+        data: { nodeId },
+      }),
+    );
+    await page.goto(`/orgs/${organizationId}/servers`);
+    await page.getByRole('button', { name: 'Remove web-9' }).click();
+    const box = page.getByRole('checkbox', { name: 'Delete it at Hetzner too' });
+    await box.waitFor();
+    expect(await box.isChecked()).toBe(false);
+    await readable(page);
+    await box.check();
+    await page.getByLabel('Server name').fill('web-9');
+    await page.getByRole('button', { name: 'Remove and delete the server' }).click();
+    await page.getByRole('heading', { name: `${name} is deleted` }).waitFor();
+    expect(hetzner.servers.size).toBe(0);
     expect(problems).toEqual([]);
   });
 });

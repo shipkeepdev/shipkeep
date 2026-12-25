@@ -28,6 +28,7 @@ describe('following a server that was ordered', () => {
   let routes: FakeRoutes;
   let requests: SentRequest[];
   let events: unknown[];
+  let role: string;
 
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
@@ -35,6 +36,7 @@ describe('following a server that was ordered', () => {
     pairing = pairingOf();
     requests = [];
     events = [];
+    role = 'owner';
     routes = {
       [`GET ${BASE}/server-orders`]: () => json({ items: [{ ...ORDER, id: 'another' }, order] }),
       [`GET ${BASE}/server-pairings/${ORDER.pairingId ?? ''}`]: () =>
@@ -51,7 +53,7 @@ describe('following a server that was ordered', () => {
     TestBed.configureTestingModule({
       providers: [
         provideRouter([]),
-        { provide: ShellContext, useValue: { roleIn: () => 'owner' } },
+        { provide: ShellContext, useValue: { roleIn: () => role } },
         { provide: IDENTITY_FETCH, useValue: fakeApi(routes, requests) },
       ],
     });
@@ -151,7 +153,111 @@ describe('following a server that was ordered', () => {
     await show();
     expect(screen.words()).toContain('It did not present itself within the hour');
     expect(screen.words()).toContain('It exists at Hetzner, which bills it.');
-    expect(screen.button('Connect it by hand')).toBeDefined();
+    expect(screen.buttons()).toEqual(['', 'Connect it by hand', 'Delete it at Hetzner']);
+    fixture.destroy();
+    TestBed.resetTestingModule();
+    role = 'admin';
+    await show();
+    expect(screen.buttons()).toEqual(['', 'Connect it by hand']);
+    expect(screen.words()).toContain('Only an owner of the organization can delete it at Hetzner.');
+  });
+
+  describe('deleting it at its provider', () => {
+    const DELETE = `POST ${BASE}/server-orders/${ORDER.id}/delete-server`;
+    const sent = () =>
+      requests.filter(({ method, path }) => method === 'POST' && !path.endsWith('/reachability'));
+
+    beforeEach(() => {
+      pairing = null;
+      routes[`POST ${BASE}/confirmations`] = () => json({ id: 'c1', token: 'once' }, 201);
+      routes[DELETE] = () => {
+        order = { ...order, deletion: 'sending' };
+        return json(order);
+      };
+    });
+    async function confirm(name = 'web-1'): Promise<void> {
+      await screen.press('Delete it at Hetzner');
+      screen.fill('confirm-name', name);
+      await screen.press('Delete the server');
+    }
+
+    it('takes its name, then follows it until the provider answers', async () => {
+      await show();
+      await confirm('web-2');
+      expect(sent()).toEqual([]);
+      await screen.press('Keep it');
+      expect(screen.element.querySelector('#confirm-name')).toBeNull();
+      await confirm();
+      expect(sent().map(({ body }) => body)).toEqual([
+        { action: 'provider_server.delete', target: ORDER.id, name: 'web-1' },
+        { confirmation: 'once' },
+      ]);
+      expect(title()).toBe('Deleting web-1');
+      order = { ...order, deletion: 'done' };
+      await later();
+      expect(title()).toBe('web-1 is deleted');
+      expect(screen.words()).toContain('it costs nothing any more');
+      const before = asked();
+      await later();
+      expect(asked()).toBe(before);
+    });
+
+    it('says why it was refused, and lets it be asked again', async () => {
+      await show();
+      routes[DELETE] = () =>
+        json({ status: 409, code: 'provider_not_connected', title: 'Refused' }, 409);
+      await confirm();
+      expect(screen.words()).toContain('Hetzner is not connected any more.');
+      expect(title()).toBe('Installing web-1');
+      // Then the provider itself, which protects it.
+      routes[DELETE] = () => {
+        order = { ...order, deletion: 'refused', deletionRefusal: 'provider_protected' };
+        return json(order);
+      };
+      await screen.press('Delete the server');
+      expect(title()).toBe('web-1 was not deleted');
+      expect(screen.buttons()).toEqual(['', 'Try again', 'Open the Hetzner console']);
+      await screen.press('Try again');
+      expect(screen.element.querySelector('#confirm-name')).not.toBeNull();
+    });
+
+    it('follows the deletion that somebody else asked', async () => {
+      await show();
+      routes[DELETE] = () => {
+        order = { ...order, deletion: 'done' };
+        return json({ status: 409, code: 'provider_server_deleted', title: 'Refused' }, 409);
+      };
+      await confirm();
+      await later();
+      expect(title()).toBe('web-1 is deleted');
+    });
+
+    it('is offered for one that left Shipkeep, never for one that is still there', async () => {
+      order = { ...ORDER, nodeId: NODE };
+      await show();
+      expect(title()).toBe('web-1 is ready');
+      expect(screen.button('Delete it at Hetzner')).toBeUndefined();
+      fixture.destroy();
+      TestBed.resetTestingModule();
+      routes[`POST ${BASE}/nodes/${NODE}/reachability`] = () => json({}, 404);
+      await show();
+      expect(title()).toBe('web-1 left Shipkeep');
+      expect(screen.words()).toContain('€8.99 a month');
+      expect(screen.button('Delete it at Hetzner')).toBeDefined();
+    });
+
+    it('takes the question back when the server joins meanwhile', async () => {
+      pairing = pairingOf({
+        state: 'confirmed',
+        servers: [{ ...ACCEPTED, step: 'caddy', stopped: true }],
+      });
+      await show();
+      await screen.press('Delete it at Hetzner');
+      pairing = pairingOf({ state: 'confirmed', servers: [{ ...ACCEPTED, nodeId: NODE }] });
+      await later();
+      expect(title()).toBe('web-1 is ready');
+      expect(screen.element.querySelector('#confirm-name')).toBeNull();
+    });
   });
 
   it('closes when the order is not of this organization, and keeps asking a panel that is down', async () => {

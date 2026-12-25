@@ -3,7 +3,7 @@ import { TestBed } from '@angular/core/testing';
 import { I18n } from '../ui/i18n';
 
 import { say } from './said';
-import { FIRST_BOOT_LOG, type OrderFacts, orderView } from './server-order-view';
+import { FIRST_BOOT_LOG, openOrder, type OrderFacts, orderView } from './server-order-view';
 import { ACCEPTED, ORDER, pairingOf } from './server-orders.spec-helpers';
 
 describe('the card that follows an order', () => {
@@ -17,6 +17,7 @@ describe('the card that follows an order', () => {
       order: { ...ORDER, ...order },
       pairing: pairingOf(),
       reach: undefined,
+      gone: false,
       place: 'Nuremberg',
       ...facts,
     });
@@ -129,5 +130,64 @@ describe('the card that follows an order', () => {
     expect(shown({}, { pairing: joined }).nodeId).toBe(nodeId);
     const closed = shown({ nodeId }, { reach: { state: 'closed', reason: null, addresses: [] } });
     expect(closed.title).toBe('web-1 is ready, but closed to visitors');
+  });
+
+  it('says that a server which left Shipkeep still costs', () => {
+    const nodeId = '0190f5a8-7b1c-7e2d-8f3a-0000000000bb';
+    const { stage, title, rows } = shown({ nodeId }, { reach: null, gone: true });
+    expect([stage, title]).toEqual(['apart', 'web-1 left Shipkeep']);
+    expect(rows).toEqual([
+      'warning | It is still at Hetzner | It goes on costing you €8.99 a month, until it is deleted there.',
+    ]);
+  });
+
+  it('follows its deletion, and never calls it done when nobody can tell', () => {
+    const at = (
+      deletion: 'sending' | 'done' | 'refused',
+      deletionRefusal: string | null = null,
+    ) => {
+      // A server that had joined: what was asked last is what matters.
+      const nodeId = '0190f5a8-7b1c-7e2d-8f3a-0000000000bb';
+      const { stage, title, rows } = shown({ nodeId, deletion, deletionRefusal });
+      return [stage, title, rows.join()];
+    };
+    expect(at('sending')).toEqual([
+      'deleting',
+      'Deleting web-1',
+      'now | Waiting for Hetzner to delete it | Shipkeep asks again until it answers. You can close this page.',
+    ]);
+    expect(at('done').slice(0, 2)).toEqual(['deleted', 'web-1 is deleted']);
+    const kept = at('refused', 'provider_protected');
+    expect(kept.slice(0, 2)).toEqual(['kept', 'web-1 was not deleted']);
+    expect(kept[2]).toContain('Hetzner did not delete it | This server is protected');
+    const unseen = at('refused', 'provider_server_unseen');
+    expect(unseen[1]).toBe('web-1 may still be at Hetzner');
+    expect(unseen[2]).toContain('Nobody can tell whether Hetzner deleted it');
+    expect(at('refused', 'provider_new')[2]).toContain('without saying why');
+  });
+});
+
+describe('the orders that the list of servers does not show', () => {
+  const now = Date.parse(ORDER.createdAt) + 60_000;
+  const said = (order: Partial<typeof ORDER>, addresses: string[] = [], at = now) =>
+    openOrder({ ...ORDER, ...order }, [{ publicAddresses: addresses }], at);
+
+  it('names those that cost, or may', () => {
+    expect(said({ state: 'sending' })).toBe('Waiting for the answer of Hetzner');
+    expect(said({})).toBe('Created, and not connected yet');
+    expect(said({ deletion: 'sending', nodeId: 'n1' })).toBe('Waiting for Hetzner to delete it');
+    expect(said({ deletion: 'refused', deletionRefusal: 'provider_protected' })).toBe(
+      'Hetzner did not delete it',
+    );
+    expect(said({ state: 'unknown' })).toBe('Hetzner never answered this order');
+  });
+
+  it('leaves out those that are listed, gone, or that nothing here can change', () => {
+    expect(said({ nodeId: 'n1' })).toBeNull();
+    expect(said({}, ['203.0.113.24'])).toBeNull();
+    expect(said({ state: 'refused' })).toBeNull();
+    expect(said({ deletion: 'done' })).toBeNull();
+    expect(said({ deletion: 'refused', deletionRefusal: 'provider_unanswered' })).toBeNull();
+    expect(said({ state: 'unknown' }, [], now + 24 * 60 * 60 * 1000)).toBeNull();
   });
 });

@@ -3599,6 +3599,56 @@ export const FR: Readonly<Record<string, string>> = {
   'Its log says why:': 'Son journal dit pourquoi :',
   'Choose another model': 'Choisir un autre modèle',
   'Connect it by hand': 'Le relier à la main',
+  'Delete it at Hetzner': 'Le supprimer chez Hetzner',
+  'Only an owner of the organization can delete it at Hetzner.':
+    'Seul un propriétaire de l’organisation peut le supprimer chez Hetzner.',
+  'Delete {name} at Hetzner': 'Supprimer {name} chez Hetzner',
+  'Delete the server': 'Supprimer le serveur',
+  'Its disk is erased with everything on it, and Hetzner stops billing {price} a month.':
+    'Son disque est effacé avec tout ce qu’il contient, et Hetzner cesse de facturer {price} par mois.',
+  '{name} left Shipkeep': '{name} n’est plus dans Shipkeep',
+  'It is still at Hetzner': 'Il est toujours chez Hetzner',
+  'It goes on costing you {price} a month, until it is deleted there.':
+    'Il continue de vous coûter {price} par mois, jusqu’à sa suppression là-bas.',
+  '{name} is deleted': '{name} est supprimé',
+  'Deleted at Hetzner': 'Supprimé chez Hetzner',
+  'Its disk is erased, and it costs nothing any more.':
+    'Son disque est effacé, et il ne coûte plus rien.',
+  'Deleting {name}': 'Suppression de {name}',
+  'Waiting for Hetzner to delete it': 'En attente de sa suppression par Hetzner',
+  'Shipkeep asks again until it answers. You can close this page.':
+    'Shipkeep redemande jusqu’à obtenir une réponse. Vous pouvez fermer cette page.',
+  '{name} was not deleted': '{name} n’a pas été supprimé',
+  '{name} may still be at Hetzner': '{name} est peut-être encore chez Hetzner',
+  'Hetzner did not delete it': 'Hetzner ne l’a pas supprimé',
+  'Nobody can tell whether Hetzner deleted it': 'Impossible de savoir si Hetzner l’a supprimé',
+  'This server is protected against deletion at Hetzner. Remove the protection in its console, then try again.':
+    'Ce serveur est protégé contre la suppression chez Hetzner. Retirez la protection dans sa console, puis réessayez.',
+  'Hetzner is not connected any more. Connect it again, or delete the server in its console.':
+    'Hetzner n’est plus relié. Reliez-le de nouveau, ou supprimez le serveur dans sa console.',
+  'The key that is connected now does not show this server: it may be deleted already, or be in another project. Look in the console of Hetzner.':
+    'La clé reliée aujourd’hui ne montre pas ce serveur : il est peut-être déjà supprimé, ou dans un autre projet. Regardez dans la console Hetzner.',
+  'This server no longer carries the label that Shipkeep gave it, so it was left alone. Delete it in the console of Hetzner.':
+    'Ce serveur ne porte plus l’étiquette que Shipkeep lui avait donnée : il n’a pas été touché. Supprimez-le dans la console Hetzner.',
+  'Hetzner never answered. Look in its console whether the server is still there.':
+    'Hetzner n’a jamais répondu. Regardez dans sa console si le serveur existe encore.',
+  'It is connected to Shipkeep, with what runs on it. Remove it from the list of servers first.':
+    'Il est relié à Shipkeep, avec ce qui tourne dessus. Retirez-le d’abord de la liste des serveurs.',
+  'Created, and not connected yet': 'Créé, mais pas encore relié',
+  'Ordered at Hetzner, not in the list': 'Commandés chez Hetzner, absents de la liste',
+  Follow: 'Suivre',
+  'Follow {name}': 'Suivre {name}',
+  '{price} a month': '{price} par mois',
+  'Remove and delete the server': 'Retirer et supprimer le serveur',
+  'Delete it at Hetzner too': 'Le supprimer aussi chez Hetzner',
+  'Its disk is erased, and its billing stops. Otherwise it stays at Hetzner, and goes on costing you {price} a month.':
+    'Son disque est effacé, et la facturation s’arrête. Sinon, il reste chez Hetzner et continue de vous coûter {price} par mois.',
+  'It stays at Hetzner, which goes on billing {price} a month. Only an owner of the organization can delete it there.':
+    'Il reste chez Hetzner, qui continue de facturer {price} par mois. Seul un propriétaire de l’organisation peut le supprimer là-bas.',
+  'Shipkeep could not read whether it was ordered at Hetzner, where it would go on costing.':
+    'Shipkeep n’a pas pu lire s’il a été commandé chez Hetzner, où il continuerait de coûter.',
+  'These volumes are erased with its disk. Copy what you need before you remove it:':
+    'Ces volumes sont effacés avec son disque. Copiez ce dont vous avez besoin avant de le retirer :',
   'Its hour is over. Nothing was installed.': 'Son heure est passée. Rien n’a été installé.',
   'The hour to install {name} is over. What is already installed stays, and another command goes on from there.':
     'L’heure pour installer {name} est passée. Ce qui est déjà installé reste, et une autre commande reprend de là.',
