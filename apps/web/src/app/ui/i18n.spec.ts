@@ -74,6 +74,18 @@ describe('I18n.size', () => {
   });
 });
 
+describe('I18n.money', () => {
+  it('writes an amount of hundredths in the interface language', () => {
+    const i18n = TestBed.inject(I18n);
+    i18n.use('en');
+    expect(i18n.money(899, 'EUR')).toBe('€8.99');
+    expect(i18n.money(120000, 'USD')).toBe('$1,200.00');
+    i18n.use('fr');
+    expect(i18n.money(899, 'EUR').replace(/\s/g, ' ')).toBe('8,99 €');
+    i18n.use('en');
+  });
+});
+
 describe('count pipe', () => {
   it('reads the language and keeps the other values', () => {
     const i18n = TestBed.inject(I18n);

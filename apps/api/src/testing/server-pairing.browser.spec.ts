@@ -123,12 +123,12 @@ describe('adding a server in Chromium', () => {
     expect(await pairings(organizationId)).toBe(1);
     await readable(page);
     // The same lines, for a server that a provider is about to create.
-    await page.getByRole('button', { name: 'Server to create' }).click();
+    await page.getByRole('button', { name: 'Another provider' }).click();
     expect(await page.getByRole('region', { name: 'First-boot script' }).textContent()).toBe(
       `#!/bin/bash\n${command}`,
     );
     await readable(page);
-    await page.getByRole('button', { name: 'Existing server' }).click();
+    await page.getByRole('button', { name: 'I have a server' }).click();
     await lines.waitFor();
 
     // Another server runs the same command: only the code of its terminal designates the right one.

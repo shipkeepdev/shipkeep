@@ -3388,9 +3388,10 @@ export const FR: Readonly<Record<string, string>> = {
   'No secret in it. It works until {time}.': 'Aucun secret dedans. Valable jusqu’à {time}.',
   'It works until {time}.': 'Elle sert jusqu’à {time}.',
   'What the command does': 'Ce que fait la commande',
-  'Where the command runs': 'Où la commande tourne',
-  'Existing server': 'Serveur existant',
-  'Server to create': 'Serveur à créer',
+  'Where the server is': 'Où est le serveur',
+  'I have a server': 'J’ai un serveur',
+  'Create at Hetzner': 'Créer chez Hetzner',
+  'Another provider': 'Autre hébergeur',
   'At your provider, choose Ubuntu 24.04 and paste this script where it asks for a first-boot script. It may call it cloud-init or user data.':
     'Chez votre hébergeur, choisissez Ubuntu 24.04 et collez ce script là où il demande un script de premier démarrage. Il peut l’appeler cloud-init ou « user data ».',
   'First-boot script': 'Script de premier démarrage',
@@ -3483,6 +3484,121 @@ export const FR: Readonly<Record<string, string>> = {
   'It has no public address. Its page takes one.':
     'Il n’a pas d’adresse publique. Sa page permet d’en donner une.',
   'Add another server': 'Ajouter un autre serveur',
+  // A server ordered at Hetzner (ADR 0044).
+  'A server costs money every month: only an owner of the organization orders one. Ask one of them, or add a server you already have.':
+    'Un serveur coûte de l’argent chaque mois : seul un propriétaire de l’organisation peut en commander. Demandez à l’un d’eux, ou ajoutez un serveur que vous avez déjà.',
+  'Shipkeep orders the server and installs it. You find it here, ready to deploy. The Hetzner account is yours, and Hetzner bills you.':
+    'Shipkeep commande le serveur et l’installe. Vous le retrouvez ici, prêt à déployer. Le compte Hetzner est le vôtre, et c’est Hetzner qui vous facture.',
+  'Create a project for Shipkeep alone, in the Hetzner console.':
+    'Créez un projet réservé à Shipkeep, dans la console Hetzner.',
+  'A key opens its project only: your other servers stay out of reach.':
+    'Une clé n’ouvre que son projet : vos autres serveurs restent hors d’atteinte.',
+  'In that project, open Security, then API tokens.':
+    'Dans ce projet, ouvrez Security, puis API tokens.',
+  'Create a token with the Read & Write permission.':
+    'Créez un jeton avec la permission Read & Write.',
+  'Paste it here.': 'Collez-le ici.',
+  'Open the Hetzner console': 'Ouvrir la console Hetzner',
+  'Hetzner key': 'Clé Hetzner',
+  'Encrypted, and never shown again.': 'Chiffrée, et jamais réaffichée.',
+  'It takes the place of the key that ends in {hint}.':
+    'Elle remplace la clé qui se termine par {hint}.',
+  'Paste the key that Hetzner shows once.': 'Collez la clé que Hetzner montre une seule fois.',
+  'Connect Hetzner': 'Relier Hetzner',
+  'Disconnect Hetzner': 'Délier Hetzner',
+  'Trying the key…': 'Essai de la clé…',
+  'Nothing is ordered at this step. You confirm each purchase, with its price.':
+    'Rien n’est commandé à cette étape. Chaque achat vous sera demandé, avec son prix.',
+  'Without a key, the servers you ordered stay at Hetzner, which goes on billing them.':
+    'Sans clé, les serveurs commandés restent chez Hetzner, qui continue de les facturer.',
+  'Reading what Hetzner sells now…': 'Lecture de ce que Hetzner vend en ce moment…',
+  'Hetzner does not answer. Try again in a moment: nothing was ordered.':
+    'Hetzner ne répond pas. Réessayez dans un instant : rien n’a été commandé.',
+  'Change the key': 'Changer de clé',
+  'Change the Hetzner key, which ends in {hint}':
+    'Changer la clé Hetzner, qui se termine par {hint}',
+  Place: 'Lieu',
+  Singapore: 'Singapour',
+  Model: 'Modèle',
+  '{n} processor, {memory} GB of memory': '{n} processeur, {memory} Go de mémoire',
+  '{n} processors, {memory} GB of memory': '{n} processeurs, {memory} Go de mémoire',
+  '{n} dedicated processor, {memory} GB of memory': '{n} processeur dédié, {memory} Go de mémoire',
+  '{n} dedicated processors, {memory} GB of memory':
+    '{n} processeurs dédiés, {memory} Go de mémoire',
+  '{model}, Intel or AMD, {disk} GB disk': '{model}, Intel ou AMD, disque de {disk} Go',
+  '{model}, ARM, {disk} GB disk': '{model}, ARM, disque de {disk} Go',
+  'a month': 'par mois',
+  'Sold out': 'Épuisé',
+  'See the other model': 'Voir l’autre modèle',
+  'See the {n} other models': 'Voir les {n} autres modèles',
+  'Your SSH key': 'Votre clé SSH',
+  'Choose a key': 'Choisissez une clé',
+  'Choose the key that opens the server to you.':
+    'Choisissez la clé qui vous ouvre le serveur, ou aucune.',
+  'To enter the server yourself. Shipkeep has no SSH access to it.':
+    'Pour entrer sur le serveur vous-même. Shipkeep n’y a aucun accès SSH.',
+  'Your Hetzner project has none. Add one there to enter the server yourself: Shipkeep has no SSH access to it.':
+    'Votre projet Hetzner n’en a pas. Ajoutez-en une là-bas pour entrer sur le serveur vous-même : Shipkeep n’y a aucun accès SSH.',
+  '{model} in {place}, Ubuntu 24.04': '{model} à {place}, Ubuntu 24.04',
+  'A month at most, without tax, IPv4 address included. Hetzner bills it by the hour, even switched off, until it is deleted.':
+    'Par mois au plus, hors taxe, adresse IPv4 comprise. Hetzner vous le facture à l’heure, même éteint, jusqu’à sa suppression.',
+  'A month at most, without tax ({gross} with it), IPv4 address included. Hetzner bills it by the hour, even switched off, until it is deleted.':
+    'Par mois au plus, hors taxe ({gross} avec), adresse IPv4 comprise. Hetzner vous le facture à l’heure, même éteint, jusqu’à sa suppression.',
+  'Order at {price} a month': 'Commander à {price} par mois',
+  'Ordering…': 'Commande…',
+  'Choose a model': 'Choisissez un modèle',
+  'Hetzner does not know this key. Create another one in its console, then connect it.':
+    'Hetzner ne connaît pas cette clé. Créez-en une autre dans sa console, puis reliez-la.',
+  'This key only reads. Create one with the Read & Write permission.':
+    'Cette clé ne fait que lire. Créez-en une avec la permission Read & Write.',
+  'Your Hetzner account cannot have more servers. Ask for a higher limit in its console.':
+    'Votre compte Hetzner ne peut pas avoir plus de serveurs. Demandez une limite plus haute dans sa console.',
+  'It has no {model} left in {place} for now.': 'Il n’a plus de {model} à {place} pour le moment.',
+  'Your Hetzner project already has a server named {name}.':
+    'Votre projet Hetzner a déjà un serveur nommé {name}.',
+  'Hetzner cannot take the request now. Try again in a moment.':
+    'Hetzner ne peut pas prendre la demande pour l’instant. Réessayez dans un moment.',
+  'Hetzner refused the request without saying why.':
+    'Hetzner a refusé la demande sans dire pourquoi.',
+  'Its answer was lost, and no server came of it.':
+    'Sa réponse s’est perdue, et aucun serveur n’en est né.',
+  'The price went up while this page was open. Here is the new one.':
+    'Le prix a augmenté pendant que cette page était ouverte. Voici le nouveau.',
+  'Another order still waits for the answer of Hetzner. Try again in a moment.':
+    'Une autre commande attend encore la réponse de Hetzner. Réessayez dans un moment.',
+  'This panel cannot install a server by itself: it needs an address in HTTPS and a published version.':
+    'Ce panneau ne peut pas installer un serveur tout seul : il lui faut une adresse en HTTPS et une version publiée.',
+  '{model} in {place}, {price} a month': '{model} à {place}, {price} par mois',
+  'Hetzner did not create the server': 'Hetzner n’a pas créé le serveur',
+  '{reason} Nothing was ordered, nor billed.': '{reason} Rien n’a été commandé, ni facturé.',
+  'Hetzner never answered this order': 'Hetzner n’a jamais répondu à cette commande',
+  'Look in its console whether {name} is there, since it would be billed. The key that could tell is no longer connected here.':
+    'Regardez dans sa console si {name} existe, car il serait facturé. La clé qui pourrait le dire n’est plus reliée ici.',
+  'Waiting for the answer of Hetzner': 'En attente de la réponse de Hetzner',
+  'It is slow to come. Shipkeep looks for the server, and never orders it twice.':
+    'Elle tarde. Shipkeep cherche le serveur, et ne le commande jamais deux fois.',
+  'Ordered at Hetzner': 'Commandé chez Hetzner',
+  'Server created': 'Serveur créé',
+  'It presents itself from this address': 'Il se présente depuis cette adresse',
+  'It presented itself from this address': 'Il s’est présenté depuis cette adresse',
+  'It is the one you ordered: no code to type.':
+    'C’est bien celui de votre commande : aucun code à taper.',
+  'It starts, then calls Shipkeep by itself. There is nothing to do.':
+    'Il démarre, puis appelle Shipkeep tout seul. Il n’y a rien à faire.',
+  'A server answered from another address. If it is yours, type the code it shows.':
+    'Un serveur a répondu depuis une autre adresse. S’il est à vous, tapez le code qu’il affiche.',
+  'Type its code': 'Taper son code',
+  'Shipkeep is installed on it': 'Shipkeep s’y installe',
+  'It did not present itself within the hour': 'Il ne s’est pas présenté en une heure',
+  'Its installation did not finish within the hour':
+    'Son installation ne s’est pas terminée en une heure',
+  'It was refused before it was installed': 'Il a été refusé avant d’être installé',
+  'It exists at Hetzner, which bills it.': 'Il existe chez Hetzner, qui le facture.',
+  'It exists at Hetzner, which bills it. Its log says what happened:':
+    'Il existe chez Hetzner, qui le facture. Son journal dit ce qui s’est passé :',
+  'Its log says why:': 'Son journal dit pourquoi :',
+  'Choose another model': 'Choisir un autre modèle',
+  'Connect it by hand': 'Le relier à la main',
   'Its hour is over. Nothing was installed.': 'Son heure est passée. Rien n’a été installé.',
   'The hour to install {name} is over. What is already installed stays, and another command goes on from there.':
     'L’heure pour installer {name} est passée. Ce qui est déjà installé reste, et une autre commande reprend de là.',

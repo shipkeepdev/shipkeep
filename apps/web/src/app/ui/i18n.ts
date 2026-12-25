@@ -100,6 +100,14 @@ export class I18n {
     ).format(date);
   }
 
+  /** An amount given in hundredths: "€8.99" in English, "8,99 €" in French. */
+  money(hundredths: number, currency: string): string {
+    return new Intl.NumberFormat(this.language() === 'fr' ? 'fr-FR' : 'en-US', {
+      style: 'currency',
+      currency,
+    }).format(hundredths / 100);
+  }
+
   /** Numbers in the interface language: 5,920 in English, 5 920 in French. */
   number(value: number, digits = 0): string {
     return value.toLocaleString(this.language() === 'fr' ? 'fr-FR' : 'en-US', {

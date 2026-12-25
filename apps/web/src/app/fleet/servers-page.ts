@@ -25,6 +25,8 @@ import { FleetApi, type FleetNode, runsApplications, runsControlPlane } from './
 import { JoinTokenCard } from './join-token-card';
 import { NodeMetricsPanel } from './node-metrics';
 import { NodeReadoptions } from './node-readoptions';
+import { OpenPairings, type Place, type WantedServer } from './open-pairings';
+import { OrderedServer } from './ordered-server';
 import { PublicAddressesEditor } from './public-addresses-editor';
 import { ServerPairing } from './server-pairing';
 import { ServerRemoval } from './server-removal';
@@ -43,6 +45,7 @@ const COLUMNS =
     JoinTokenCard,
     NodeMetricsPanel,
     NodeReadoptions,
+    OrderedServer,
     PublicAddressesEditor,
     RouterLink,
     ServerPairing,
@@ -80,9 +83,20 @@ const COLUMNS =
         <sk-server-pairing
           [organizationId]="organizationId()"
           [pairingId]="pairing()"
-          (opened)="follow($event)"
+          (opened)="follow({ pairing: $event })"
+          (ordered)="follow({ order: $event.id })"
           (joined)="counted(true)"
           (manual)="useToken()"
+          (closed)="stopAdding()"
+        />
+      } @else if (adding() === 'order') {
+        <sk-ordered-server
+          [organizationId]="organizationId()"
+          [orderId]="order()!"
+          (joined)="counted(true)"
+          (retried)="orderAgain($event)"
+          (byHand)="restart('here')"
+          (code)="follow({ pairing: $event })"
           (closed)="stopAdding()"
         />
       } @else if (adding() === 'token') {
@@ -282,15 +296,19 @@ export class ServersPage {
   protected readonly i18n = inject(I18n);
   protected readonly runner = inject(MutationRunner);
   private readonly shell = inject(ShellContext);
+  private readonly pairings = inject(OpenPairings);
   protected readonly columns = COLUMNS;
   readonly organizationId = input.required<string>();
   /** The server being added, in the address: a reload comes back to it. */
   readonly pairing = input<string>();
+  /** The server that was ordered, in the address too (ADR 0044). */
+  readonly order = input<string>();
   private readonly addButton = viewChild<ElementRef<HTMLButtonElement>>('add');
-  protected readonly adding = linkedSignal<'pairing' | 'token' | null>(() =>
+  protected readonly adding = linkedSignal<'pairing' | 'order' | 'token' | null>(() => {
     // Of the organization in the address: another one starts over.
-    this.organizationId() && this.pairing() ? 'pairing' : null,
-  );
+    if (!this.organizationId()) return null;
+    return this.order() ? 'order' : this.pairing() ? 'pairing' : null;
+  });
   protected readonly nodes = new Collection<FleetNode>(() => this.api.nodes(this.organizationId()));
   protected readonly removing = signal<FleetNode | null>(null);
   protected readonly editing = signal<FleetNode | null>(null);
@@ -362,11 +380,23 @@ export class ServersPage {
   }
 
   /** Puts the server being added in the address, without a new entry in the history. */
-  protected follow(pairing: string | null): void {
-    void this.router.navigate(['/orgs', this.organizationId(), 'servers'], {
-      queryParams: pairing ? { pairing } : {},
+  protected async follow(added: { pairing?: string; order?: string }): Promise<void> {
+    await this.router.navigate(['/orgs', this.organizationId(), 'servers'], {
+      queryParams: added,
       replaceUrl: true,
     });
+  }
+
+  /** Back to the first card, once the address no longer names the server it followed. */
+  protected async restart(place: Place): Promise<void> {
+    await this.follow({});
+    this.pairings.place.set(place);
+    this.adding.set('pairing');
+  }
+
+  protected async orderAgain(wanted: WantedServer | null): Promise<void> {
+    this.pairings.wanted.set(wanted);
+    await this.restart('hetzner');
   }
 
   protected useToken(): void {
@@ -375,7 +405,7 @@ export class ServersPage {
 
   protected stopAdding(): void {
     this.adding.set(null);
-    if (this.pairing()) this.follow(null);
+    if (this.pairing() || this.order()) void this.follow({});
     void this.nodes.refresh(true);
     setTimeout(() => this.addButton()?.nativeElement.focus());
   }

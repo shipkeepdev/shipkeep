@@ -37,6 +37,7 @@ const SERIAL_COMMAND =
  */
 @Component({
   selector: 'sk-node-readoptions',
+  host: { class: 'empty:hidden' },
   imports: [Reveal, LocalDate, ReactiveFormsModule, T],
   providers: [MutationRunner, PrivateClipboard],
   changeDetection: ChangeDetectionStrategy.OnPush,

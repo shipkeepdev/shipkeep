@@ -70,6 +70,8 @@ export interface PairingRow {
   readonly state: 'done' | 'now' | 'stopped' | 'todo' | 'warning';
   readonly text: Text;
   readonly detail?: Text;
+  /** An address or a path, after the detail. */
+  readonly code?: string;
 }
 
 const STEPS = [
@@ -87,8 +89,11 @@ const STEPS = [
   { step: 'agent', name: 'The agent connects', stopped: 'The installation stopped at the agent' },
 ] as const;
 
-/** The installation of an accepted server, step by step. */
-export function installationRows({ step, stopped }: PairingServer): PairingRow[] {
+/**
+ * The installation of an accepted server, step by step. `log` is where its script writes, on a server
+ * that has no terminal to look at.
+ */
+export function installationRows({ step, stopped }: PairingServer, log?: string): PairingRow[] {
   // The installer asks every few seconds: until it says so, it is about to begin.
   const at = Math.max(
     0,
@@ -102,9 +107,13 @@ export function installationRows({ step, stopped }: PairingServer): PairingRow[]
         ? {
             state: 'stopped',
             text: { t: one.stopped },
-            detail: {
-              t: 'Its terminal says why. Once that is settled, run the same command again: it goes on from here, without another confirmation.',
-            },
+            ...(log
+              ? { detail: { t: 'Its log says why:' }, code: log }
+              : {
+                  detail: {
+                    t: 'Its terminal says why. Once that is settled, run the same command again: it goes on from here, without another confirmation.',
+                  },
+                }),
           }
         : { state: 'now', text: { t: one.name } };
     }),

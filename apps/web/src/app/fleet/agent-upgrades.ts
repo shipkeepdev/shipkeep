@@ -35,6 +35,7 @@ const TURNS: Readonly<Record<UpgradeTurn, { readonly label: string; readonly col
  */
 @Component({
   selector: 'sk-agent-upgrades',
+  host: { class: 'empty:hidden' },
   imports: [T],
   providers: [MutationRunner],
   changeDetection: ChangeDetectionStrategy.OnPush,

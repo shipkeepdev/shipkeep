@@ -186,9 +186,9 @@ describe('adding a server', () => {
       [...element().querySelectorAll('.seg [aria-pressed="true"]')].map((one) =>
         one.textContent.trim(),
       );
-    expect(pressed()).toEqual(['Existing server']);
-    await press('Server to create');
-    expect(pressed()).toEqual(['Server to create']);
+    expect(pressed()).toEqual(['I have a server']);
+    await press('Another provider');
+    expect(pressed()).toEqual(['Another provider']);
     expect(element().querySelector('pre')?.textContent).toBe(`#!/bin/bash\n${COMMAND}`);
     expect(words()).toContain('sudo tail /var/log/cloud-init-output.log');
     await press('Copy the script');

@@ -6,8 +6,19 @@ interface OpenPairing {
   readonly id: string;
   readonly install: PairingInstall;
 }
-/** Where the command runs: on a server that exists, or as the first-boot script of a new one. */
-export type Place = 'here' | 'first-boot';
+/**
+ * How a server is added: with a command on one that exists, ordered at Hetzner (ADR 0044), or with a
+ * first-boot script at another provider.
+ */
+export type Place = 'here' | 'hetzner' | 'first-boot';
+
+/** What was chosen for a server that could not be ordered. */
+export interface WantedServer {
+  readonly name: string;
+  readonly place: string;
+  /** Null to choose another model. */
+  readonly type: string | null;
+}
 
 /**
  * The commands this tab made, by organization: the API answers a command once, and leaving the page
@@ -18,6 +29,8 @@ export class OpenPairings {
   readonly #kept = new Map<string, OpenPairing>();
   /** What was chosen last, which also says where the code is to be read. */
   readonly place = signal<Place>('here');
+  /** What an order that failed begins again from. */
+  readonly wanted = signal<WantedServer | null>(null);
 
   keep(organizationId: string, pairing: OpenPairing): void {
     this.#kept.set(organizationId, pairing);

@@ -1,3 +1,4 @@
+import { NgTemplateOutlet } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -11,7 +12,6 @@ import {
   untracked,
   viewChild,
 } from '@angular/core';
-import { RouterLink } from '@angular/router';
 
 import { IdentityRequestError } from '../identity/identity-api';
 import { MutationRunner } from '../identity/mutation-runner';
@@ -19,23 +19,39 @@ import { PrivateClipboard } from '../identity/private-clipboard';
 import { Icon } from '../shell/icon';
 import { I18n, T } from '../ui/i18n';
 
-import { FleetApi, type NodeReachability, type Pairing } from './fleet-api';
+import { FleetApi, type Pairing } from './fleet-api';
 import { InstallCommand, type PairingInstall } from './install-command';
 import { OpenPairings, type Place } from './open-pairings';
+import { ReachCheck } from './reach-check';
+import { Said } from './said';
 import { ServerAcceptance } from './server-acceptance';
+import { ServerCreation } from './server-creation';
+import type { ServerOrder } from './server-orders-api';
 import { installationRows, overReason, pairingView, reachRow } from './server-pairing-view';
+import { ServerReady } from './server-ready';
+import { ServerSteps } from './server-steps';
 import type { Text } from './server-view';
 
 const POLL_MS = 2500;
 
 /**
  * Adding a server (ADR 0043): a command without a secret, the server that presents itself, its
- * acceptance with the code of its terminal, then its installation until it is ready.
+ * acceptance with the code of its terminal, then its installation until it is ready. Or one that is
+ * ordered at a provider (ADR 0044), which its own card then follows.
  */
 @Component({
   selector: 'sk-server-pairing',
-  imports: [Icon, RouterLink, ServerAcceptance, T],
-  providers: [MutationRunner, PrivateClipboard],
+  imports: [
+    Icon,
+    NgTemplateOutlet,
+    Said,
+    ServerAcceptance,
+    ServerCreation,
+    ServerReady,
+    ServerSteps,
+    T,
+  ],
+  providers: [MutationRunner, PrivateClipboard, ReachCheck],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section class="card flex min-w-0 flex-col" aria-labelledby="pairing-title">
@@ -43,7 +59,7 @@ const POLL_MS = 2500;
         class="flex flex-wrap items-center justify-between gap-x-5 gap-y-3 border-b border-line2 px-5 py-4 max-sm:px-4"
       >
         <h2 id="pairing-title" #title tabindex="-1" class="text-[15px] font-medium outline-none">
-          {{ said(heading()) }}
+          {{ heading() | said }}
         </h2>
         <div class="flex items-center gap-4 max-sm:contents">
           @if (at() !== null) {
@@ -93,25 +109,19 @@ const POLL_MS = 2500;
       </div>
       <div class="p-5 max-sm:p-4">
         @switch (stage()) {
+          @case ('hetzner') {
+            <div class="flex flex-col gap-5">
+              <ng-container [ngTemplateOutlet]="ways" />
+              <sk-server-creation
+                [organizationId]="organizationId()"
+                (ordered)="ordered.emit($event)"
+              />
+            </div>
+          }
           @case ('command') {
             <div class="flex flex-col gap-4">
+              <ng-container [ngTemplateOutlet]="ways" />
               @if (install(); as shown) {
-                <div
-                  class="seg self-start max-sm:self-stretch"
-                  role="group"
-                  [attr.aria-label]="'Where the command runs' | t"
-                >
-                  @for (choice of places; track choice.key) {
-                    <button
-                      type="button"
-                      class="text-[12.5px]! max-sm:flex-1"
-                      [attr.aria-pressed]="place() === choice.key"
-                      (click)="choose(choice.key)"
-                    >
-                      {{ choice.label | t }}
-                    </button>
-                  }
-                </div>
                 <p class="m-0 text-[13.5px] leading-[1.55] text-fg2">
                   {{
                     (firstBoot()
@@ -217,7 +227,7 @@ const POLL_MS = 2500;
           }
           @case ('over') {
             <div class="flex max-w-[640px] flex-col gap-4">
-              <p class="m-0 text-[13.5px] leading-[1.55] text-fg2">{{ said(reason()) }}</p>
+              <p class="m-0 text-[13.5px] leading-[1.55] text-fg2">{{ reason() | said }}</p>
               <button type="button" class="btn btn-primary self-start" (click)="another()">
                 {{ 'Make another command' | t }}
               </button>
@@ -225,71 +235,13 @@ const POLL_MS = 2500;
           }
           @default {
             <div class="flex max-w-[640px] flex-col gap-4">
-              <ol class="m-0 flex list-none flex-col p-0" aria-live="polite">
-                @for (row of rows(); track row.text.t) {
-                  <li class="flex items-start gap-3 py-[9px]">
-                    <span class="mt-[2px] flex text-[15px]">
-                      @switch (row.state) {
-                        @case ('done') {
-                          <sk-icon name="check" class="text-green" />
-                        }
-                        @case ('now') {
-                          <span class="spinner" aria-hidden="true"></span>
-                        }
-                        @case ('stopped') {
-                          <sk-icon name="x" class="text-rose" />
-                        }
-                        @case ('warning') {
-                          <sk-icon name="alert-triangle" class="text-amber" />
-                        }
-                        @default {
-                          <span class="grid size-[15px] place-items-center"
-                            ><span class="size-1.5 rounded-full bg-ctl2"></span
-                          ></span>
-                        }
-                      }
-                    </span>
-                    <div
-                      class="min-w-0 text-[13.5px]"
-                      [class]="
-                        row.state === 'todo'
-                          ? 'text-dim'
-                          : row.state === 'stopped'
-                            ? 'text-rose'
-                            : 'text-fg'
-                      "
-                    >
-                      {{ said(row.text) }}
-                      @if (row.detail; as detail) {
-                        <div class="mt-0.5 text-[12.5px] leading-[1.5] text-mute">
-                          {{ said(detail) }}
-                        </div>
-                      }
-                    </div>
-                  </li>
-                }
-              </ol>
+              <sk-server-steps [rows]="rows()" />
               @if (stage() === 'joined') {
-                <div
-                  class="flex flex-wrap items-center gap-2.5 max-sm:flex-col max-sm:items-stretch"
-                >
-                  @if (closedToVisitors()) {
-                    <button type="button" class="btn btn-primary" (click)="ask()">
-                      {{ 'Check again' | t }}
-                    </button>
-                  }
-                  <a
-                    class="btn"
-                    [class.btn-primary]="!closedToVisitors()"
-                    [routerLink]="['/orgs', organizationId(), 'new']"
-                    >{{ 'Deploy an application' | t }}</a
-                  >
-                  @if (!closedToVisitors()) {
-                    <button type="button" class="btn" (click)="another()">
-                      {{ 'Add another server' | t }}
-                    </button>
-                  }
-                </div>
+                <sk-server-ready
+                  [organizationId]="organizationId()"
+                  (recheck)="ask()"
+                  (another)="another()"
+                />
               } @else {
                 @if (stopped()) {
                   <div class="flex flex-wrap items-center gap-2.5">
@@ -326,6 +278,27 @@ const POLL_MS = 2500;
             </div>
           }
         }
+        <ng-template #ways>
+          <div
+            class="seg self-start max-sm:self-stretch"
+            role="group"
+            [attr.aria-label]="'Where the server is' | t"
+          >
+            @for (choice of places; track choice.key) {
+              <button
+                type="button"
+                class="text-[12.5px]! max-sm:flex-1 max-sm:px-1!"
+                [attr.aria-pressed]="place() === choice.key"
+                (click)="choose(choice.key)"
+              >
+                @if (choice.short; as short) {
+                  <span class="sm:hidden">{{ short }}</span>
+                }
+                <span [class.max-sm:hidden]="choice.short">{{ choice.label | t }}</span>
+              </button>
+            }
+          </div>
+        </ng-template>
         @if (unread()) {
           <p class="m-0 mt-4 text-[12.5px] text-mute" role="status">
             {{ 'The control plane does not answer. This page keeps asking.' | t }}
@@ -333,28 +306,6 @@ const POLL_MS = 2500;
         }
       </div>
     </section>
-  `,
-  styles: `
-    .spinner {
-      display: inline-block;
-      width: 1em;
-      height: 1em;
-      flex-shrink: 0;
-      border: 0.12em solid currentColor;
-      border-right-color: transparent;
-      border-radius: 50%;
-      animation: turn 1s linear infinite;
-    }
-    @keyframes turn {
-      to {
-        transform: rotate(1turn);
-      }
-    }
-    @media (prefers-reduced-motion: reduce) {
-      .spinner {
-        animation: none;
-      }
-    }
   `,
 })
 export class ServerPairing {
@@ -365,30 +316,41 @@ export class ServerPairing {
   private readonly clipboard = inject(PrivateClipboard);
   private readonly titleElement = viewChild.required<ElementRef<HTMLElement>>('title');
   protected readonly runner = inject(MutationRunner);
+  private readonly check = inject(ReachCheck);
   readonly organizationId = input.required<string>();
   /** The pairing to show, from the address of the page; without one, a command is made. */
   readonly pairingId = input<string>();
   readonly opened = output<string>();
   readonly closed = output();
   readonly joined = output();
+  /** A server was ordered: its order is followed from now on, not this pairing. */
+  readonly ordered = output<ServerOrder>();
   /** The person asked for a token, or this browser cannot make the command. */
   readonly manual = output();
 
+  protected readonly place = this.pairings.place;
   protected readonly pairing = signal<Pairing | null>(null);
   protected readonly unread = signal(false);
-  private readonly reach = signal<NodeReachability | null | undefined>(undefined);
   protected readonly view = computed(() => pairingView(this.pairing()));
-  protected readonly stage = computed(() => this.view().stage);
+  /** A server is being ordered: the command, if there is one, waits for its turn. */
+  protected readonly stage = computed(() =>
+    this.place() === 'hetzner' ? 'hetzner' : this.view().stage,
+  );
   protected readonly stages = ['Command', 'Confirmation', 'Installation'];
   protected readonly at = computed(() => {
     const at = ['command', 'presents', 'installing'].indexOf(this.stage());
     return at < 0 ? null : at;
   });
-  protected readonly places: readonly { readonly key: Place; readonly label: string }[] = [
-    { key: 'here', label: 'Existing server' },
-    { key: 'first-boot', label: 'Server to create' },
+  protected readonly places: readonly {
+    readonly key: Place;
+    readonly label: string;
+    /** On a phone, where the three share the width. */
+    readonly short?: string;
+  }[] = [
+    { key: 'here', label: 'I have a server' },
+    { key: 'hetzner', label: 'Create at Hetzner', short: 'Hetzner' },
+    { key: 'first-boot', label: 'Another provider' },
   ];
-  protected readonly place = this.pairings.place;
   protected readonly firstBoot = computed(() => this.place() === 'first-boot');
   protected readonly explained = computed(() => [
     this.firstBoot()
@@ -425,10 +387,10 @@ export class ServerPairing {
   protected readonly stopped = computed(
     () => this.stage() === 'installing' && !!this.view().accepted?.stopped,
   );
-  protected readonly closedToVisitors = computed(() => this.reach()?.state === 'closed');
   protected readonly heading = computed((): Text => {
     const { title, accepted } = this.view();
-    return this.stage() === 'joined' && this.closedToVisitors()
+    if (this.stage() === 'hetzner') return { t: 'Add a server' };
+    return this.stage() === 'joined' && this.check.closed()
       ? { t: '{name} is ready, but closed to visitors', values: { name: accepted?.name ?? '' } }
       : title;
   });
@@ -442,7 +404,7 @@ export class ServerPairing {
     return this.stage() === 'joined'
       ? [
           { state: 'done' as const, text: { t: 'Agent connected' } },
-          reachRow(this.reach(), accepted.publicAddress),
+          reachRow(this.check.reach(), accepted.publicAddress),
         ]
       : installationRows(accepted);
   });
@@ -467,7 +429,7 @@ export class ServerPairing {
       });
     });
     effect((onCleanup) => {
-      if (!this.pairing()?.id || this.settled()) return;
+      if (!this.pairing()?.id || this.settled() || this.place() === 'hetzner') return;
       const timer = setInterval(() => void this.read(), POLL_MS);
       onCleanup(() => {
         clearInterval(timer);
@@ -492,18 +454,18 @@ export class ServerPairing {
     });
   }
 
-  protected said({ t, values, count }: Text): string {
-    return count ? this.i18n.count(count.n, t, count.other, values) : this.i18n.t(t, values);
-  }
-
   /** Shows the pairing asked for, the one this tab left open, or a new one. */
   private async start(organizationId: string, id: string | undefined): Promise<void> {
     const revision = ++this.#revision;
     this.pairing.set(null);
-    this.reach.set(undefined);
+    this.check.reset();
     this.unread.set(false);
     this.clipboard.reset();
     this.runner.reset();
+    // An address that names a pairing shows it, whatever was chosen last.
+    if (id && this.place() === 'hetzner') this.place.set('here');
+    // Ordering opens a pairing of its own.
+    if (this.place() === 'hetzner') return;
     const known = id ?? this.pairings.last(organizationId);
     if (known) {
       const pairing = await this.api.pairing(organizationId, known).catch(() => null);
@@ -589,19 +551,18 @@ export class ServerPairing {
   /** Asks whether visitors reach the server that joined (#973). */
   protected async ask(): Promise<void> {
     const nodeId = this.nodeId();
-    if (!nodeId) return;
-    const revision = this.#revision;
-    this.reach.set(undefined);
-    const reach = await this.api.checkReachability(this.organizationId(), nodeId).catch(() => null);
-    if (revision === this.#revision) this.reach.set(reach);
+    if (nodeId) await this.check.ask(this.organizationId(), nodeId);
   }
 
   protected lines(install: PairingInstall): string {
     return this.firstBoot() ? install.firstBoot : install.command;
   }
   protected choose(place: Place): void {
+    const ordering = this.place() === 'hetzner';
     this.place.set(place);
     this.clipboard.reset();
+    if (ordering && place !== 'hetzner' && !this.pairing())
+      void this.start(this.organizationId(), undefined);
   }
   protected copy(command: string): Promise<void> {
     return this.clipboard.copy(command);
