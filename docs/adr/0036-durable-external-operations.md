@@ -130,3 +130,8 @@ The state of a deployment on its commit (#845) is the kind `commit_status`, whic
 - **What is sent is the state of now.** The intent keeps the state it was recorded for, used only once the application is deleted. An attempt reads the newest deployment of the commit just before it sends, and again once GitHub has answered. Of two attempts whose statuses cross, the one whose status arrives last reads the state after it arrived, hence after the change the other one showed: it sends that one. An attempt whose answer never came fails, and is tried again. So no order of arrival leaves an old state, without a lock held across the network.
 - **A failed attempt lets go of its claim** (`releaseOnFailure`): sending a status twice changes nothing.
 - **A refusal completes the operation**, with the reason as its result (`shown: false`), instead of abandoning it: there is no request to answer, and nothing more to learn by trying again.
+
+The order of a server at a provider ([ADR 0044](0044-servers-created-at-a-provider.md)) is the kind `server_order`, which settles these points:
+
+- **Only the request that confirmed the order makes the change.** Every other attempt looks for the server by the label it carries, and buys nothing. The request alone holds what it sends, a first-boot script that is written nowhere; the intent holds the identifier of the order.
+- **An attempt can say that nobody can tell any more** (`OperationUnverifiable`), here when the key the order was sent with is gone. The operation ends `unverified` at once: waiting seven days would change nothing.

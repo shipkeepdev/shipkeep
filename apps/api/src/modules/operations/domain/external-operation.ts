@@ -16,7 +16,9 @@ export type OperationKind =
   | 'backup_upload_completion'
   | 'backup_removal'
   // The state of a deployment on its commit, on GitHub (ADR 0031, #845).
-  | 'commit_status';
+  | 'commit_status'
+  // A server ordered at a provider (ADR 0044).
+  | 'server_order';
 
 /**
  * Where an operation stands:

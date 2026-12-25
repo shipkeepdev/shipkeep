@@ -28,12 +28,12 @@ An order spends the money of the person who owns the account, and a server goes 
 5. Places, types and prices come from the provider when the page opens. Shipkeep keeps no price list. A type that cannot run Shipkeep, or that the place no longer has, cannot be chosen.
 6. The page shows what will be paid each month as the provider computes it, public IPv4 address included, says whether tax is in it, and that the provider sends the bill.
 7. Ordering takes an owner (`billing.manage`), their password and second factor. The confirmation names the type, the place and the price. The control plane reads the price again right before it orders, and refuses if it went up.
-8. **An order is sent once.** It is recorded first, and the server carries the record's identifier as a label. When the answer is lost, the control plane looks for that label. It never sends the order again by itself. An organization has one order in progress at a time.
+8. **An order is sent once.** It is recorded first, and the server carries the record's identifier as a label. When the answer is lost, the control plane looks for that label. It never sends the order again by itself. An organization has one order in progress at a time, until the provider's answer is known. When no server carries the label ten minutes later, nothing was bought. When the key that could tell is gone, the page says that it does not know.
 
 ### The server
 
 9. The order opens a pairing, and its command is the first-boot script. The provider keeps that script and the server can read it, so it holds no secret.
-10. **The order is the confirmation.** The name, the password and the second factor were given with it, so nobody types a code. The control plane accepts the server that presents itself from the address that the provider gave to the server ordered. It reads that address from the provider, never from the server. A request from any other address waits for its code, as before.
+10. **The order is the confirmation.** The name, the password and the second factor were given with it, so nobody types a code. The control plane accepts the server that presents itself from the IPv4 address or the IPv6 network that the provider gave to the server ordered. It reads that address from the provider, never from the server. A request from any other address waits for its code, as before.
 11. The page follows the order until the server is ready. A server that has not presented itself within the hour is shown as such, with two ways out: delete it at the provider, or connect it by hand.
 12. The control plane holds no SSH key. The owner can choose public keys that the provider already has. Without one, the provider makes a root password; the control plane drops it from the answer unread.
 

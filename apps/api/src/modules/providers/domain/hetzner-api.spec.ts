@@ -129,7 +129,10 @@ describe('a server of Hetzner', () => {
     id: 42,
     name: 'web-1',
     labels: { 'shipkeep-order': '0193f0a0-0000-7000-8000-000000000001' },
-    public_net: { ipv4: { ip: '203.0.113.24', blocked: false } },
+    public_net: {
+      ipv4: { ip: '203.0.113.24', blocked: false },
+      ipv6: { ip: '2001:db8:c17::/64', blocked: false },
+    },
   };
 
   it('is read without the root password beside it', () => {
@@ -138,6 +141,7 @@ describe('a server of Hetzner', () => {
       id: 42,
       orderId: '0193f0a0-0000-7000-8000-000000000001',
       address: '203.0.113.24',
+      network: '2001:db8:c17::/64',
     });
     expect(JSON.stringify(read)).not.toContain('fake-root-password');
   });
@@ -147,7 +151,10 @@ describe('a server of Hetzner', () => {
       id: 42,
       orderId: null,
       address: null,
+      network: null,
     });
+    for (const ip of ['2001:db8::1', '2001:db8::/32', '203.0.113.0/64', '::/64; reboot', 7])
+      expect(orderedServerOf({ ...server, public_net: { ipv6: { ip } } })?.network).toBeNull();
     expect(
       orderedServerOf({ ...server, public_net: { ipv4: { ip: '203.0.113.24; reboot' } } })?.address,
     ).toBeNull();

@@ -4,7 +4,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { memoryOperations } from '../../../testing/memory-operations';
 import { CLAIM_MARGIN_MS, CLAIM_MS, type ExternalOperation } from '../domain/external-operation';
 
-import { type ClaimFence, OperationAbandoned, type OperationHandler } from './ports';
+import {
+  type ClaimFence,
+  OperationAbandoned,
+  type OperationHandler,
+  OperationUnverifiable,
+} from './ports';
 
 const ORG = '0190f5a8-7b1c-7e2d-8f3a-0000000000aa';
 const REPOSITORY = `${ORG}/0190f5a8-7b1c-7e2d-8f3a-0000000000ab`;
@@ -561,6 +566,29 @@ describe('external operations', () => {
       // Ended: nothing applies it again, nothing audits it again.
       expect((await memory.operations.run(ORG, id, () => NOW)).state).toBe('abandoned');
       expect(seen).toEqual([1]);
+      expect(memory.events).toHaveLength(1);
+    });
+
+    it('ends it unverified at once when nobody can tell any more, audited once', async () => {
+      const memory = memoryOperations();
+      const { subject } = abandoning(handler());
+      memory.operations.register('registry_tag_deletion', {
+        ...subject,
+        apply: () => Promise.reject(new OperationUnverifiable()),
+        unverified: ({ id }) => [
+          createEvent({
+            type: 'test.unverified',
+            organizationId: ORG,
+            actor: SYSTEM_ACTOR,
+            target: { type: 'operation', id },
+            payload: {},
+            occurredAt: NOW,
+          }),
+        ],
+      });
+      const id = await begin(memory.operations);
+      expect((await memory.operations.run(ORG, id, () => NOW)).state).toBe('unverified');
+      expect((await memory.operations.run(ORG, id, () => NOW)).state).toBe('unverified');
       expect(memory.events).toHaveLength(1);
     });
 

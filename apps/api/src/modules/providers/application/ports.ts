@@ -3,6 +3,7 @@ import type { Secret } from '@shipkeep/domain';
 import type { OrderedServer, ProviderPublicKey } from '../domain/hetzner-api';
 import type { Refusal } from '../domain/refusal';
 import type { Catalogue } from '../domain/server-offer';
+import type { ServerOrderRecord, ServerOrderResult } from '../domain/server-order';
 import type { ConnectedProvider, ServerProviderName } from '../domain/server-provider';
 
 /** An order as the provider receives it (ADR 0044). */
@@ -72,4 +73,23 @@ export interface ConnectedProviderStore {
   ): Promise<ConnectedProvider>;
   /** What was removed, or undefined when there was none. */
   remove(organizationId: string, id: string): Promise<ConnectedProvider | undefined>;
+}
+
+export const SERVER_ORDER_STORE = Symbol('ServerOrderStore');
+/** The orders of an organization, inside its tenant transaction. */
+export interface ServerOrderStore {
+  /** Records an order about to be sent; refused while another one is. */
+  insert(order: ServerOrderRecord): Promise<void>;
+  find(organizationId: string, id: string): Promise<ServerOrderRecord | undefined>;
+  /** The newest first. */
+  list(organizationId: string, limit: number): Promise<readonly ServerOrderRecord[]>;
+  /** What became of an order that is being sent; nothing for one that ended. */
+  end(
+    order: Pick<ServerOrderRecord, 'organizationId' | 'id'>,
+    end:
+      | ({ readonly state: 'created' } & Omit<ServerOrderResult, 'network'>)
+      | { readonly state: 'refused'; readonly refusal: string }
+      | { readonly state: 'unknown' },
+    now: Date,
+  ): Promise<void>;
 }

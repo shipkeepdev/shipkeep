@@ -119,6 +119,18 @@ export class OperationAbandoned extends Error {
   }
 }
 
+/**
+ * Thrown by a handler's `apply` when nobody can tell any more whether its change happened, such as
+ * without the key it was made with: the operation ends unverified at once, rather than after the
+ * seven days that an outside world out of reach is given.
+ */
+export class OperationUnverifiable extends Error {
+  constructor() {
+    super('external operation unverifiable');
+    this.name = 'OperationUnverifiable';
+  }
+}
+
 /** Another attempt holds the operation, and has not recorded what it did yet. */
 export class OperationInProgress extends Error {
   constructor() {

@@ -14,6 +14,8 @@ export const REFUSALS = {
   /** Too many requests, a maintenance or another change under way. */
   busy: 'Hetzner cannot take the request now. Try again in a moment.',
   refused: 'Hetzner refused the request.',
+  /** The answer was lost, and no server came of it. */
+  not_created: 'Hetzner did not create the server. Nothing was ordered.',
 } as const;
 
 export type Refusal = keyof typeof REFUSALS;

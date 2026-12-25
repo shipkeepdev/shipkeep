@@ -19,6 +19,7 @@ export const TENANT_TABLES = [
   'server_pairings',
   'pairing_candidates',
   'server_providers',
+  'server_orders',
   'audit_events',
   'confirmation_tokens',
   'agent_actions',

@@ -166,6 +166,13 @@ describe('organization export against PostgreSQL', () => {
         .get<ConnectedProviderStore>(CONNECTED_PROVIDER_STORE)
         .connect(fixture.organizationId, 'hetzner', new Secret(PROVIDER_KEY), new Date()),
     );
+    await admin.query(
+      `INSERT INTO server_orders (id, organization_id, provider, key_version, name, type, place, city,
+         currency, monthly_net, monthly_gross, state, server_id, address, created_at, updated_at)
+       VALUES ($1, $2, 'hetzner', 1, 'web-1', 'cx33', 'nbg1', 'Nuremberg', 'EUR', 899, 1070,
+         'created', 42, '203.0.113.24', now(), now())`,
+      [uuidv7(), fixture.organizationId],
+    );
     // Its database, with its login.
     const database = databaseRow(fixture);
     await insertRow(admin, 'databases', database);
@@ -349,6 +356,9 @@ describe('organization export against PostgreSQL', () => {
     // Neither the key, encrypted or not, nor its last characters.
     expect(byType('server_provider').map((row) => Object.keys(row).sort())).toEqual([
       ['createdAt', 'id', 'provider', 'triedAt', 'type', 'updatedAt'],
+    ]);
+    expect(byType('server_order')).toEqual([
+      expect.objectContaining({ name: 'web-1', serverType: 'cx33', monthlyNet: 899, serverId: 42 }),
     ]);
     expect(byType('release')).toEqual([
       expect.objectContaining({ number: 1, imageDigest: `sha256:${'d'.repeat(64)}` }),

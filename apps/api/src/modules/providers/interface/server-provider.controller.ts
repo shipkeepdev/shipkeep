@@ -14,12 +14,18 @@ import { RequireTenant } from '../../identity/interface/route-access';
 import { SessionHeaders } from '../../identity/interface/session-headers';
 import { type IdentityRequest, resourceContext } from '../../identity/interface/session-http';
 import { ConnectedProviders } from '../application/connected-providers';
+import { ServerOrders } from '../application/server-orders';
 
 import {
   ConnectServerProviderDto,
+  OrderServerDto,
   ProviderOrganizationPathDto,
+  serverChoice,
   ServerOffersDto,
   serverOffersDto,
+  ServerOrderDto,
+  serverOrderDto,
+  ServerOrdersListDto,
   ServerProviderDto,
   serverProviderDto,
   ServerProviderPathDto,
@@ -36,7 +42,10 @@ const PROVIDERS = ':organizationId/server-providers';
 @ApiCookieAuth('session')
 @Controller('organizations')
 export class ServerProviderController {
-  constructor(private readonly providers: ConnectedProviders) {}
+  constructor(
+    private readonly providers: ConnectedProviders,
+    private readonly orders: ServerOrders,
+  ) {}
 
   @Get(PROVIDERS)
   @RequireTenant('node.manage', 'organization')
@@ -85,6 +94,46 @@ export class ServerProviderController {
     return serverOffersDto(
       await this.providers.offers(resourceContext(request), path.organizationId, path.providerId),
     );
+  }
+
+  /**
+   * Orders a server, once. A refusal of the provider is not an error: the order says why no server
+   * was created. When the answer was lost, the order stays `sending` until the server is found.
+   */
+  @Post(`${PROVIDERS}/:providerId/orders`)
+  @HttpCode(201)
+  @RequireTenant('billing.manage', 'organization')
+  @IdentityAttemptLimit('token')
+  @SessionHeaders()
+  @ApiCreatedResponse({ type: ServerOrderDto })
+  async orderServer(
+    @Req() request: IdentityRequest,
+    @Param() path: ServerProviderPathDto,
+    @Body() body: OrderServerDto,
+  ): Promise<ServerOrderDto> {
+    return serverOrderDto(
+      await this.orders.order(
+        resourceContext(request),
+        path.organizationId,
+        path.providerId,
+        serverChoice(body),
+        new Secret(body.password),
+        factorInput(body),
+      ),
+    );
+  }
+
+  /** The last orders of the organization, for the page that follows them. */
+  @Get(':organizationId/server-orders')
+  @RequireTenant('node.manage', 'organization')
+  @IdentityAttemptLimit('api')
+  @ApiOkResponse({ type: ServerOrdersListDto })
+  async listServerOrders(
+    @Req() request: IdentityRequest,
+    @Param() path: ProviderOrganizationPathDto,
+  ): Promise<ServerOrdersListDto> {
+    const items = await this.orders.list(resourceContext(request), path.organizationId);
+    return { items: items.map(serverOrderDto) };
   }
 
   /** Forgets the key. The servers ordered with it stay at the provider, and go on costing. */

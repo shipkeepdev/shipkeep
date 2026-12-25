@@ -37,6 +37,8 @@ GRANT SELECT,INSERT,UPDATE,DELETE ON volumes TO shipkeep_runtime;
 GRANT SELECT,INSERT,UPDATE,DELETE ON backup_targets TO shipkeep_runtime;
 -- The key of a provider of servers is replaced by another, and forgotten when an owner asks (ADR 0044).
 GRANT SELECT,INSERT,UPDATE,DELETE ON server_providers TO shipkeep_runtime;
+-- An order moves from state to state. It says what was bought, and goes with its organization only.
+GRANT SELECT,INSERT,UPDATE ON server_orders TO shipkeep_runtime;
 -- A backup is recorded and moves from state to state. Deleting one comes with retention (M5.2e).
 GRANT SELECT,INSERT,UPDATE ON backups TO shipkeep_runtime;
 -- A database's schedule is set, changed and removed by its own commands.

@@ -35,7 +35,7 @@ const error = (status: number, code: string) =>
 const server = (overrides: object = {}) => ({
   id: 42,
   labels: { 'shipkeep-order': ORDER },
-  public_net: { ipv4: { ip: '203.0.113.24' } },
+  public_net: { ipv4: { ip: '203.0.113.24' }, ipv6: { ip: '2001:db8:c17::/64' } },
   ...overrides,
 });
 
@@ -138,7 +138,7 @@ describe('an order', () => {
     );
     expect(await client.order(key, order)).toEqual({
       outcome: 'ordered',
-      server: { id: 42, orderId: ORDER, address: '203.0.113.24' },
+      server: { id: 42, orderId: ORDER, address: '203.0.113.24', network: '2001:db8:c17::/64' },
     });
     expect(calls).toHaveLength(1);
     expect(calls[0]).toMatchObject({ method: 'POST', path: '/v1/servers' });

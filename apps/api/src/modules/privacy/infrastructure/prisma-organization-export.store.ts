@@ -257,6 +257,22 @@ const READERS: Readonly<Record<ExportRecord, Reader>> = {
       createdAt: iso(row.createdAt),
       updatedAt: iso(row.updatedAt),
     })),
+  server_order: async (client, organizationId, after, limit) =>
+    (
+      await client.serverOrder.findMany({
+        where: { organizationId, ...after },
+        omit: { organizationId: true, keyVersion: true },
+        orderBy: { id: 'asc' },
+        take: limit,
+      })
+    ).map(({ type, ...row }) => ({
+      ...row,
+      // `type` is the kind of record, on every line of the export.
+      serverType: type,
+      serverId: row.serverId === null ? null : Number(row.serverId),
+      createdAt: iso(row.createdAt),
+      updatedAt: iso(row.updatedAt),
+    })),
   backup_schedule: async (client, organizationId, after, limit) =>
     (
       await client.backupSchedule.findMany({

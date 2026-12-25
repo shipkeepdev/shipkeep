@@ -26,6 +26,7 @@ import {
   type OperationHandler,
   OperationInProgress,
   type OperationRecovery,
+  OperationUnverifiable,
 } from './ports';
 
 /**
@@ -272,8 +273,12 @@ export class ExternalOperations {
       }
       // Stopped at its fence, by its deadline or its job's end: another attempt goes on from
       // there, whatever the operation's age. Only an outcome that stays unknowable past seven days
-      // ends it unverified.
-      if (!fence.inTime() || !overdue(operation, now)) throw error;
+      // ends it unverified, or one that the handler knows nobody can tell any more.
+      if (
+        !(error instanceof OperationUnverifiable) &&
+        (!fence.inTime() || !overdue(operation, now))
+      )
+        throw error;
       // Only a pending operation ends unverified: one that another attempt recorded meanwhile
       // completes with that attempt's result.
       await this.endUnverified(operation, handler, now, claim);

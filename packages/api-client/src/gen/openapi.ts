@@ -2472,6 +2472,22 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/v1/organizations/{organizationId}/server-orders": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get: operations["listServerOrders"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/v1/organizations/{organizationId}/server-pairings": {
         readonly parameters: {
             readonly query?: never;
@@ -2578,6 +2594,22 @@ export type paths = {
         readonly get: operations["listServerOffers"];
         readonly put?: never;
         readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/organizations/{organizationId}/server-providers/{providerId}/orders": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        readonly post: operations["orderServer"];
         readonly delete?: never;
         readonly options?: never;
         readonly head?: never;
@@ -4529,6 +4561,21 @@ export type components = {
             /** @default true */
             readonly tty: boolean;
         };
+        readonly OrderServerDto: {
+            readonly currency: string;
+            /** @description The price that was shown. The order is refused if it went up. */
+            readonly monthly: components["schemas"]["MonthlyPriceDto"];
+            /** @description The name of the server. */
+            readonly name: string;
+            /** Format: password */
+            readonly password: string;
+            readonly place: string;
+            /** @description Public keys the owner has at the provider, which open the server to them. */
+            readonly publicKeys: readonly number[];
+            readonly recovery?: string;
+            readonly totp?: string;
+            readonly type: string;
+        };
         readonly OrganizationAllowanceDto: {
             /** @description How many it may own: its own limit or the installation’s; null for none. */
             readonly limit: number | null;
@@ -5435,6 +5482,38 @@ export type components = {
             readonly places: readonly components["schemas"]["ServerPlaceDto"][];
             /** @description The public keys the owner has at the provider. */
             readonly publicKeys: readonly components["schemas"]["ProviderPublicKeyDto"][];
+        };
+        readonly ServerOrderDto: {
+            /** @description The public IPv4 address. */
+            readonly address: string | null;
+            /** @description The city of the place. */
+            readonly city: string;
+            /** Format: date-time */
+            readonly createdAt: string;
+            readonly currency: string;
+            /** Format: uuid */
+            readonly id: string;
+            readonly monthly: components["schemas"]["MonthlyPriceDto"];
+            readonly name: string;
+            /**
+             * Format: uuid
+             * @description The pairing that says where the installation is; null some time after its hour.
+             */
+            readonly pairingId: string | null;
+            readonly place: string;
+            readonly provider: components["schemas"]["ServerProviderName"];
+            /** @description Why no server was created: a code. */
+            readonly refusal: string | null;
+            /**
+             * @description sending: the answer of the provider is not known yet. unknown: it was lost, and the key that could tell is gone.
+             * @enum {string}
+             */
+            readonly state: "sending" | "created" | "refused" | "unknown";
+            readonly type: string;
+        };
+        readonly ServerOrdersListDto: {
+            /** @description The newest first, twenty at most. */
+            readonly items: readonly components["schemas"]["ServerOrderDto"][];
         };
         readonly ServerPairingDto: {
             readonly attemptsLeft: number;
@@ -10304,6 +10383,27 @@ export interface operations {
             };
         };
     };
+    readonly listServerOrders: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly organizationId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ServerOrdersListDto"];
+                };
+            };
+        };
+    };
     readonly openServerPairing: {
         readonly parameters: {
             readonly query?: never;
@@ -10500,6 +10600,37 @@ export interface operations {
                 };
                 content: {
                     readonly "application/json": components["schemas"]["ServerOffersDto"];
+                };
+            };
+        };
+    };
+    readonly orderServer: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header: {
+                /** @description Exact API origin. */
+                readonly Origin: string;
+                /** @description Session-bound CSRF proof. */
+                readonly "X-Shipkeep-CSRF": string;
+            };
+            readonly path: {
+                readonly organizationId: string;
+                readonly providerId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["OrderServerDto"];
+            };
+        };
+        readonly responses: {
+            readonly 201: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ServerOrderDto"];
                 };
             };
         };

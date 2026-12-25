@@ -9578,6 +9578,115 @@
         ]
       }
     },
+    "/api/v1/organizations/{organizationId}/server-providers/{providerId}/orders": {
+      "post": {
+        "operationId": "orderServer",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "providerId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "description": "Exact API origin.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Shipkeep-CSRF",
+            "in": "header",
+            "description": "Session-bound CSRF proof.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrderServerDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerOrderDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "providers"
+        ]
+      }
+    },
+    "/api/v1/organizations/{organizationId}/server-orders": {
+      "get": {
+        "operationId": "listServerOrders",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerOrdersListDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "providers"
+        ]
+      }
+    },
     "/api/v1/organizations/{organizationId}/server-providers/{providerId}/remove": {
       "post": {
         "operationId": "removeServerProvider",
@@ -19657,13 +19766,15 @@
         "type": "object",
         "properties": {
           "net": {
-            "type": "number",
+            "type": "integer",
             "minimum": 0,
+            "maximum": 1000000000,
             "description": "Without tax, in hundredths of the currency."
           },
           "gross": {
-            "type": "number",
+            "type": "integer",
             "minimum": 0,
+            "maximum": 1000000000,
             "description": "With tax, in hundredths of the currency."
           }
         },
@@ -19776,6 +19887,173 @@
           "places",
           "offers",
           "publicKeys"
+        ]
+      },
+      "OrderServerDto": {
+        "type": "object",
+        "properties": {
+          "password": {
+            "type": "string",
+            "minLength": 15,
+            "maxLength": 128,
+            "writeOnly": true,
+            "format": "password"
+          },
+          "totp": {
+            "type": "string",
+            "pattern": "^[0-9]{6}$",
+            "writeOnly": true
+          },
+          "recovery": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{32}$",
+            "writeOnly": true
+          },
+          "name": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 40,
+            "description": "The name of the server."
+          },
+          "type": {
+            "type": "string",
+            "maxLength": 63
+          },
+          "place": {
+            "type": "string",
+            "maxLength": 63
+          },
+          "currency": {
+            "type": "string",
+            "pattern": "^[A-Z]{3}$"
+          },
+          "monthly": {
+            "description": "The price that was shown. The order is refused if it went up.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MonthlyPriceDto"
+              }
+            ]
+          },
+          "publicKeys": {
+            "maxItems": 20,
+            "description": "Public keys the owner has at the provider, which open the server to them.",
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          }
+        },
+        "required": [
+          "password",
+          "name",
+          "type",
+          "place",
+          "currency",
+          "monthly",
+          "publicKeys"
+        ]
+      },
+      "ServerOrderDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "provider": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ServerProviderName"
+              }
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "place": {
+            "type": "string"
+          },
+          "city": {
+            "type": "string",
+            "description": "The city of the place."
+          },
+          "currency": {
+            "type": "string",
+            "pattern": "^[A-Z]{3}$"
+          },
+          "monthly": {
+            "$ref": "#/components/schemas/MonthlyPriceDto"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "sending",
+              "created",
+              "refused",
+              "unknown"
+            ],
+            "description": "sending: the answer of the provider is not known yet. unknown: it was lost, and the key that could tell is gone."
+          },
+          "refusal": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why no server was created: a code."
+          },
+          "address": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The public IPv4 address."
+          },
+          "pairingId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The pairing that says where the installation is; null some time after its hour."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "provider",
+          "name",
+          "type",
+          "place",
+          "city",
+          "currency",
+          "monthly",
+          "state",
+          "refusal",
+          "address",
+          "pairingId",
+          "createdAt"
+        ]
+      },
+      "ServerOrdersListDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "description": "The newest first, twenty at most.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ServerOrderDto"
+            }
+          }
+        },
+        "required": [
+          "items"
         ]
       },
       "DatabaseUpdateDto": {

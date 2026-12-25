@@ -1,4 +1,4 @@
-import { isIPv4 } from 'node:net';
+import { isIPv4, isIPv6 } from 'node:net';
 
 import {
   type Catalogue,
@@ -28,8 +28,10 @@ export interface OrderedServer {
   readonly id: number;
   /** The order it carries as a label, if it carries one. */
   readonly orderId: string | null;
-  /** Its public address, as the provider gives it. Null until it has one. */
+  /** Its public IPv4 address, as the provider gives it. Null without one. */
   readonly address: string | null;
+  /** The IPv6 network that is its own, as the provider gives it. Null without one. */
+  readonly network: string | null;
 }
 
 /** What a page of a list holds, and the number of the next one. */
@@ -82,11 +84,14 @@ export function orderedServerOf(raw: unknown): OrderedServer | undefined {
   const id = identifier(server?.['id']);
   if (id === undefined) return undefined;
   const order = record(server?.['labels'])?.[ORDER_LABEL];
-  const address = record(record(server?.['public_net'])?.['ipv4'])?.['ip'];
+  const net = record(server?.['public_net']);
+  const address = record(net?.['ipv4'])?.['ip'];
+  const network = record(net?.['ipv6'])?.['ip'];
   return {
     id,
     orderId: typeof order === 'string' ? order : null,
     address: typeof address === 'string' && isIPv4(address) ? address : null,
+    network: typeof network === 'string' && isNetwork(network) ? network : null,
   };
 }
 
@@ -196,6 +201,11 @@ function sells(offers: readonly ServerOffer[], place: string): boolean {
 
 function isName(value: unknown): value is string {
   return typeof value === 'string' && value.length <= 63 && NAME.test(value);
+}
+
+function isNetwork(value: string): boolean {
+  const [address, prefix] = value.split('/');
+  return isIPv6(address) && prefix === '64';
 }
 
 function isSize(value: unknown): value is number {

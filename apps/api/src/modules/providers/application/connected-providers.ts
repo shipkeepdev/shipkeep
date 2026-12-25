@@ -95,23 +95,27 @@ export class ConnectedProviders {
     organizationId: string,
     id: string,
   ): Promise<ProviderOffers> {
-    const { provider, key } = await this.scoped(
-      context,
-      'billing.manage',
-      organizationId,
-      async () => {
-        const connected = await this.store.find(organizationId, id);
-        const stored = connected && (await this.store.key(organizationId, id));
-        if (!stored) throw new NotFoundError('resource');
-        return { provider: connected.provider, key: stored };
-      },
-    );
-    const client = this.clients[provider];
+    const { connected, key } = await this.forOrders(context, organizationId, id);
+    const client = this.clients[connected.provider];
     const [catalogue, publicKeys] = await Promise.all([
       client.catalogue(key),
       client.publicKeys(key),
     ]);
     return { catalogue, publicKeys };
+  }
+
+  /** The provider and its key, for whoever may spend the owner's money. */
+  forOrders(
+    context: SecurityContext,
+    organizationId: string,
+    id: string,
+  ): Promise<{ readonly connected: ConnectedProvider; readonly key: Secret }> {
+    return this.scoped(context, 'billing.manage', organizationId, async () => {
+      const connected = await this.store.find(organizationId, id);
+      const key = connected && (await this.store.key(organizationId, id));
+      if (!key) throw new NotFoundError('resource');
+      return { connected, key };
+    });
   }
 
   private scoped<T>(

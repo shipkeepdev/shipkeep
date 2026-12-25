@@ -72,7 +72,8 @@ model Organization {
   nodes                Node[]
   joinTokens           JoinToken[]
   serverPairings       ServerPairing[]
-  serverProviders ServerProvider[]
+  serverProviders      ServerProvider[]
+  serverOrders         ServerOrder[]
   pairingCandidates    PairingCandidate[]
   confirmations        ConfirmationToken[]
   registries           RegistryCredential[]
@@ -373,9 +374,42 @@ model ServerProvider {
   createdAt      DateTime     @map("created_at") @db.Timestamptz(6)
   updatedAt      DateTime     @map("updated_at") @db.Timestamptz(6)
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  orders         ServerOrder[]
 
   @@unique([organizationId, provider])
   @@map("server_providers")
+}
+
+/// A server ordered at a provider, sent once (ADR 0044). Row security.
+model ServerOrder {
+  id             String          @id @db.Uuid
+  organizationId String          @map("organization_id") @db.Uuid
+  /// hetzner
+  provider       String          @db.VarChar(16)
+  providerId     String?         @map("provider_id") @db.Uuid
+  keyVersion     Int             @map("key_version")
+  pairingId      String?         @unique @map("pairing_id") @db.Uuid
+  name           String          @db.VarChar(40)
+  type           String          @db.VarChar(63)
+  place          String          @db.VarChar(63)
+  /// The name of its place, as the provider wrote it
+  city           String          @db.VarChar(60)
+  currency       String          @db.Char(3)
+  monthlyNet     Int             @map("monthly_net")
+  monthlyGross   Int             @map("monthly_gross")
+  /// sending, created, refused or unknown
+  state          String          @db.VarChar(16)
+  refusal        String?         @db.VarChar(64)
+  serverId       BigInt?         @map("server_id")
+  address        String?         @db.VarChar(45)
+  createdAt      DateTime        @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime        @map("updated_at") @db.Timestamptz(6)
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  key            ServerProvider? @relation(fields: [providerId], references: [id], onDelete: SetNull, onUpdate: Restrict)
+  pairing        ServerPairing?  @relation(fields: [pairingId], references: [id], onDelete: SetNull, onUpdate: Restrict)
+
+  @@index([organizationId, createdAt(sort: Desc)])
+  @@map("server_orders")
 }
 
 /// An administrator's request to add a server (ADR 0043): the command carries its reference.
@@ -393,6 +427,7 @@ model ServerPairing {
   orderedAddresses String[]           @default([]) @map("ordered_addresses") @db.VarChar(49)
   organization     Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: Restrict)
   candidates       PairingCandidate[]
+  order            ServerOrder?
 
   @@unique([organizationId, id])
   @@index([organizationId, expiresAt])
