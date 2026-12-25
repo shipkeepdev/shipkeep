@@ -84,8 +84,8 @@ export class ServerOrdersApi extends WorkspaceApi {
     ).items;
   }
   /**
-   * The order that a server came from, while its provider bills it. One that was connected by hand is
-   * known by its address only.
+   * The order that a server came from, while its provider bills it. One that enrolled from another
+   * address, as through a proxy, is known by those declared for it.
    */
   async orderOf(
     organizationId: string,

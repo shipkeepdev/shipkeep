@@ -170,7 +170,7 @@ describe('the card that follows an order', () => {
 describe('the orders that the list of servers does not show', () => {
   const now = Date.parse(ORDER.createdAt) + 60_000;
   const said = (order: Partial<typeof ORDER>, addresses: string[] = [], at = now) =>
-    openOrder({ ...ORDER, ...order }, [{ publicAddresses: addresses }], at);
+    openOrder({ ...ORDER, ...order }, [{ id: 'listed', publicAddresses: addresses }], at);
 
   it('names those that cost, or may', () => {
     expect(said({ state: 'sending' })).toBe('Waiting for the answer of Hetzner');
@@ -185,6 +185,9 @@ describe('the orders that the list of servers does not show', () => {
   it('leaves out those that are listed, gone, or that nothing here can change', () => {
     expect(said({ nodeId: 'n1' })).toBeNull();
     expect(said({}, ['203.0.113.24'])).toBeNull();
+    const refused = { deletion: 'refused', deletionRefusal: 'provider_server_connected' } as const;
+    expect(said({ ...refused, nodeId: 'listed' })).toBeNull();
+    expect(said({ ...refused, nodeId: 'removed' })).toBe('Hetzner did not delete it');
     expect(said({ state: 'refused' })).toBeNull();
     expect(said({ deletion: 'done' })).toBeNull();
     expect(said({ deletion: 'refused', deletionRefusal: 'provider_unanswered' })).toBeNull();

@@ -334,7 +334,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 /** What the servers page still says of an order whose server is not in its list, or null. */
 export function openOrder(
   { state, deletion, deletionRefusal, nodeId, address, createdAt }: ServerOrder,
-  nodes: readonly Pick<FleetNode, 'publicAddresses'>[],
+  nodes: readonly Pick<FleetNode, 'id' | 'publicAddresses'>[],
   now: number,
 ): string | null {
   if (state === 'sending') return 'Waiting for the answer of Hetzner';
@@ -343,8 +343,13 @@ export function openOrder(
     return now - Date.parse(createdAt) < DAY_MS ? 'Hetzner never answered this order' : null;
   if (state === 'refused' || deletion === 'done') return null;
   if (deletion === 'sending') return 'Waiting for Hetzner to delete it';
-  // Connected by hand: it is in the list.
-  if (address && nodes.some(({ publicAddresses }) => publicAddresses.includes(address)))
+  // In the list, as what the order became or under its address.
+  if (
+    nodes.some(
+      ({ id, publicAddresses }) =>
+        id === nodeId || (address !== null && publicAddresses.includes(address)),
+    )
+  )
     return null;
   if (deletion === 'refused')
     return UNKNOWN.has(deletionRefusal) ? null : 'Hetzner did not delete it';
