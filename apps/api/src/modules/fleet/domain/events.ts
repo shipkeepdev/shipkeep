@@ -108,14 +108,16 @@ export function serverPairingProgressed(input: {
   return pairingEvent('progressed', { ...input, actor: SYSTEM_ACTOR }, { serverId, step, stopped });
 }
 
+export type PairingEnd = 'refused' | 'wrong_codes' | 'not_created' | 'deleted';
+
 /**
  * A pairing ended without a server: refused by an administrator, by too many wrong codes, or because
- * the server it was for was not created (ADR 0044).
+ * the server it was for was not created, or is deleted at its provider (ADR 0044).
  */
 export function serverPairingEnded(input: {
   organizationId: string;
   pairingId: string;
-  reason: 'refused' | 'wrong_codes' | 'not_created';
+  reason: PairingEnd;
   actor: Actor;
 }): DomainEvent {
   return pairingEvent('ended', input, { reason: input.reason });

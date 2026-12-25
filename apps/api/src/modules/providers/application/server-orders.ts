@@ -62,12 +62,16 @@ export class ServerOrders {
     private readonly events: DomainEventBus,
   ) {}
 
-  /** For whoever adds servers: what was ordered, and what became of it. */
-  list(context: SecurityContext, organizationId: string): Promise<readonly ServerOrderRecord[]> {
+  /** For whoever adds servers: what was ordered, and what became of it; for one server, its order. */
+  list(
+    context: SecurityContext,
+    organizationId: string,
+    nodeId?: string,
+  ): Promise<readonly ServerOrderRecord[]> {
     return this.accounts.run(context, async () => {
       await this.access.require(context.userId, 'node.manage', { organizationId });
       return this.transaction.runTenant(organizationId, () =>
-        this.orders.list(organizationId, SHOWN_ORDERS),
+        this.orders.list(organizationId, SHOWN_ORDERS, nodeId),
       );
     });
   }
@@ -127,6 +131,9 @@ export class ServerOrders {
             refusal: null,
             serverId: null,
             address: null,
+            nodeId: null,
+            deletion: null,
+            deletionRefusal: null,
             createdAt: now,
             updatedAt: now,
           });

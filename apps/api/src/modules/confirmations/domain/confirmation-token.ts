@@ -50,6 +50,9 @@ export const CONFIRMABLE_ACTIONS = {
   'github_app.replace': { permission: 'integration.manage', scope: 'organization' },
   // The same App, removed with its key and its installations (ADR 0042).
   'github_app.remove': { permission: 'integration.manage', scope: 'organization' },
+  // A server at its provider, with its data (ADR 0044): the target is the order Shipkeep placed for
+  // it, the name typed the server's. Owners only, as the order; checked by the control plane only.
+  'provider_server.delete': { permission: 'billing.manage', scope: 'organization' },
   // The organization itself (ADR 0037, section 8): the target is its id, the name typed its slug.
   // Owners only; checked by the control plane only.
   'organization.delete': { permission: 'organization.delete', scope: 'organization' },

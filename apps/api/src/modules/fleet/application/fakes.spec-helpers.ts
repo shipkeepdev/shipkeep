@@ -114,6 +114,16 @@ export class MemoryNodeStore implements NodeStore {
       this.nodes.find((n) => n.organizationId === organizationId && n.name === name),
     );
   }
+  findByAddress(organizationId: string, address: string): Promise<NodeRecord | undefined> {
+    return Promise.resolve(
+      this.nodes.find(
+        (node) =>
+          node.organizationId === organizationId &&
+          node.status !== 'removed' &&
+          node.publicAddresses.includes(address),
+      ),
+    );
+  }
   findById(organizationId: string, id: string): Promise<NodeRecord | undefined> {
     return Promise.resolve(
       this.nodes.find((node) => node.organizationId === organizationId && node.id === id),

@@ -179,6 +179,8 @@ export interface WireGuardStore {
 export interface NodeStore {
   insert(node: NodeRecord): Promise<void>;
   findByName(organizationId: string, name: string): Promise<NodeRecord | undefined>;
+  /** A server of the organization with this public address, removed ones left out. */
+  findByAddress(organizationId: string, address: string): Promise<NodeRecord | undefined>;
   insertCertificate(certificate: NodeCertificateRecord): Promise<void>;
   /** Run under `runTenant(organizationId)`. */
   findById(organizationId: string, id: string): Promise<NodeRecord | undefined>;

@@ -18,6 +18,8 @@ import {
   type FleetTransaction,
   INSTALLER_SOURCE,
   type InstallerSource,
+  NODE_STORE,
+  type NodeStore,
   SERVER_PAIRING_STORE,
   type ServerPairingStore,
 } from './ports';
@@ -31,6 +33,14 @@ export interface AwaitedServer {
   readonly firstBoot: string;
 }
 
+/** An ordered server, as the fleet may know it. */
+export interface OrderedMachine {
+  /** The server it became here, once it joined. */
+  readonly nodeId: string | null;
+  readonly pairingId: string | null;
+  readonly address: string | null;
+}
+
 /**
  * What the order of a server needs of the fleet (ADR 0044): a pairing whose server is accepted by
  * the address its provider gave it, without a code. Each call joins the transaction of the order,
@@ -40,6 +50,7 @@ export interface AwaitedServer {
 export class OrderedServers {
   constructor(
     @Inject(SERVER_PAIRING_STORE) private readonly pairings: ServerPairingStore,
+    @Inject(NODE_STORE) private readonly nodes: NodeStore,
     @Inject(FLEET_TRANSACTION) private readonly transaction: FleetTransaction,
     @Inject(INSTALLER_SOURCE) private readonly installer: InstallerSource,
     @Inject(CERTIFICATE_AUTHORITY) private readonly ca: CertificateAuthority,
@@ -121,6 +132,44 @@ export class OrderedServers {
           actor: SYSTEM_ACTOR,
         }),
       ]);
+    });
+  }
+
+  /**
+   * Lets go of a server about to be deleted at its provider. One that is still in Shipkeep is
+   * refused: its applications and their data are there. One that was still to join never will.
+   */
+  letGo(
+    organizationId: string,
+    machine: OrderedMachine,
+    actor: Actor,
+    now = new Date(),
+  ): Promise<void> {
+    return this.transaction.runTenant(organizationId, async () => {
+      await this.assertGone(organizationId, machine);
+      const { nodeId, pairingId } = machine;
+      if (nodeId || !pairingId) return;
+      const pairing = await this.pairings.lock(organizationId, pairingId);
+      if (pairing) await this.lifecycle.end(pairing, 'deleted', actor, now);
+    });
+  }
+
+  /** Refuses while the server is in Shipkeep, as what the order became or by its address. */
+  assertGone(organizationId: string, { nodeId, address }: OrderedMachine): Promise<void> {
+    return this.transaction.runTenant(organizationId, async () => {
+      const joined = nodeId ? await this.nodes.findById(organizationId, nodeId) : undefined;
+      const node =
+        joined && joined.status !== 'removed'
+          ? joined
+          : address
+            ? await this.nodes.findByAddress(organizationId, address)
+            : undefined;
+      if (node)
+        throw new ConflictError(
+          'provider_server_connected',
+          `${node.name} is still connected to Shipkeep, with what runs on it. Remove it here first.`,
+          { name: node.name },
+        );
     });
   }
 }

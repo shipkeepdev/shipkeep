@@ -6,20 +6,14 @@ import { Client } from 'pg';
 
 import { PrismaUnitOfWork } from '../../platform/prisma/prisma-unit-of-work';
 import { auditLog } from '../../testing/audit-log';
+import { MemoryHetzner } from '../../testing/memory-hetzner';
 import { type TenantActor, tenantHttpFixture } from '../../testing/tenant-http';
 import { PairingRequests } from '../fleet/application/pairing-requests';
 import { INSTALLER_SOURCE } from '../fleet/application/ports';
 import { ExternalOperations } from '../operations/application/external-operations';
 
-import {
-  type OrderResult,
-  SERVER_PROVIDER_CLIENTS,
-  type ServerOrder,
-  type ServerProvider,
-} from './application/ports';
+import { SERVER_PROVIDER_CLIENTS } from './application/ports';
 import { ServerOrders } from './application/server-orders';
-import type { OrderedServer } from './domain/hetzner-api';
-import { refusal } from './domain/refusal';
 
 const FAKE_KEY = `fake${'A'.repeat(56)}1111`;
 const OTHER_KEY = `fake${'B'.repeat(56)}2222`;
@@ -34,73 +28,6 @@ const facts = {
   diskTotalBytes: 80_000_000_000,
 };
 
-/** Hetzner, as the orders see it; its client has its own spec. */
-class FakeHetzner implements ServerProvider {
-  /** What was bought, by the label it carries. */
-  readonly servers = new Map<string, OrderedServer>();
-  readonly sent: ServerOrder[] = [];
-  readonly held: boolean[] = [];
-  inTransaction: () => boolean = () => false;
-  answer: 'created' | 'refused' | 'lost' | 'lost, and created' = 'created';
-  monthly = { net: 899, gross: 1070 };
-  available = true;
-  down = false;
-  forgotten = false;
-
-  private asked<T>(value: T): Promise<T> {
-    this.held.push(this.inTransaction());
-    if (this.down) return Promise.reject(new ServiceUnavailableException());
-    return this.forgotten ? Promise.reject(refusal('key_unknown')) : Promise.resolve(value);
-  }
-  tryKey() {
-    return this.asked(undefined);
-  }
-  catalogue() {
-    return this.asked({
-      currency: 'EUR',
-      places: [{ id: 'nbg1', city: 'Nuremberg', country: 'DE' }],
-      offers: [
-        {
-          type: 'cx33',
-          place: 'nbg1',
-          processors: 4,
-          dedicated: false,
-          architecture: 'x86' as const,
-          memoryGb: 8,
-          diskGb: 80,
-          monthly: this.monthly,
-          available: this.available,
-        },
-      ],
-    });
-  }
-  publicKeys() {
-    return this.asked([]);
-  }
-  async order(key: Secret, order: ServerOrder): Promise<OrderResult> {
-    await this.asked(key);
-    this.sent.push(order);
-    if (this.answer === 'refused') return { outcome: 'refused', reason: 'limit_reached' };
-    if (this.answer !== 'lost')
-      this.servers.set(order.id, {
-        id: 42 + this.servers.size,
-        orderId: order.id,
-        address: '8.8.8.8',
-        network: '2a01:4f8:c17::/64',
-      });
-    const server = this.servers.get(order.id);
-    return this.answer === 'created' && server
-      ? { outcome: 'ordered', server }
-      : { outcome: 'unknown' };
-  }
-  findOrdered(_key: Secret, orderId: string) {
-    return this.asked(this.answer === 'lost, and created' ? undefined : this.servers.get(orderId));
-  }
-  remove(): never {
-    throw new Error('nothing is deleted here');
-  }
-}
-
 interface Order {
   id: string;
   name: string;
@@ -112,7 +39,7 @@ interface Order {
 
 /** ADR 0044: an order over HTTP, with PostgreSQL and the restricted runtime role. */
 describe('ordering a server over HTTP', () => {
-  const hetzner = new FakeHetzner();
+  const hetzner = new MemoryHetzner();
   const publicUrl = process.env['API_PUBLIC_URL'];
   let fixture: Awaited<ReturnType<typeof tenantHttpFixture>>;
   let app: INestApplication;
@@ -204,15 +131,7 @@ describe('ordering a server over HTTP', () => {
     await admin.query('DELETE FROM server_orders');
     await admin.query('DELETE FROM server_providers');
     await fixture.prisma.identityThrottle.deleteMany();
-    Object.assign(hetzner, {
-      answer: 'created',
-      monthly: { net: 899, gross: 1070 },
-      available: true,
-      down: false,
-      forgotten: false,
-    });
-    hetzner.sent.length = 0;
-    hetzner.servers.clear();
+    hetzner.reset();
     provider = await connect(FAKE_KEY);
   });
 
@@ -231,6 +150,9 @@ describe('ordering a server over HTTP', () => {
       refusal: null,
       address: '8.8.8.8',
       pairingId: expect.any(String) as string,
+      nodeId: null,
+      deletion: null,
+      deletionRefusal: null,
       createdAt: expect.any(String) as string,
     });
     expect(await listed(placed.id)).toEqual(placed);

@@ -9663,6 +9663,16 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "name": "nodeId",
+            "required": false,
+            "in": "query",
+            "description": "Only the order this server came from, removed or not.",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -9672,6 +9682,79 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ServerOrdersListDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "providers"
+        ]
+      }
+    },
+    "/api/v1/organizations/{organizationId}/server-orders/{orderId}/delete-server": {
+      "post": {
+        "operationId": "deleteOrderedServer",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "orderId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "description": "Exact API origin.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Shipkeep-CSRF",
+            "in": "header",
+            "description": "Session-bound CSRF proof.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteOrderedServerDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerOrderDto"
                 }
               }
             }
@@ -14500,6 +14583,7 @@
               "backup_target.delete",
               "github_app.replace",
               "github_app.remove",
+              "provider_server.delete",
               "organization.delete"
             ]
           },
@@ -20020,6 +20104,34 @@
             "format": "uuid",
             "description": "The pairing that says where the installation is; null some time after its hour."
           },
+          "nodeId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The server it became, once it joined. It may have been removed since."
+          },
+          "deletion": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "sending",
+              "done",
+              "refused",
+              null
+            ],
+            "description": "Its deletion at the provider, once an owner asked. sending: asked until the provider answers. refused: it is still there, or nobody can tell."
+          },
+          "deletionRefusal": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it was not deleted: a code."
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -20038,6 +20150,9 @@
           "refusal",
           "address",
           "pairingId",
+          "nodeId",
+          "deletion",
+          "deletionRefusal",
           "createdAt"
         ]
       },
@@ -20054,6 +20169,19 @@
         },
         "required": [
           "items"
+        ]
+      },
+      "DeleteOrderedServerDto": {
+        "type": "object",
+        "properties": {
+          "confirmation": {
+            "type": "string",
+            "maxLength": 2048,
+            "description": "Confirmation token for `provider_server.delete` on this order (SPEC 3.6)."
+          }
+        },
+        "required": [
+          "confirmation"
         ]
       },
       "DatabaseUpdateDto": {

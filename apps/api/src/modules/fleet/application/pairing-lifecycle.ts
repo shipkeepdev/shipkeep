@@ -4,7 +4,12 @@ import { v7 as uuidv7 } from 'uuid';
 
 import { DomainEventBus } from '../../../platform/events/domain-event-bus';
 import { OrganizationQuotas } from '../../quotas/application/organization-quotas';
-import { serverPairingConfirmed, serverPairingOpened } from '../domain/events';
+import {
+  type PairingEnd,
+  serverPairingConfirmed,
+  serverPairingEnded,
+  serverPairingOpened,
+} from '../domain/events';
 import { hashJoinToken as hashOf, JOIN_TOKEN_TTL_MS } from '../domain/join-token';
 import {
   cameFrom,
@@ -18,6 +23,8 @@ import {
 import {
   CERTIFICATE_AUTHORITY,
   type CertificateAuthority,
+  JOIN_TOKEN_STORE,
+  type JoinTokenStore,
   NODE_STORE,
   type NodeStore,
   SERVER_PAIRING_STORE,
@@ -47,6 +54,7 @@ export class PairingLifecycle {
   constructor(
     @Inject(SERVER_PAIRING_STORE) private readonly pairings: ServerPairingStore,
     @Inject(NODE_STORE) private readonly nodes: NodeStore,
+    @Inject(JOIN_TOKEN_STORE) private readonly tokens: JoinTokenStore,
     @Inject(CERTIFICATE_AUTHORITY) private readonly ca: CertificateAuthority,
     private readonly quotas: OrganizationQuotas,
     private readonly events: DomainEventBus,
@@ -138,6 +146,24 @@ export class PairingLifecycle {
     } catch (error: unknown) {
       if (!isDomainError(error)) throw error;
     }
+  }
+
+  /**
+   * Refuses every server of a pairing and ends it, under its lock. One that was accepted is refused
+   * too, until it joins: its join token ends with it.
+   */
+  async end(pairing: ServerPairing, reason: PairingEnd, actor: Actor, now: Date): Promise<void> {
+    const { organizationId, id: pairingId } = pairing;
+    for (const { joinTokenId, name } of await this.pairings.candidates(organizationId, pairingId))
+      // The token it was given would still let it in for its fifteen minutes.
+      if (joinTokenId && !(await this.tokens.revoke(organizationId, joinTokenId)))
+        throw new ConflictError(
+          'pairing_joined',
+          `${name ?? 'This server'} has already joined. Remove it from its own page.`,
+        );
+    if (pairing.state === 'ended' || pairing.expiresAt.getTime() <= now.getTime()) return;
+    await this.pairings.end(organizationId, pairingId);
+    await this.events.publish([serverPairingEnded({ organizationId, pairingId, reason, actor })]);
   }
 
   /** Of two requests at once for one name, one gets it: the names are held until the end. */

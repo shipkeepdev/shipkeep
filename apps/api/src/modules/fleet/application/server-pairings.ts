@@ -24,8 +24,6 @@ import { type AcceptedServer, type OpenedPairing, PairingLifecycle } from './pai
 import {
   FLEET_TRANSACTION,
   type FleetTransaction,
-  JOIN_TOKEN_STORE,
-  type JoinTokenStore,
   SERVER_PAIRING_STORE,
   type ServerPairingStore,
 } from './ports';
@@ -68,7 +66,6 @@ const closed = (): ConflictError =>
 export class ServerPairings {
   constructor(
     @Inject(SERVER_PAIRING_STORE) private readonly pairings: ServerPairingStore,
-    @Inject(JOIN_TOKEN_STORE) private readonly tokens: JoinTokenStore,
     @Inject(FLEET_TRANSACTION) private readonly transaction: FleetTransaction,
     private readonly lifecycle: PairingLifecycle,
     private readonly accounts: AccountMutationAuthority,
@@ -169,21 +166,7 @@ export class ServerPairings {
     return this.managed(context, organizationId, async () => {
       const pairing = await this.pairings.lock(organizationId, pairingId);
       if (!pairing) throw new NotFoundError('resource');
-      for (const server of await this.pairings.candidates(organizationId, pairingId)) {
-        const { joinTokenId, name } = server;
-        // The token it was given would still let it in for its fifteen minutes.
-        if (joinTokenId && !(await this.tokens.revoke(organizationId, joinTokenId)))
-          throw new ConflictError(
-            'pairing_joined',
-            `${name ?? 'This server'} has already joined. Remove it from its own page.`,
-          );
-      }
-      if (pairing.state === 'ended' || pairing.expiresAt.getTime() <= now.getTime()) return;
-      await this.pairings.end(organizationId, pairingId);
-      const actor = resourceActor(context);
-      await this.events.publish([
-        serverPairingEnded({ organizationId, pairingId, reason: 'refused', actor }),
-      ]);
+      await this.lifecycle.end(pairing, 'refused', resourceActor(context), now);
     });
   }
 

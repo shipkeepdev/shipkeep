@@ -10,6 +10,14 @@ import type { ServerProviderName } from './server-provider';
  */
 export type ServerOrderState = 'sending' | 'created' | 'refused' | 'unknown';
 
+/**
+ * Where the deletion of an ordered server stands, at its provider:
+ * - `sending`: confirmed, and the provider's answer is not known;
+ * - `done`: it exists no more;
+ * - `refused`: it was left alone, or nobody can tell. It may be asked again.
+ */
+export type ServerDeletionState = 'sending' | 'done' | 'refused';
+
 export interface ServerOrderRecord {
   /** The label its server carries at the provider. */
   readonly id: string;
@@ -34,11 +42,17 @@ export interface ServerOrderRecord {
   /** The server's identifier at the provider. */
   readonly serverId: number | null;
   readonly address: string | null;
+  /** The server it became here, once it joined; that one may have been removed since. */
+  readonly nodeId: string | null;
+  /** Null while nobody asked to delete it at its provider. */
+  readonly deletion: ServerDeletionState | null;
+  /** Why it was not deleted, by its code. */
+  readonly deletionRefusal: string | null;
   readonly createdAt: Date;
   readonly updatedAt: Date;
 }
 
-/** What the operation of an order keeps (ADR 0036): never the key, the script nor its reference. */
+/** What the operations of an order keep (ADR 0036): never the key, the script nor its reference. */
 export interface ServerOrderIntent {
   readonly orderId: string;
 }
@@ -48,6 +62,12 @@ export interface ServerOrderResult {
   readonly serverId: number;
   readonly address: string | null;
   readonly network: string | null;
+}
+
+/** A server that is gone from its provider. */
+export interface ServerDeletionResult {
+  /** False when it had been deleted already, by somebody else or by an attempt that lost its answer. */
+  readonly found: boolean;
 }
 
 /**
@@ -69,6 +89,11 @@ export function serverOrderResult(value: unknown): ServerOrderResult | undefined
     return undefined;
   if (!optionalText(address) || !optionalText(network)) return undefined;
   return { serverId, address, network };
+}
+
+export function serverDeletionResult(value: unknown): ServerDeletionResult | undefined {
+  const { found } = fields(value);
+  return typeof found === 'boolean' ? { found } : undefined;
 }
 
 function fields(value: unknown): Readonly<Record<string, unknown>> {

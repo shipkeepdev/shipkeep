@@ -1,4 +1,4 @@
-import { serverOrderIntent, serverOrderResult } from './server-order';
+import { serverDeletionResult, serverOrderIntent, serverOrderResult } from './server-order';
 
 describe('what the operation of an order keeps', () => {
   const orderId = '0193f0a0-0000-7000-8000-000000000001';
@@ -25,5 +25,11 @@ describe('what the operation of an order keeps', () => {
       { ...server, network: 'x'.repeat(50) },
     ])
       expect(serverOrderResult(other)).toBeUndefined();
+  });
+
+  it('is whether the server to delete was still there', () => {
+    expect(serverDeletionResult({ found: false, serverId: 42 })).toEqual({ found: false });
+    for (const other of [null, {}, { found: 'true' }])
+      expect(serverDeletionResult(other)).toBeUndefined();
   });
 });

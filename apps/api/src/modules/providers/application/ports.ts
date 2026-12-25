@@ -29,6 +29,12 @@ export type OrderResult =
   | { readonly outcome: 'unknown' };
 
 /**
+ * What became of a server to delete. `absent`: the key shows none with this identifier, because it is
+ * deleted or in another project. `not_ours`: it does not carry the label of the order, and was left alone.
+ */
+export type Removal = 'deleted' | 'absent' | 'not_ours';
+
+/**
  * A provider of servers, by its API and with an organization's key (ADR 0044). Except where it says
  * otherwise, a call throws when the provider refuses it or cannot be reached.
  */
@@ -41,11 +47,8 @@ export interface ServerProvider {
   order(key: Secret, order: ServerOrder): Promise<OrderResult>;
   /** The server that carries this order as its label, if there is one. */
   findOrdered(key: Secret, orderId: string): Promise<OrderedServer | undefined>;
-  /**
-   * Deletes the server of an order, found by both identifiers. False when there is none: deleted
-   * already, or a server that Shipkeep did not order.
-   */
-  remove(key: Secret, serverId: number, orderId: string): Promise<boolean>;
+  /** Deletes the server of an order, found by both identifiers. */
+  remove(key: Secret, serverId: number, orderId: string): Promise<Removal>;
 }
 
 /** The adapter of each provider. */
@@ -62,6 +65,11 @@ export const CONNECTED_PROVIDER_STORE = Symbol('ConnectedProviderStore');
 export interface ConnectedProviderStore {
   list(organizationId: string): Promise<readonly ConnectedProvider[]>;
   find(organizationId: string, id: string): Promise<ConnectedProvider | undefined>;
+  /** With the key of now, whichever one an order was sent with. */
+  named(
+    organizationId: string,
+    provider: ServerProviderName,
+  ): Promise<ConnectedProvider | undefined>;
   /** The key, decrypted for one use. */
   key(organizationId: string, id: string): Promise<Secret | undefined>;
   /** Keeps a key that was tried, in the place of the one there was for this provider. */
@@ -81,8 +89,22 @@ export interface ServerOrderStore {
   /** Records an order about to be sent; refused while another one is. */
   insert(order: ServerOrderRecord): Promise<void>;
   find(organizationId: string, id: string): Promise<ServerOrderRecord | undefined>;
-  /** The newest first. */
-  list(organizationId: string, limit: number): Promise<readonly ServerOrderRecord[]>;
+  /** The newest first; the one a server came from when `nodeId` names it. */
+  list(
+    organizationId: string,
+    limit: number,
+    nodeId?: string,
+  ): Promise<readonly ServerOrderRecord[]>;
+  /** The server of a pairing joined: the order it was opened for, if there is one, is its own. */
+  joined(organizationId: string, pairingId: string, nodeId: string): Promise<void>;
+  /** Records a deletion about to be sent; false when one is under way or done. */
+  deleting(order: Pick<ServerOrderRecord, 'organizationId' | 'id'>, now: Date): Promise<boolean>;
+  /** What became of a deletion that is being sent: without a refusal, the server is gone. */
+  deleted(
+    order: Pick<ServerOrderRecord, 'organizationId' | 'id'>,
+    refusal: string | null,
+    now: Date,
+  ): Promise<void>;
   /** What became of an order that is being sent; nothing for one that ended. */
   end(
     order: Pick<ServerOrderRecord, 'organizationId' | 'id'>,

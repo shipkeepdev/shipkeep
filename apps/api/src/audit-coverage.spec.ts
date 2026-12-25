@@ -166,6 +166,11 @@ const AUDITED: Readonly<Record<string, readonly string[]>> = {
     'server_order.refused',
     'server_order.unknown',
   ],
+  'POST /organizations/:organizationId/server-orders/:orderId/delete-server': [
+    'server_order.deletion_confirmed',
+    'server_order.server_deleted',
+    'server_order.deletion_refused',
+  ],
   'POST /organizations/:organizationId/github-app/manifests': ['github.app_flow_started'],
   'POST /organizations/:organizationId/github-app': ['github.app_created', 'github.app_replaced'],
   'POST /organizations/:organizationId/github-app/:appId/remove': ['github.app_removed'],

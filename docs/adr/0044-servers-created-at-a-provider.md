@@ -41,6 +41,7 @@ An order spends the money of the person who owns the account, and a server goes 
 
 13. Removing a server from Shipkeep does not delete it at the provider. The page says that it still costs, and offers the deletion apart, unchecked, with its own confirmation token (rule 7).
 14. Only a server that Shipkeep ordered can be deleted, found by its identifier at the provider and its label together.
+15. **A server is deleted at its provider only once it has left Shipkeep.** Its removal here names the volumes it holds, and nothing goes around that. The deletion takes an owner, as the order did. It is asked again until the provider answers, and is called done only when the provider deleted the server, or when the key it was ordered with no longer shows it: another key may open another project.
 
 ### The calls
 

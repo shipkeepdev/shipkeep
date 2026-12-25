@@ -2488,6 +2488,22 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/v1/organizations/{organizationId}/server-orders/{orderId}/delete-server": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        readonly post: operations["deleteOrderedServer"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/v1/organizations/{organizationId}/server-pairings": {
         readonly parameters: {
             readonly query?: never;
@@ -3851,6 +3867,10 @@ export type components = {
         };
         readonly DeleteDatabaseDto: {
             /** @description Confirmation token for `database.delete` on this database (SPEC 3.6). */
+            readonly confirmation: string;
+        };
+        readonly DeleteOrderedServerDto: {
+            /** @description Confirmation token for `provider_server.delete` on this order (SPEC 3.6). */
             readonly confirmation: string;
         };
         readonly DeletionRequestDto: {
@@ -5279,7 +5299,7 @@ export type components = {
         };
         readonly RequestConfirmationDto: {
             /** @enum {string} */
-            readonly action: "node.remove" | "node.container.remove" | "control_plane.upgrade" | "application.delete" | "volume.remove" | "database.delete" | "database.restore" | "backup.delete" | "volume_backup.delete" | "volume.restore" | "backup_target.delete" | "github_app.replace" | "github_app.remove" | "organization.delete";
+            readonly action: "node.remove" | "node.container.remove" | "control_plane.upgrade" | "application.delete" | "volume.remove" | "database.delete" | "database.restore" | "backup.delete" | "volume_backup.delete" | "volume.restore" | "backup_target.delete" | "github_app.replace" | "github_app.remove" | "provider_server.delete" | "organization.delete";
             /** @description The resource's exact current name, typed by the user. */
             readonly name: string;
             readonly target: string;
@@ -5491,10 +5511,22 @@ export type components = {
             /** Format: date-time */
             readonly createdAt: string;
             readonly currency: string;
+            /**
+             * @description Its deletion at the provider, once an owner asked. sending: asked until the provider answers. refused: it is still there, or nobody can tell.
+             * @enum {string|null}
+             */
+            readonly deletion: "sending" | "done" | "refused" | null;
+            /** @description Why it was not deleted: a code. */
+            readonly deletionRefusal: string | null;
             /** Format: uuid */
             readonly id: string;
             readonly monthly: components["schemas"]["MonthlyPriceDto"];
             readonly name: string;
+            /**
+             * Format: uuid
+             * @description The server it became, once it joined. It may have been removed since.
+             */
+            readonly nodeId: string | null;
             /**
              * Format: uuid
              * @description The pairing that says where the installation is; null some time after its hour.
@@ -10385,7 +10417,10 @@ export interface operations {
     };
     readonly listServerOrders: {
         readonly parameters: {
-            readonly query?: never;
+            readonly query?: {
+                /** @description Only the order this server came from, removed or not. */
+                readonly nodeId?: string;
+            };
             readonly header?: never;
             readonly path: {
                 readonly organizationId: string;
@@ -10400,6 +10435,37 @@ export interface operations {
                 };
                 content: {
                     readonly "application/json": components["schemas"]["ServerOrdersListDto"];
+                };
+            };
+        };
+    };
+    readonly deleteOrderedServer: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header: {
+                /** @description Exact API origin. */
+                readonly Origin: string;
+                /** @description Session-bound CSRF proof. */
+                readonly "X-Shipkeep-CSRF": string;
+            };
+            readonly path: {
+                readonly orderId: string;
+                readonly organizationId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["DeleteOrderedServerDto"];
+            };
+        };
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ServerOrderDto"];
                 };
             };
         };

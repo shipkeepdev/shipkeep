@@ -4,7 +4,11 @@ import { ConflictError } from '@shipkeep/domain';
 import { Prisma, type ServerOrder as Row } from '../../../platform/prisma/generated/client';
 import { PrismaUnitOfWork } from '../../../platform/prisma/prisma-unit-of-work';
 import type { ServerOrderStore } from '../application/ports';
-import type { ServerOrderRecord, ServerOrderState } from '../domain/server-order';
+import type {
+  ServerDeletionState,
+  ServerOrderRecord,
+  ServerOrderState,
+} from '../domain/server-order';
 import type { ServerProviderName } from '../domain/server-provider';
 
 @Injectable()
@@ -31,9 +35,9 @@ export class PrismaServerOrderStore implements ServerOrderStore {
     return row ? record(row) : undefined;
   }
 
-  async list(organizationId: string, limit: number): Promise<ServerOrderRecord[]> {
+  async list(organizationId: string, limit: number, nodeId?: string): Promise<ServerOrderRecord[]> {
     const rows = await this.database.client.serverOrder.findMany({
-      where: { organizationId },
+      where: { organizationId, ...(nodeId ? { nodeId } : {}) },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: limit,
     });
@@ -50,14 +54,53 @@ export class PrismaServerOrderStore implements ServerOrderStore {
       data: { ...end, updatedAt: now },
     });
   }
+
+  async joined(organizationId: string, pairingId: string, nodeId: string): Promise<void> {
+    await this.database.client.serverOrder.updateMany({
+      where: { organizationId, pairingId },
+      data: { nodeId },
+    });
+  }
+
+  async deleting(
+    { organizationId, id }: Parameters<ServerOrderStore['deleting']>[0],
+    now: Date,
+  ): Promise<boolean> {
+    const { count } = await this.database.client.serverOrder.updateMany({
+      where: {
+        organizationId,
+        id,
+        state: 'created',
+        OR: [{ deletion: null }, { deletion: 'refused' }],
+      },
+      data: { deletion: 'sending', deletionRefusal: null, updatedAt: now },
+    });
+    return count === 1;
+  }
+
+  async deleted(
+    { organizationId, id }: Parameters<ServerOrderStore['deleted']>[0],
+    refusal: string | null,
+    now: Date,
+  ): Promise<void> {
+    await this.database.client.serverOrder.updateMany({
+      where: { organizationId, id, deletion: 'sending' },
+      data: {
+        deletion: refusal === null ? 'done' : 'refused',
+        deletionRefusal: refusal,
+        updatedAt: now,
+      },
+    });
+  }
 }
 
-// The database constrains the state and the provider.
+// The database constrains the states and the provider.
 function record({ monthlyNet, monthlyGross, serverId, ...row }: Row): ServerOrderRecord {
   return {
     ...row,
     provider: row.provider as ServerProviderName,
     state: row.state as ServerOrderState,
+    deletion: row.deletion as ServerDeletionState | null,
     monthly: { net: monthlyNet, gross: monthlyGross },
     // An identifier read from the provider as a safe integer.
     serverId: serverId === null ? null : Number(serverId),

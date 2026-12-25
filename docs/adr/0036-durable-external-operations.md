@@ -135,3 +135,5 @@ The order of a server at a provider ([ADR 0044](0044-servers-created-at-a-provid
 
 - **Only the request that confirmed the order makes the change.** Every other attempt looks for the server by the label it carries, and buys nothing. The request alone holds what it sends, a first-boot script that is written nowhere; the intent holds the identifier of the order.
 - **An attempt can say that nobody can tell any more** (`OperationUnverifiable`), here when the key the order was sent with is gone. The operation ends `unverified` at once: waiting seven days would change nothing.
+
+The deletion of that server at its provider is the kind `server_deletion`. Asking twice deletes once, so any attempt asks. Since days may pass before the provider answers, every attempt first checks that the server was not connected to Shipkeep again meanwhile, and abandons the operation if it was.

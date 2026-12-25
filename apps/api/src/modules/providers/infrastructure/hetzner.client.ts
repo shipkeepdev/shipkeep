@@ -2,7 +2,7 @@ import { ServiceUnavailableException } from '@nestjs/common';
 import { InvalidInputError, type Secret } from '@shipkeep/domain';
 
 import { discard, readBounded } from '../../../platform/http/bounded-read';
-import type { OrderResult, ServerOrder, ServerProvider } from '../application/ports';
+import type { OrderResult, Removal, ServerOrder, ServerProvider } from '../application/ports';
 import {
   catalogueOf,
   errorCodeOf,
@@ -126,18 +126,17 @@ export class HetznerClient implements ServerProvider {
     return page.items.map(orderedServerOf).find((server) => server?.orderId === orderId);
   }
 
-  async remove(key: Secret, serverId: number, orderId: string): Promise<boolean> {
-    if (!Number.isSafeInteger(serverId) || serverId <= 0) return false;
+  async remove(key: Secret, serverId: number, orderId: string): Promise<Removal> {
+    if (!Number.isSafeInteger(serverId) || serverId <= 0) return 'absent';
     const path = `/servers/${String(serverId)}`;
     const found = await this.call(key, 'GET', path);
-    if (found.status === 404) return false;
+    if (found.status === 404) return 'absent';
     const server = found.status === 200 ? serverOf(found.body) : undefined;
     if (!server) throw this.failure(found);
-    if (server.id !== serverId || server.orderId !== orderId) return false;
+    if (server.id !== serverId || server.orderId !== orderId) return 'not_ours';
     const removed = await this.call(key, 'DELETE', path);
-    if (removed.status === 404) return false;
-    if (removed.status !== 200) throw this.failure(removed);
-    return true;
+    if (removed.status !== 200 && removed.status !== 404) throw this.failure(removed);
+    return 'deleted';
   }
 
   private async list(key: Secret, path: string, name: string): Promise<readonly unknown[]> {

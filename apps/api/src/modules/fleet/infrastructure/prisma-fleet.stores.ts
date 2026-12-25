@@ -91,6 +91,17 @@ export class PrismaNodeStore implements NodeStore {
     return row ? nodeRecord(row) : undefined;
   }
 
+  async findByAddress(organizationId: string, address: string): Promise<NodeRecord | undefined> {
+    const row = await this.database.client.node.findFirst({
+      where: {
+        organizationId,
+        publicAddresses: { has: address },
+        status: { not: 'removed' satisfies NodeStatus },
+      },
+    });
+    return row ? nodeRecord(row) : undefined;
+  }
+
   async findById(organizationId: string, id: string): Promise<NodeRecord | undefined> {
     const row = await this.database.client.node.findFirst({ where: { organizationId, id } });
     return row ? nodeRecord(row) : undefined;

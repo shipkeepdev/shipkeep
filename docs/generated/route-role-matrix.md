@@ -181,6 +181,7 @@ domain policy. Do not edit by hand: run the API unit tests with `-u` and review 
 | POST | `/organizations/:organizationId/repository-applications` | organization.read @ organization | - | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | no |
 | POST | `/organizations/:organizationId/repository-proposals` | organization.read @ organization | organization.read | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | no |
 | GET | `/organizations/:organizationId/server-orders` | node.manage @ organization | - | yes | yes | no | no | no | no | no | no | no | no | no |
+| POST | `/organizations/:organizationId/server-orders/:orderId/delete-server` | billing.manage @ organization | - | yes | no | no | no | no | no | no | no | no | no | no |
 | POST | `/organizations/:organizationId/server-pairings` | node.manage @ organization | - | yes | yes | no | no | no | no | no | no | no | no | no |
 | GET | `/organizations/:organizationId/server-pairings/:pairingId` | node.manage @ organization | - | yes | yes | no | no | no | no | no | no | no | no | no |
 | POST | `/organizations/:organizationId/server-pairings/:pairingId/accept` | node.manage @ organization | - | yes | yes | no | no | no | no | no | no | no | no | no |

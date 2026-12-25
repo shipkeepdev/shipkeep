@@ -58,6 +58,17 @@ export class PrismaConnectedProviderStore implements ConnectedProviderStore {
     return row ? shown(row) : undefined;
   }
 
+  async named(
+    organizationId: string,
+    provider: ServerProviderName,
+  ): Promise<ConnectedProvider | undefined> {
+    const row = await this.database.client.serverProvider.findFirst({
+      where: { organizationId, provider },
+      select: SHOWN,
+    });
+    return row ? shown(row) : undefined;
+  }
+
   async key(organizationId: string, id: string): Promise<Secret | undefined> {
     const row = await this.database.client.serverProvider.findFirst({
       where: { organizationId, id },

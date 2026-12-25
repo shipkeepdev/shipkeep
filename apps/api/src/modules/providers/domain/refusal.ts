@@ -1,6 +1,6 @@
 import { ConflictError } from '@shipkeep/domain';
 
-/** Why a provider did not do what was asked. Nothing was bought. */
+/** Why a provider did not do what was asked. Nothing was bought, and nothing deleted. */
 export const REFUSALS = {
   /** Not a key of the provider, or no longer. */
   key_unknown:
@@ -16,6 +16,16 @@ export const REFUSALS = {
   refused: 'Hetzner refused the request.',
   /** The answer was lost, and no server came of it. */
   not_created: 'Hetzner did not create the server. Nothing was ordered.',
+  /** What keeps a server from being deleted: it goes on costing. */
+  protected:
+    'This server is protected against deletion at Hetzner. Remove the protection in its console, then try again.',
+  not_connected:
+    'Hetzner is not connected any more. Connect it again, or delete the server in its console.',
+  server_unseen:
+    'The key that is connected now does not show this server: it may be deleted already, or be in another project. Look in the console of Hetzner.',
+  server_not_ours:
+    'This server no longer carries the label that Shipkeep gave it, so it was left alone. Delete it in the console of Hetzner.',
+  unanswered: 'Hetzner never answered. Look in its console whether the server is still there.',
 } as const;
 
 export type Refusal = keyof typeof REFUSALS;
@@ -39,6 +49,8 @@ export function refusalOf(status: number, code: string | undefined): Refusal | u
       return 'sold_out';
     case 'uniqueness_error':
       return 'name_taken';
+    case 'protected':
+      return 'protected';
     case 'rate_limit_exceeded':
     case 'maintenance':
     case 'conflict':

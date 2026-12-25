@@ -40,6 +40,8 @@ const OPEN_BEFORE_DPA = [
   'POST /organizations/:organizationId/dpa/accept',
   'POST /organizations/:organizationId/export',
   'POST /organizations/:organizationId/nodes/:nodeId/remove',
+  // The same server at its provider, once it left Shipkeep: it stops costing (ADR 0044).
+  'POST /organizations/:organizationId/server-orders/:orderId/delete-server',
 ];
 
 const key = (route: RouteRow) => `${route.method} ${route.path}`;

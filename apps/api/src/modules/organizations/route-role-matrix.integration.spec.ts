@@ -135,6 +135,7 @@ describe('registered tenant routes for every role', () => {
       .replace(':registryId', 'invalid')
       // Nor does making a backup target the default.
       .replace(':targetId', 'invalid')
+      .replace(':orderId', 'invalid')
       .replace(':appId', 'invalid')
       .replace(':name', 'INVALID-NAME')
       .replace(':id', tokenId);

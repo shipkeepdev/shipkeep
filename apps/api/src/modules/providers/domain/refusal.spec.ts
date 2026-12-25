@@ -15,6 +15,7 @@ describe('refusals of Hetzner', () => {
     [422, 'placement_error', 'sold_out'],
     [422, 'invalid_input', 'refused'],
     [423, 'locked', 'busy'],
+    [423, 'protected', 'protected'],
     [429, 'rate_limit_exceeded', 'busy'],
     // Something on the way answered, not Hetzner.
     [403, undefined, 'refused'],

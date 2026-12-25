@@ -205,7 +205,7 @@ describe('the server of an order', () => {
 
   it('is deleted when both identifiers are its own', async () => {
     const { client, calls } = hetzner(() => json(200, { server: server() }));
-    expect(await client.remove(key, 42, ORDER)).toBe(true);
+    expect(await client.remove(key, 42, ORDER)).toBe('deleted');
     expect(calls.map(({ method, path }) => `${method} ${path}`)).toEqual([
       'GET /v1/servers/42',
       'DELETE /v1/servers/42',
@@ -218,15 +218,20 @@ describe('the server of an order', () => {
     ['is another one', server({ id: 43 })],
   ])('is not deleted when it %s', async (_, found) => {
     const { client, calls } = hetzner(() => json(200, { server: found }));
-    expect(await client.remove(key, 42, ORDER)).toBe(false);
+    expect(await client.remove(key, 42, ORDER)).toBe('not_ours');
     expect(calls.map(({ method }) => method)).toEqual(['GET']);
   });
 
   it('may be gone already', async () => {
     const { client } = hetzner(() => error(404, 'not_found'));
-    expect(await client.remove(key, 42, ORDER)).toBe(false);
-    expect(await client.remove(key, -1, ORDER)).toBe(false);
-    expect(await client.remove(key, 1.5, ORDER)).toBe(false);
+    expect(await client.remove(key, 42, ORDER)).toBe('absent');
+    expect(await client.remove(key, -1, ORDER)).toBe('absent');
+    expect(await client.remove(key, 1.5, ORDER)).toBe('absent');
+    // Between the two requests, by somebody else.
+    const raced = hetzner((_, init) =>
+      init.method === 'DELETE' ? error(404, 'not_found') : json(200, { server: server() }),
+    );
+    expect(await raced.client.remove(key, 42, ORDER)).toBe('deleted');
   });
 
   it('is not said to be deleted when Hetzner refuses or fails', async () => {
@@ -235,6 +240,12 @@ describe('the server of an order', () => {
     );
     await expect(locked.client.remove(key, 42, ORDER)).rejects.toMatchObject({
       code: 'provider_busy',
+    });
+    const kept = hetzner((_, init) =>
+      init.method === 'DELETE' ? error(423, 'protected') : json(200, { server: server() }),
+    );
+    await expect(kept.client.remove(key, 42, ORDER)).rejects.toMatchObject({
+      code: 'provider_protected',
     });
     const down = hetzner(() => json(503, {}));
     await expect(down.client.remove(key, 42, ORDER)).rejects.toBeInstanceOf(

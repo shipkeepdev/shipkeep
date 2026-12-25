@@ -1,4 +1,4 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
@@ -6,6 +6,7 @@ import {
   IsArray,
   IsIn,
   IsInt,
+  IsOptional,
   IsString,
   Length,
   Matches,
@@ -18,7 +19,11 @@ import {
 import { ReauthenticateMfaDto } from '../../identity/interface/mfa.dto';
 import type { ProviderOffers } from '../application/connected-providers';
 import type { ServerChoice } from '../application/server-orders';
-import type { ServerOrderRecord, ServerOrderState } from '../domain/server-order';
+import type {
+  ServerDeletionState,
+  ServerOrderRecord,
+  ServerOrderState,
+} from '../domain/server-order';
 import {
   type ConnectedProvider,
   SERVER_PROVIDERS,
@@ -37,6 +42,20 @@ export class ProviderOrganizationPathDto {
 }
 export class ServerProviderPathDto extends ProviderOrganizationPathDto {
   @ApiProperty({ format: 'uuid' }) @Length(36, 36) @Matches(UUID) providerId!: string;
+}
+
+export class ServerOrderPathDto extends ProviderOrganizationPathDto {
+  @ApiProperty({ format: 'uuid' }) @Length(36, 36) @Matches(UUID) orderId!: string;
+}
+export class ListServerOrdersQueryDto {
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description: 'Only the order this server came from, removed or not.',
+  })
+  @IsOptional()
+  @Length(36, 36)
+  @Matches(UUID)
+  nodeId?: string;
 }
 
 export class ConnectServerProviderDto extends ReauthenticateMfaDto {
@@ -184,11 +203,37 @@ export class ServerOrderDto {
     description: 'The pairing that says where the installation is; null some time after its hour.',
   })
   pairingId!: string | null;
+  @ApiProperty({
+    type: String,
+    format: 'uuid',
+    nullable: true,
+    description: 'The server it became, once it joined. It may have been removed since.',
+  })
+  nodeId!: string | null;
+  @ApiProperty({
+    enum: ['sending', 'done', 'refused'],
+    nullable: true,
+    description:
+      'Its deletion at the provider, once an owner asked. sending: asked until the provider answers. refused: it is still there, or nobody can tell.',
+  })
+  deletion!: ServerDeletionState | null;
+  @ApiProperty({ type: String, nullable: true, description: 'Why it was not deleted: a code.' })
+  deletionRefusal!: string | null;
   @ApiProperty({ format: 'date-time' }) createdAt!: string;
 }
 export class ServerOrdersListDto {
   @ApiProperty({ type: [ServerOrderDto], description: 'The newest first, twenty at most.' })
   items!: ServerOrderDto[];
+}
+
+export class DeleteOrderedServerDto {
+  @ApiProperty({
+    maxLength: 2048,
+    description: 'Confirmation token for `provider_server.delete` on this order (SPEC 3.6).',
+  })
+  @IsString()
+  @Length(1, 2048)
+  confirmation!: string;
 }
 
 export function serverChoice(body: OrderServerDto): ServerChoice {
@@ -210,6 +255,9 @@ export function serverOrderDto(order: ServerOrderRecord): ServerOrderDto {
     refusal: order.refusal,
     address: order.address,
     pairingId: order.pairingId,
+    nodeId: order.nodeId,
+    deletion: order.deletion,
+    deletionRefusal: order.deletionRefusal,
     createdAt: order.createdAt.toISOString(),
   };
 }
