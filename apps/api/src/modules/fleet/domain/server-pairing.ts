@@ -1,6 +1,9 @@
 import { randomBytes, randomInt } from 'node:crypto';
+import { BlockList, isIP } from 'node:net';
 
 import { InvalidInputError } from '@shipkeep/domain';
+
+import { canonicalIpAddress } from './node-address';
 
 /**
  * How long a pairing takes servers (ADR 0043). Its confirmation gives the server it accepts the
@@ -34,6 +37,10 @@ export interface ServerPairing {
   readonly wrongCodes: number;
   readonly createdAt: Date;
   readonly expiresAt: Date;
+  /** The name a server was ordered with (ADR 0044), kept for it; null without an order. */
+  readonly orderedName: string | null;
+  /** What `orderedAddresses` read of its provider; empty until it is known. */
+  readonly orderedAddresses: readonly string[];
 }
 
 /** What a server says of itself. Shown to the administrator, and never trusted. */
@@ -127,6 +134,39 @@ export function installs(
     candidate.nodeId === null &&
     pairing.expiresAt.getTime() > now.getTime()
   );
+}
+
+/** An IPv6 network as providers give one to a server. */
+const NETWORK = /^([0-9a-fA-F:]{2,45})\/64$/;
+
+/**
+ * The addresses of an ordered server, as its provider gives them (ADR 0044), in canonical text: an
+ * IPv4 address, and an IPv6 network of 64 bits whose every address is the server's. A private one
+ * says nothing of who calls: it is left out, as is whatever is not an address.
+ */
+export function orderedAddresses(
+  given: { readonly ipv4: string | null; readonly ipv6: string | null },
+  isPublic: (address: string) => boolean,
+): string[] {
+  const ipv4 = given.ipv4 === null ? undefined : canonicalIpAddress(given.ipv4);
+  const ipv6 = canonicalIpAddress(NETWORK.exec(given.ipv6 ?? '')?.[1] ?? '');
+  return [
+    ...(ipv4 && isIP(ipv4) === 4 && isPublic(ipv4) ? [ipv4] : []),
+    ...(ipv6 && isIP(ipv6) === 6 && isPublic(ipv6) ? [`${ipv6}/64`] : []),
+  ];
+}
+
+/** Whether a request came from one of the addresses that `orderedAddresses` read. */
+export function cameFrom(source: string | null, addresses: readonly string[]): boolean {
+  const family = isIP(source ?? '');
+  if (source === null || family === 0) return false;
+  const known = new BlockList();
+  for (const address of addresses) {
+    const [network] = address.split('/');
+    if (network === address) known.addAddress(address, 'ipv4');
+    else known.addSubnet(network, 64, 'ipv6');
+  }
+  return known.check(source, family === 4 ? 'ipv4' : 'ipv6');
 }
 
 export type CodeVerdict =

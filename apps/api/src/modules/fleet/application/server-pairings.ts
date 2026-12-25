@@ -1,6 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { ConflictError, InvalidInputError, NotFoundError, Secret } from '@shipkeep/domain';
-import { v7 as uuidv7 } from 'uuid';
+import { ConflictError, InvalidInputError, NotFoundError, type Secret } from '@shipkeep/domain';
 
 import { DomainEventBus } from '../../../platform/events/domain-event-bus';
 import { isPublicAddress } from '../../../platform/net/public-address';
@@ -11,45 +10,25 @@ import {
   type ResourceSecurityContext as SecurityContext,
 } from '../../identity/application/resource-security-context';
 import { TenantAccess } from '../../organizations/application/tenant-access';
-import { OrganizationQuotas } from '../../quotas/application/organization-quotas';
-import {
-  serverPairingCodeRefused,
-  serverPairingConfirmed,
-  serverPairingEnded,
-  serverPairingOpened,
-} from '../domain/events';
-import { hashJoinToken as hashOf, JOIN_TOKEN_TTL_MS } from '../domain/join-token';
+import { serverPairingCodeRefused, serverPairingEnded } from '../domain/events';
 import { assertNodeName } from '../domain/node';
 import { nodePublicAddresses } from '../domain/node-address';
 import {
   type CodeVerdict,
-  generatePairingReference,
-  PAIRING_TTL_MS,
   type PairingCandidate,
   resolveCode,
   type ServerPairing,
 } from '../domain/server-pairing';
 
+import { type AcceptedServer, type OpenedPairing, PairingLifecycle } from './pairing-lifecycle';
 import {
-  CERTIFICATE_AUTHORITY,
-  type CertificateAuthority,
   FLEET_TRANSACTION,
   type FleetTransaction,
   JOIN_TOKEN_STORE,
   type JoinTokenStore,
-  NODE_STORE,
-  type NodeStore,
   SERVER_PAIRING_STORE,
   type ServerPairingStore,
 } from './ports';
-
-export interface OpenedPairing {
-  readonly id: string;
-  /** Carried by the command. It lets a server ask, and nothing more. */
-  readonly reference: Secret;
-  readonly expiresAt: Date;
-  readonly caFingerprint: string;
-}
 
 export interface PairingView {
   readonly pairing: ServerPairing;
@@ -90,44 +69,17 @@ export class ServerPairings {
   constructor(
     @Inject(SERVER_PAIRING_STORE) private readonly pairings: ServerPairingStore,
     @Inject(JOIN_TOKEN_STORE) private readonly tokens: JoinTokenStore,
-    @Inject(NODE_STORE) private readonly nodes: NodeStore,
-    @Inject(CERTIFICATE_AUTHORITY) private readonly ca: CertificateAuthority,
     @Inject(FLEET_TRANSACTION) private readonly transaction: FleetTransaction,
+    private readonly lifecycle: PairingLifecycle,
     private readonly accounts: AccountMutationAuthority,
     private readonly access: TenantAccess,
-    private readonly quotas: OrganizationQuotas,
     private readonly events: DomainEventBus,
   ) {}
 
-  /** Refused where one more server would be, so that nobody prepares a server for nothing. */
-  async open(
-    context: SecurityContext,
-    organizationId: string,
-    now = new Date(),
-  ): Promise<OpenedPairing> {
-    const id = uuidv7();
-    const reference = new Secret(generatePairingReference());
-    const expiresAt = new Date(now.getTime() + PAIRING_TTL_MS);
-    await this.managed(context, organizationId, async () => {
-      await this.quotas.assertServer(organizationId, false);
-      // One accepted at the last minute still enrolls with the name it was given: its token
-      // outlives its hour.
-      await this.pairings.deleteOver(organizationId, new Date(now.getTime() - JOIN_TOKEN_TTL_MS));
-      await this.pairings.insert({
-        id,
-        organizationId,
-        referenceHash: hashOf(reference.expose()),
-        state: 'open',
-        wrongCodes: 0,
-        createdAt: now,
-        expiresAt,
-      });
-      const actor = resourceActor(context);
-      await this.events.publish([
-        serverPairingOpened({ organizationId, pairingId: id, expiresAt, actor }),
-      ]);
-    });
-    return { id, reference, expiresAt, caFingerprint: await this.ca.caFingerprint() };
+  open(context: SecurityContext, organizationId: string, now = new Date()): Promise<OpenedPairing> {
+    return this.managed(context, organizationId, () =>
+      this.lifecycle.open(organizationId, null, resourceActor(context), now),
+    );
   }
 
   read(context: SecurityContext, organizationId: string, pairingId: string): Promise<PairingView> {
@@ -177,7 +129,7 @@ export class ServerPairings {
     password: Secret,
     factor: MfaProofInput,
     clock: Clock = systemClock,
-  ): Promise<CodeResult<{ readonly server: PairingCandidate; readonly expiresAt: Date }>> {
+  ): Promise<CodeResult<AcceptedServer>> {
     const { code, name } = acceptance;
     assertNodeName(name);
     const [publicAddress = null] = nodePublicAddresses(
@@ -195,33 +147,8 @@ export class ServerPairings {
         return this.transaction.runTenant(organizationId, async () => {
           // Read again under the pairing's lock: it may have ended while the password was checked.
           const { verdict, now } = await this.resolve(organizationId, pairingId, code, clock);
-          const found = designated(verdict);
-          await this.quotas.assertServer(organizationId, false);
-          // Two people may accept two servers at once: one of them gets the name.
-          await this.pairings.lockNames(organizationId);
-          if (
-            (await this.nodes.findByName(organizationId, name)) ||
-            (await this.pairings.nameAwaited(organizationId, name, now))
-          )
-            throw new ConflictError('node_name_taken', `a node named ${name} already exists`, {
-              name,
-            });
-          const expiresAt = new Date(now.getTime() + PAIRING_TTL_MS);
-          await this.pairings.confirm({ ...found, name, publicAddress }, expiresAt);
-          await this.events.publish([
-            serverPairingConfirmed({
-              organizationId,
-              pairingId,
-              serverId: found.id,
-              name,
-              publicAddress,
-              sourceAddress: found.sourceAddress,
-              facts: found.facts,
-              actor: resourceActor(context),
-            }),
-          ]);
-          const server = { ...found, state: 'confirmed' as const, name, publicAddress };
-          return { server, expiresAt };
+          const actor = resourceActor(context);
+          return this.lifecycle.accept(designated(verdict), name, publicAddress, actor, now);
         });
       },
       clock(),

@@ -24,6 +24,8 @@ import {
   PairingRequestController,
   ServerPairingController,
 } from './interface/server-pairing.controller';
+import { OrderedServers } from './application/ordered-servers';
+import { PairingLifecycle } from './application/pairing-lifecycle';
 import { PairingRequests } from './application/pairing-requests';
 import { ServerPairings } from './application/server-pairings';
 import { PrismaServerPairingStore } from './infrastructure/prisma-server-pairing.store';
@@ -126,6 +128,8 @@ import { LegalModule } from '../legal/legal.module';
     FleetAdministration,
     ServerPairings,
     PairingRequests,
+    PairingLifecycle,
+    OrderedServers,
     { provide: SERVER_PAIRING_STORE, useClass: PrismaServerPairingStore },
     NodeConnections,
     NodeDomains,
@@ -243,6 +247,8 @@ import { LegalModule } from '../legal/legal.module';
     AgentActions,
     // Whether the servers of an application answer from the internet (#973).
     WebReach,
+    // The pairing of a server ordered at a provider (ADR 0044).
+    OrderedServers,
     // What each server holds of old images, for the module that knows who needs which (#217).
     NodeImages,
     AgentUpgradeWorker,

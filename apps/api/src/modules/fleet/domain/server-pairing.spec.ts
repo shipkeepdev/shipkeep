@@ -1,4 +1,7 @@
+import { isPublicAddress } from '../../../platform/net/public-address';
+
 import {
+  cameFrom,
   candidateFacts,
   CODE_LETTERS,
   closedToServers,
@@ -7,6 +10,7 @@ import {
   installs,
   isPairingReference,
   MAX_WRONG_CODES,
+  orderedAddresses,
   type PairingCandidate,
   readPairingCode,
   resolveCode,
@@ -22,6 +26,8 @@ const pairing: ServerPairing = {
   wrongCodes: 0,
   createdAt: now,
   expiresAt: new Date(now.getTime() + 3_600_000),
+  orderedName: null,
+  orderedAddresses: [],
 };
 const facts = {
   hostname: 'ubuntu-noble-latest-amd64-base',
@@ -124,6 +130,32 @@ describe('server pairing', () => {
       expect(installs(confirmed, { ...accepted, state }, now)).toBe(false);
     expect(installs(undefined, accepted, now)).toBe(false);
     expect(installs(confirmed, undefined, now)).toBe(false);
+  });
+
+  it('knows an ordered server by what its provider gave it, and by nothing else', () => {
+    const read = (ipv4: string | null, ipv6: string | null) =>
+      orderedAddresses({ ipv4, ipv6 }, isPublicAddress);
+    const known = read('8.8.8.8', '2A01:04F8:c17:0::/64');
+    expect(known).toEqual(['8.8.8.8', '2a01:4f8:c17::/64']);
+    for (const source of ['8.8.8.8', '2a01:4f8:c17::1', '2a01:4f8:c17:0:ffff:ffff:ffff:ffff'])
+      expect(cameFrom(source, known), source).toBe(true);
+    for (const source of ['8.8.8.9', '2a01:4f8:c17:1::1', '10.0.0.1', '', 'web-1', null])
+      expect(cameFrom(source, known), String(source)).toBe(false);
+    // Known by one of the two, or not at all.
+    expect(read('8.8.8.8', null)).toEqual(['8.8.8.8']);
+    expect(read(null, '2a01:4f8:c17::/64')).toEqual(['2a01:4f8:c17::/64']);
+    expect(cameFrom('8.8.8.8', [])).toBe(false);
+    // A private address is also that of a proxy, which every request comes from. A wider network
+    // would hold the servers of others.
+    for (const [ipv4, ipv6] of [
+      ['10.0.0.1', 'fd00:1:2:3::/64'],
+      ['127.0.0.1', '::/64'],
+      ['8.8.8.8/8', '2a01:4f8::/32'],
+      ['0.0.0.0', '2a01:4f8:c17::1'],
+      ['2a01:4f8:c17::1', '::ffff:8.8.8.8/64'],
+      ['8.8.8.8 ', '2a01:4f8:c17::/64 '],
+    ])
+      expect(read(ipv4, ipv6), `${ipv4} ${ipv6}`).toEqual([]);
   });
 
   it('keeps what a server says of itself bounded and printable', () => {

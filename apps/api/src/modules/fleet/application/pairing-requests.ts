@@ -18,6 +18,7 @@ import {
 } from '../domain/server-pairing';
 
 import { IssueJoinToken, type IssueJoinTokenResult } from './issue-join-token';
+import { PairingLifecycle } from './pairing-lifecycle';
 import {
   CERTIFICATE_AUTHORITY,
   type CertificateAuthority,
@@ -84,6 +85,7 @@ export class PairingRequests {
     @Inject(CERTIFICATE_AUTHORITY) private readonly ca: CertificateAuthority,
     @Inject(JOIN_TOKEN_STORE) private readonly tokens: JoinTokenStore,
     @Inject(FLEET_TRANSACTION) private readonly transaction: FleetTransaction,
+    private readonly lifecycle: PairingLifecycle,
     private readonly issue: IssueJoinToken,
     private readonly events: DomainEventBus,
   ) {}
@@ -116,11 +118,11 @@ export class PairingRequests {
             'pairing_full',
             'Three servers already answered this command. Create another one from Servers, in the panel.',
           );
-        if (refusal) throw unavailable();
+        if (!pairing || refusal) throw unavailable();
         if (same) return { code: same.code, caFingerprint };
         const id = uuidv7();
         const code = freshPairingCode(present.map((server) => server.code));
-        await this.pairings.addCandidate({
+        const server = {
           id,
           organizationId,
           pairingId,
@@ -128,14 +130,15 @@ export class PairingRequests {
           code,
           sourceAddress,
           facts,
-          state: 'waiting',
+          state: 'waiting' as const,
           name: null,
           publicAddress: null,
           presentedAt: now,
           step: null,
           stopped: false,
           joinTokenId: null,
-        });
+        };
+        await this.pairings.addCandidate(server);
         await this.events.publish([
           serverPairingPresented({
             organizationId,
@@ -145,6 +148,7 @@ export class PairingRequests {
             ...(sourceAddress ? { ip: sourceAddress } : {}),
           }),
         ]);
+        await this.lifecycle.acceptOrdered(pairing, [{ ...server, nodeId: null }], now);
         return { code, caFingerprint };
       });
     });

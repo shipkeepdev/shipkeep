@@ -18,8 +18,9 @@ import {
 
 import { isPublicAddress } from '../../../platform/net/public-address';
 import { ReauthenticateMfaDto } from '../../identity/interface/mfa.dto';
+import type { OpenedPairing } from '../application/pairing-lifecycle';
 import type { PairingAnswer } from '../application/pairing-requests';
-import type { OpenedPairing, PairingView } from '../application/server-pairings';
+import type { PairingView } from '../application/server-pairings';
 import { nodeNameFromHostname } from '../domain/node';
 import { publicPeerAddress } from '../domain/node-address';
 import {

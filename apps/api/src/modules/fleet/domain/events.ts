@@ -72,7 +72,10 @@ export function serverPairingCodeRefused(input: {
   return pairingEvent('code_refused', input, { attemptsLeft: input.attemptsLeft });
 }
 
-/** An administrator accepted a server, with what the page showed of it. */
+/**
+ * An administrator accepted a server, with what the page showed of it; or the system did, for one
+ * that presented itself from the address of a server that was ordered (ADR 0044).
+ */
 export function serverPairingConfirmed(input: {
   organizationId: string;
   pairingId: string;
@@ -105,11 +108,14 @@ export function serverPairingProgressed(input: {
   return pairingEvent('progressed', { ...input, actor: SYSTEM_ACTOR }, { serverId, step, stopped });
 }
 
-/** A pairing ended without a server: refused by an administrator, or by too many wrong codes. */
+/**
+ * A pairing ended without a server: refused by an administrator, by too many wrong codes, or because
+ * the server it was for was not created (ADR 0044).
+ */
 export function serverPairingEnded(input: {
   organizationId: string;
   pairingId: string;
-  reason: 'refused' | 'wrong_codes';
+  reason: 'refused' | 'wrong_codes' | 'not_created';
   actor: Actor;
 }): DomainEvent {
   return pairingEvent('ended', input, { reason: input.reason });

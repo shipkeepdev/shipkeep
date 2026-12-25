@@ -39,7 +39,9 @@ export class PrismaServerPairingStore implements ServerPairingStore {
   }
 
   async insert(record: ServerPairing): Promise<void> {
-    await this.database.client.serverPairing.create({ data: record });
+    await this.database.client.serverPairing.create({
+      data: { ...record, orderedAddresses: [...record.orderedAddresses] },
+    });
   }
 
   async find(organizationId: string, id: string): Promise<ServerPairing | undefined> {
@@ -147,7 +149,22 @@ export class PrismaServerPairingStore implements ServerPairingStore {
     return row ? candidate(row) : undefined;
   }
 
-  async nameAwaited(organizationId: string, name: string, now: Date): Promise<boolean> {
+  async nameAwaited(
+    organizationId: string,
+    name: string,
+    now: Date,
+    except: string | null,
+  ): Promise<boolean> {
+    const ordered = await this.database.client.serverPairing.count({
+      where: {
+        organizationId,
+        orderedName: name,
+        state: 'open',
+        expiresAt: { gt: now },
+        ...(except === null ? {} : { id: { not: except } }),
+      },
+    });
+    if (ordered > 0) return true;
     const awaited = await this.database.client.pairingCandidate.count({
       where: {
         organizationId,
@@ -158,6 +175,17 @@ export class PrismaServerPairingStore implements ServerPairingStore {
       },
     });
     return awaited > 0;
+  }
+
+  async expect(
+    organizationId: string,
+    pairingId: string,
+    addresses: readonly string[],
+  ): Promise<void> {
+    await this.database.client.serverPairing.updateMany({
+      where: { organizationId, id: pairingId, orderedName: { not: null } },
+      data: { orderedAddresses: [...addresses] },
+    });
   }
 
   async deleteOver(organizationId: string, before: Date): Promise<void> {
