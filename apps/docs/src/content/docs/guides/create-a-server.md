@@ -18,15 +18,16 @@ New in `v0.1.0-beta.13`. Hetzner Cloud is the only provider that Shipkeep orders
 1. In the Hetzner console, create a project for Shipkeep alone. A key opens its project only, so your other servers stay out of reach.
 2. To enter the server yourself later, add your SSH public key to that project, under **Security**. Shipkeep has no SSH access to your servers.
 3. Under **Security**, **API tokens**, create a token with the **Read & Write** permission.
-4. In Shipkeep, open **Servers**, **Add a server**, then **Create a server** and **Hetzner**. Paste the token, type your password, and your second factor if your account has one. Then **Connect Hetzner**.
+4. In Shipkeep, open **Servers**, **Add a server**, then **Create a server** and **Hetzner**. Choose a server, then **Connect Hetzner to order it**. The prices there are those of the day your version was made: you see today's in the next step, before you order.
+5. Paste the token, type your password, and your second factor if your account has one. Then **Connect Hetzner**.
 
 The key is tried at once, and nothing is ordered. It is then encrypted for your organization, and never shown again.
 
 ## 2. Order the server
 
-1. Choose a **Place** and a **Model**. Both come from Hetzner when the page opens, with their prices. A model that the place has no more of is **Sold out**. The first model chosen for you is the cheapest one with 4 GB of memory or more.
+1. Choose a **Place** and a **Server**. Both come from Hetzner when the page opens, with their prices. A server that the place has no more of is **Sold out**. The one marked **Recommended** is the cheapest with 4 GB of memory or more, among those the place still has.
 2. Give it a **Name**, and choose **Your SSH key**, or **None**.
-3. Read the price. It is the most that Hetzner bills for a month, public IPv4 address included, first without tax, then with it. Hetzner bills by the hour, even a server that is switched off, until it is deleted.
+3. Read **What you pay Hetzner**. It is the most that Hetzner bills for a month, public IPv4 address included, first without tax, then with it. Hetzner bills by the hour, even a server that is switched off, until it is deleted.
 4. Type your password, then select **Order at … a month**.
 
 Shipkeep reads the price again before it orders, and stops if it went up. It sends an order once: when Hetzner is slow to answer, it looks for the server, and never buys a second one by itself.
