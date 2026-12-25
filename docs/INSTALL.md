@@ -1,6 +1,6 @@
 # Installing Shipkeep
 
-> **Status: a prerelease.** A control plane installed with [`v0.1.0-beta.3`](https://github.com/shipkeepdev/shipkeep/releases/tag/v0.1.0-beta.3) runs on a real server with a public certificate, upgraded since to [`v0.1.0-beta.12`](https://github.com/shipkeepdev/shipkeep/releases/tag/v0.1.0-beta.12), from its own web interface or by hand. Two servers of two other providers, attached to it over the internet and joined by the private network, run applications and databases, with encrypted backups to a real bucket and restores, and a single machine was installed from scratch (see [What has been tested](#what-has-been-tested)). A real mail provider has not been tried yet. Use it on servers you can afford to lose, and please [report](https://github.com/shipkeepdev/shipkeep/issues) where it breaks.
+> **Status: a prerelease.** A control plane installed with [`v0.1.0-beta.3`](https://github.com/shipkeepdev/shipkeep/releases/tag/v0.1.0-beta.3) runs on a real server with a public certificate, upgraded since to [`v0.1.0-beta.13`](https://github.com/shipkeepdev/shipkeep/releases/tag/v0.1.0-beta.13), from its own web interface or by hand. Two servers of two other providers, attached to it over the internet and joined by the private network, have run applications and databases, with encrypted backups to a real bucket and restores, and a single machine was installed from scratch (see [What has been tested](#what-has-been-tested)). A real mail provider has not been tried yet. Use it on servers you can afford to lose, and please [report](https://github.com/shipkeepdev/shipkeep/issues) where it breaks.
 
 A Shipkeep installation has two kinds of machines:
 
@@ -246,7 +246,7 @@ run organization quota --id <organization id> --registry 10GiB
 
 Each server needs a fresh Ubuntu 24.04 (amd64 or arm64) with `curl` and `sudo`, free ports 80 and 443 (and 7480 on loopback), UDP port 51820 free for the private network between servers (ADR 0033), and outbound access to the control plane on ports 443 and 7443, and to `github.com` while it installs (the builder's BuildKit, below). The control plane never connects to it. An existing Docker must be Docker Engine 29 or later. If `/etc/docker/daemon.json` exists, it must not set a proxy (`proxies`, `http-proxy`, `https-proxy`, `no-proxy`): the installer refuses it. It must also be readable by everyone, in a directory everyone can search, and set `bridge-accept-fwmark` to nothing else than `0x1000000/0x1000000`; Docker must write its firewall rules (not `"iptables": false`) (below).
 
-New after `v0.1.0-beta.12`; an older control plane gives a command and [a token to paste](#with-a-join-token).
+New in `v0.1.0-beta.13`; an older control plane gives a command and [a token to paste](#with-a-join-token).
 
 1. In the web UI, open **Servers** and choose **Add a server**, then **Copy the command**. Run it on the server, with an account that can use `sudo`. It holds no secret, and works for an hour, for one server.
 2. The command downloads the installer from your control plane and checks its SHA-256. If the checksum does not match, nothing runs. **Read the script** opens the same file: it is [`deploy/install.sh`](../deploy/install.sh) of your version, byte for byte.
@@ -278,7 +278,7 @@ For a script. In **Servers**, open **Add a server**, then **Use a token instead*
 
 ### When the server is not ready
 
-New after `v0.1.0-beta.12`: before it, the installer stopped at the first thing in its way.
+New in `v0.1.0-beta.13`: before it, the installer stopped at the first thing in its way.
 
 A new server that serves nothing else is the simplest. On any other, the installer first lists everything in its way, before it installs anything. At the terminal, it then asks:
 
@@ -298,7 +298,7 @@ Visitors reach your applications on TCP ports 80 and 443. Two firewalls can clos
 - **The server's own**, often `ufw`. `sudo ufw status` shows it, and `sudo ufw allow 80,443/tcp` opens the two ports.
 - **Your provider's**, set in its web console: the "firewall", "security group" or "network rules" of the server. Allow incoming TCP 80 and 443 from everywhere. Nothing on the server shows that this one exists.
 
-New after `v0.1.0-beta.12`: once the server has its **Public address**, its page says under **From the internet** whether the two ports answer, and the page of an application says when it runs behind a closed one. The control plane asks, by opening a connection from where it runs. It does not ask its own machine, since that connection would cross no firewall.
+New in `v0.1.0-beta.13`: once the server has its **Public address**, its page says under **From the internet** whether the two ports answer, and the page of an application says when it runs behind a closed one. The control plane asks, by opening a connection from where it runs. It does not ask its own machine, since that connection would cross no firewall.
 
 ### What it sets up
 
@@ -688,6 +688,12 @@ Docker stays installed. The installer then runs again as on a new machine.
 ## What has been tested
 
 On every change, in CI, a restore on a new machine as [Back up and restore](#back-up-and-restore) describes it (`deploy/control-plane/restore_real_test.sh`), in Ubuntu 24.04 containers with systemd, with both installers. A server runs an application, and its certificate is renewed after the backup. The control plane's machine is then removed, and another one is installed under the same name. Its restore refuses an archive of another installation and changes nothing, then restores the backup, and the name is pointed to it. The server waits under _Servers to re-adopt_ with the serial of its certificate, and comes back by itself once re-adopted, with the same replica in the same container. A new deployment then succeeds, and the application answers every second throughout. The agent of the new machine then joins the restored installation with `--rejoin`, which takes it as its own, and the lost machine is removed once it shows as down.
+
+With the published artifacts of `v0.1.0-beta.13`, on 25 December 2026:
+
+- The checksums of its 16 files and the attestations of the bundle, of both agents and of the CLI for Linux were verified. The control plane below went from `0.1.0-beta.12` to `0.1.0-beta.13` with `upgrade.sh`, in 66 seconds in all. The web interface answered 502 or 503 for about 45 of them, and three sites on its servers answered each time they were asked. The agents of its three servers connected again by themselves.
+- The control plane serves the installer of its release, byte for byte: the one that the command of **Add a server** checks.
+- **Not tried yet:** adding a real server by typing its code, and a real order at Hetzner.
 
 With the published artifacts of `v0.1.0-beta.12`, on 24 December 2026:
 
