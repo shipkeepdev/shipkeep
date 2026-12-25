@@ -2,7 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 
 import type { Page } from 'playwright';
 
-import { PrismaService } from '../platform/prisma/prisma.service';
+import { PrismaUnitOfWork } from '../platform/prisma/prisma-unit-of-work';
 
 import { browserApp } from './browser-app';
 import {
@@ -43,6 +43,11 @@ describe('adding a server in Chromium', () => {
         await page.evaluate<boolean>('document.documentElement.scrollWidth <= innerWidth'),
       ).toBe(true);
     }
+  }
+  /** The pairings of an organization, as its tenant: row level security hides them from anyone else. */
+  function pairings(organizationId: string): Promise<number> {
+    const work = fixture.app.get(PrismaUnitOfWork);
+    return work.runTenant(organizationId, () => work.client.serverPairing.count());
   }
   /** A request of an installer: no cookie, no account. */
   async function installer(page: Page, route: string, data: unknown): Promise<unknown> {
@@ -115,6 +120,7 @@ describe('adding a server in Chromium', () => {
       expect.stringMatching(/^sudo bash install\.sh --origin https:\/\/localhost:\d+ --pairing /),
     ]);
     await page.getByText('Waiting for the server').waitFor();
+    expect(await pairings(organizationId)).toBe(1);
     await readable(page);
     // The same lines, for a server that a provider is about to create.
     await page.getByRole('button', { name: 'Server to create' }).click();
@@ -204,7 +210,6 @@ describe('adding a server in Chromium', () => {
     await page.getByRole('button', { name: 'Create a join token' }).click();
     await page.locator('pre[aria-label="agent.yaml"]').waitFor();
     // No pairing was opened for a command nobody would see.
-    const prisma = fixture.app.get(PrismaService);
-    expect(await prisma.serverPairing.count({ where: { organizationId } })).toBe(0);
+    expect(await pairings(organizationId)).toBe(0);
   });
 });
