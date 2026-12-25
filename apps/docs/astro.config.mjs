@@ -44,6 +44,7 @@ export default defineConfig({
             { label: 'Introduction', slug: 'index' },
             { label: 'Install', slug: 'start/install' },
             { label: 'Install on is*hosting', slug: 'guides/install-on-ishosting' },
+            { label: 'Create a server at Hetzner', slug: 'guides/create-a-server' },
             { label: 'First deployment', slug: 'start/first-deployment' },
             { label: 'Concepts', slug: 'concepts/overview' },
             { label: 'Test a prerelease', slug: 'start/test-a-prerelease' },
