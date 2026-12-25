@@ -110,10 +110,11 @@ describe('server providers over HTTP', () => {
     admin = new Client({ connectionString: fixture.databaseUrl });
     await admin.connect();
   });
-  afterAll(async () => {
+  afterEach(() => {
     // A provider is never waited for with a transaction open.
-    expect(hetzner.held.length).toBeGreaterThan(5);
     expect(hetzner.held).not.toContain(true);
+  });
+  afterAll(async () => {
     await admin.end();
     await fixture.close();
   });
@@ -121,6 +122,7 @@ describe('server providers over HTTP', () => {
     await admin.query('DELETE FROM server_providers');
     await fixture.prisma.identityThrottle.deleteMany();
     hetzner.keys.length = 0;
+    hetzner.held.length = 0;
     hetzner.refuses = undefined;
     hetzner.down = false;
   });
@@ -135,6 +137,7 @@ describe('server providers over HTTP', () => {
       createdAt: expect.any(String),
     });
     expect(hetzner.keys).toEqual([FIRST]);
+    expect(hetzner.held).toEqual([false]);
     // An administrator, who adds servers, sees that it is connected.
     expect(await listed('admin')).toEqual([connected]);
 
@@ -207,6 +210,19 @@ describe('server providers over HTTP', () => {
     const [last, ...others] = await listed();
     expect(others).toEqual([]);
     expect(last.keyHint).toBe(connected.find(({ version }) => version === 2)?.keyHint);
+  });
+
+  it('names the key that went when another one takes its place at the same time', async () => {
+    const { id } = await connect(FIRST);
+    const { organizationId } = fixture;
+    const [removed, replaced] = await Promise.all([
+      stored((store) => store.remove(organizationId, id)),
+      stored((store) => store.connect(organizationId, 'hetzner', new Secret(SECOND), new Date())),
+    ]);
+    const left = await listed();
+    // Whichever came first: what was removed is not what is left.
+    expect(removed?.version).toBe(left.length ? 1 : 2);
+    expect(left.map((one) => one.id)).toEqual(left.length ? [replaced.id] : []);
   });
 
   it('gives an owner what the provider sells, and the keys they have there', async () => {

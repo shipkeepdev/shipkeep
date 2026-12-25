@@ -346,8 +346,10 @@ describe('organization export against PostgreSQL', () => {
         isDefault: true,
       }),
     ]);
-    expect(byType('server_provider')).toEqual([expect.objectContaining({ provider: 'hetzner' })]);
-    expect(byType('server_provider')[0]).not.toHaveProperty('keyHint');
+    // Neither the key, encrypted or not, nor its last characters.
+    expect(byType('server_provider').map((row) => Object.keys(row).sort())).toEqual([
+      ['createdAt', 'id', 'provider', 'triedAt', 'type', 'updatedAt'],
+    ]);
     expect(byType('release')).toEqual([
       expect.objectContaining({ number: 1, imageDigest: `sha256:${'d'.repeat(64)}` }),
     ]);

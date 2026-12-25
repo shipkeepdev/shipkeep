@@ -70,6 +70,6 @@ export interface ConnectedProviderStore {
     key: Secret,
     now: Date,
   ): Promise<ConnectedProvider>;
-  /** False when there is none. */
-  remove(organizationId: string, id: string): Promise<boolean>;
+  /** What was removed, or undefined when there was none. */
+  remove(organizationId: string, id: string): Promise<ConnectedProvider | undefined>;
 }

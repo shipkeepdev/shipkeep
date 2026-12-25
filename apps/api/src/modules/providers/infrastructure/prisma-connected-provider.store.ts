@@ -89,8 +89,7 @@ export class PrismaConnectedProviderStore implements ConnectedProviderStore {
     now: Date,
   ): Promise<ConnectedProvider> {
     // Two owners may connect at once: the second one replaces the key of the first.
-    await this.database.client
-      .$queryRaw`SELECT pg_advisory_xact_lock(${lockKey(organizationId)})::text`;
+    await this.lock(organizationId);
     const previous = await this.database.client.serverProvider.findFirst({
       where: { organizationId, provider },
       select: { id: true, version: true },
@@ -125,11 +124,19 @@ export class PrismaConnectedProviderStore implements ConnectedProviderStore {
     );
   }
 
-  async remove(organizationId: string, id: string): Promise<boolean> {
-    const { count } = await this.database.client.serverProvider.deleteMany({
-      where: { organizationId, id },
-    });
-    return count === 1;
+  async remove(organizationId: string, id: string): Promise<ConnectedProvider | undefined> {
+    // Another key may take the place of this one meanwhile: the audit names the one that went.
+    await this.lock(organizationId);
+    const removed = await this.find(organizationId, id);
+    if (removed)
+      await this.database.client.serverProvider.delete({ where: { id, organizationId } });
+    return removed;
+  }
+
+  /** One change at a time to the keys of an organization. */
+  private async lock(organizationId: string): Promise<void> {
+    await this.database.client
+      .$queryRaw`SELECT pg_advisory_xact_lock(${lockKey(organizationId)})::text`;
   }
 }
 

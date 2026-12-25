@@ -83,10 +83,9 @@ export class ConnectedProviders {
   /** Forgets a key. The servers ordered with it stay at the provider, and go on costing. */
   remove(context: SecurityContext, organizationId: string, id: string): Promise<void> {
     return this.scoped(context, 'integration.manage', organizationId, async () => {
-      const connected = await this.store.find(organizationId, id);
-      if (!connected || !(await this.store.remove(organizationId, id)))
-        throw new NotFoundError('resource');
-      await this.audit('removed', context, organizationId, connected, new Date());
+      const removed = await this.store.remove(organizationId, id);
+      if (!removed) throw new NotFoundError('resource');
+      await this.audit('removed', context, organizationId, removed, new Date());
     });
   }
 
