@@ -393,7 +393,7 @@ export class ServerPairing {
   });
   /** What was bought at the provider that is shown. */
   protected readonly purchase = computed(() => {
-    const bought = this.pairings.bought();
+    const bought = this.pairings.bought.of(this.organizationId());
     return bought && bought.host === this.guided() ? bought : null;
   });
   /** No command is needed yet. */
@@ -493,7 +493,7 @@ export class ServerPairing {
       untracked(() => {
         this.pairings.forget(this.organizationId());
         // The next server is another purchase; a command that is over needs a new one.
-        if (this.stage() === 'joined') this.pairings.bought.set(null);
+        if (this.stage() === 'joined') this.pairings.bought.set(this.organizationId(), null);
       });
     });
     effect(() => {
@@ -525,12 +525,16 @@ export class ServerPairing {
     if (known) {
       const pairing = await this.api.pairing(organizationId, known).catch(() => null);
       if (revision !== this.#revision) return;
+      const stage = pairing && pairingView(pairing).stage;
       // One that is over is worth showing only to who asks for it.
-      if (pairing && (id || !['joined', 'over'].includes(pairingView(pairing).stage))) {
+      if (pairing && (id || (stage !== 'joined' && stage !== 'over'))) {
         this.adopt(pairing);
         return;
       }
       this.pairings.forget(organizationId);
+      // Its server joined while no card followed it: the next one is another purchase.
+      if (stage === 'joined') this.pairings.bought.set(organizationId, null);
+      if (this.shopping()) return;
     }
     await this.open(organizationId, revision);
   }
@@ -623,7 +627,7 @@ export class ServerPairing {
   /** The server is bought there, or another one is to be chosen (null). */
   protected buy(purchase: Purchase | null): void {
     this.proceed(() => {
-      this.pairings.bought.set(purchase);
+      this.pairings.bought.set(this.organizationId(), purchase);
     });
     this.top();
   }

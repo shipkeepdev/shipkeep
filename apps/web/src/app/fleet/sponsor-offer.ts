@@ -1,4 +1,12 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  effect,
+  inject,
+  input,
+  untracked,
+} from '@angular/core';
 
 import { PrivateClipboard } from '../identity/private-clipboard';
 import { Icon } from '../shell/icon';
@@ -51,4 +59,14 @@ export class SponsorOffer {
   protected readonly message = computed(() =>
     this.copied() ? 'Code copied.' : (this.clipboard.message() ?? 'Enter the code when you pay.'),
   );
+
+  constructor() {
+    // Another code is not the one that was copied.
+    effect(() => {
+      if (this.offer().code)
+        untracked(() => {
+          this.clipboard.reset();
+        });
+    });
+  }
 }

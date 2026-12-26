@@ -338,8 +338,8 @@ export class ServerChoice {
   /** What was chosen before if it is still sold, otherwise the first place and a fair model. */
   private begin(offers: ServerOffers, orders: readonly ServerOrder[]): void {
     const { place, name, key } = this.form.controls;
-    const wanted = this.pairings.wanted();
-    this.pairings.wanted.set(null);
+    const wanted = this.pairings.wanted.of(this.organizationId());
+    this.pairings.wanted.set(this.organizationId(), null);
     const places = placesOf(offers);
     const kept = places.find(({ id }) => id === (wanted?.place || place.value)) ?? places.at(0);
     if (wanted) {

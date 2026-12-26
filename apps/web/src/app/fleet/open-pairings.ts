@@ -22,6 +22,23 @@ export interface WantedServer {
   readonly type: string | null;
 }
 
+/** One of each by organization: what is chosen in one means nothing in another. */
+class Chosen<T> {
+  readonly #all = signal<ReadonlyMap<string, T>>(new Map());
+
+  of(organizationId: string): T | null {
+    return this.#all().get(organizationId) ?? null;
+  }
+  set(organizationId: string, value: T | null): void {
+    this.#all.update((all) => {
+      const next = new Map(all);
+      if (value === null) next.delete(organizationId);
+      else next.set(organizationId, value);
+      return next;
+    });
+  }
+}
+
 /**
  * The commands this tab made, by organization: the API answers a command once, and leaving the page
  * or closing its card must not lose it. In memory only, and nothing in them is a secret.
@@ -32,9 +49,9 @@ export class OpenPairings {
   /** What was chosen last, which also says where the code is to be read. */
   readonly place = signal<Place>('here');
   /** What an order that failed begins again from. */
-  readonly wanted = signal<WantedServer | null>(null);
+  readonly wanted = new Chosen<WantedServer>();
   /** The server bought on the site of a provider: it is the command's turn. */
-  readonly bought = signal<Purchase | null>(null);
+  readonly bought = new Chosen<Purchase>();
 
   keep(organizationId: string, pairing: OpenPairing): void {
     this.#kept.set(organizationId, pairing);

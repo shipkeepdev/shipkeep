@@ -96,7 +96,7 @@ export class ServerCreation {
 
   /** What is chosen before the key is what the prices of the day begin with. */
   protected begin(type: string): void {
-    this.pairings.wanted.set({ name: '', place: '', type });
+    this.pairings.wanted.set(this.organizationId(), { name: '', place: '', type });
     this.turn(true);
   }
   protected turn(connecting: boolean): void {

@@ -8,9 +8,11 @@ import { ShellContext } from '../shell/shell-context';
 import type { Pairing, PairingServer } from './fleet-api';
 import { InstallCommand } from './install-command';
 import { OpenPairings } from './open-pairings';
+import { readOn } from './server-orders.spec-helpers';
 import { ServerPairing } from './server-pairing';
 
 const ORG = '0190f5a8-7b1c-7e2d-8f3a-0000000000aa';
+const OTHER = '0190f5a8-7b1c-7e2d-8f3a-0000000000ab';
 const PAIRING = '0190f5a8-7b1c-7e2d-8f3a-0000000000e1';
 const NODE = '0190f5a8-7b1c-7e2d-8f3a-0000000000bb';
 const BASE = `/api/v1/organizations/${ORG}`;
@@ -314,7 +316,7 @@ describe('adding a server', () => {
         'With the code, the first 6 months $3.32',
       ]);
       expect(plan('VPS M').checked).toBe(true);
-      expect(words()).toContain('Read on Dec 25, 2026; what counts is their page.');
+      expect(words()).toContain(`Read on ${readOn()}; what counts is their page.`);
       expect(words()).toContain('Shipkeep adds nothing to the price.');
       // The discount of the sponsor, on its card and with its code.
       expect(
@@ -327,6 +329,11 @@ describe('adding a server', () => {
       await press('SHIPKEEP40');
       expect(copied).toEqual(['SHIPKEEP40']);
       expect(words()).toContain('Code copied.');
+      // The next code is not the one that was copied.
+      await pick('is*hosting');
+      expect(button('SHIPKEEP20')).toBeDefined();
+      expect(words()).not.toContain('Code copied.');
+      await pick('Enzonic');
       expect(button('Offers of the day')?.getAttribute('href')).toBe(
         'https://docs.shipkeep.dev/guides/create-a-server-at-a-partner/',
       );
@@ -427,7 +434,43 @@ describe('adding a server', () => {
         state: 'confirmed',
         servers: [{ ...mine, state: 'confirmed', name: 'web-1', nodeId: NODE }],
       });
-      expect(kept.bought()).toBeNull();
+      expect(kept.bought.of(ORG)).toBeNull();
+    });
+
+    it('keeps what was bought to its organization, until its server joins', async () => {
+      routes[`POST /api/v1/organizations/${OTHER}/server-pairings`] = () => json({}, 503);
+      await show();
+      await toCreate();
+      await pick('Enzonic');
+      await order('Enzonic');
+      fixture.componentRef.setInput('organizationId', OTHER);
+      await settle();
+      expect(current()).toBe('1Server');
+      fixture.componentRef.setInput('organizationId', ORG);
+      await settle();
+      expect(current()).toBe('2Command');
+      expect(words()).toContain('VPS M at $4.87 a month');
+
+      // Over before a server ran it: the one that was bought still needs a command.
+      fixture.destroy();
+      pairing = { ...pairing, state: 'ended' };
+      create();
+      await settle();
+      expect(sent(PAIRINGS)).toHaveLength(2);
+      expect(current()).toBe('2Command');
+      expect(words()).toContain('VPS M at $4.87 a month');
+
+      // It joined while the card was closed: the next one is chosen first.
+      fixture.destroy();
+      pairing = {
+        ...pairing,
+        state: 'confirmed',
+        servers: [{ ...mine, state: 'confirmed', name: 'web-1', nodeId: NODE }],
+      };
+      create();
+      await settle();
+      expect(sent(PAIRINGS)).toHaveLength(2);
+      expect(current()).toBe('1Server');
     });
   });
 

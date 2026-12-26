@@ -148,11 +148,13 @@ describe('ordering a server in Chromium', () => {
     await page.getByRole('button', { name: 'Create a server' }).click();
     // Every logo shows, and the keyboard alone goes from one provider to the next.
     await page.getByRole('button', { name: 'Connect Hetzner to order it' }).waitFor();
-    expect(
-      await page.evaluate<number[]>(
-        "[...document.querySelectorAll('sk-server-hosts img')].map((one) => one.naturalWidth)",
-      ),
-    ).toEqual([expect.any(Number), 405, 1092]);
+    await expect
+      .poll(() =>
+        page.evaluate<number[]>(
+          "[...document.querySelectorAll('sk-server-hosts img')].map((one) => one.naturalWidth)",
+        ),
+      )
+      .toEqual([expect.any(Number), 405, 1092]);
     await readable(page);
     await page.getByRole('radio', { name: 'Hetzner' }).press('ArrowRight');
     await page.getByRole('link', { name: 'Order at Enzonic' }).waitFor();

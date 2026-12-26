@@ -12,9 +12,10 @@ import {
 } from './fleet-page.spec-helpers';
 import { OpenPairings } from './open-pairings';
 import { ServerCreation } from './server-creation';
-import { OFFERS, ORDER, PROVIDER } from './server-orders.spec-helpers';
+import { OFFERS, ORDER, PROVIDER, readOn } from './server-orders.spec-helpers';
 
 const ORG = '0190f5a8-7b1c-7e2d-8f3a-0000000000aa';
+const OTHER = '0190f5a8-7b1c-7e2d-8f3a-0000000000ab';
 const BASE = `/api/v1/organizations/${ORG}`;
 const PROVIDERS = `${BASE}/server-providers`;
 const OFFERED = `GET ${PROVIDERS}/${PROVIDER.id}/offers`;
@@ -82,7 +83,7 @@ describe('creating a server at Hetzner', () => {
     await show();
     // What is sold comes first: the key is asked for something, at a price.
     expect(screen.words()).toContain('What you pay Hetzner');
-    expect(screen.words()).toContain('Read on Dec 25, 2026.');
+    expect(screen.words()).toContain(`Read on ${readOn()}.`);
     screen.choose('CX43');
     expect(screen.words()).toContain('CX43€16.49');
     screen.choose('CX33');
@@ -235,16 +236,31 @@ describe('creating a server at Hetzner', () => {
     expect(sent()).toHaveLength(2);
   });
 
+  it('does not carry a choice to another organization', async () => {
+    const other = `/api/v1/organizations/${OTHER}`;
+    routes[`GET ${PROVIDERS}`] = () => json({ items: [] });
+    routes[`GET ${other}/server-providers`] = () => json({ items: [PROVIDER] });
+    routes[`GET ${other}/server-orders`] = () => json({ items: [] });
+    routes[`GET ${other}/server-providers/${PROVIDER.id}/offers`] = () => json(OFFERS);
+    await show();
+    screen.choose('CAX21');
+    await screen.press('Connect Hetzner to order it');
+    await screen.press('Back to the servers');
+    fixture.componentRef.setInput('organizationId', OTHER);
+    await screen.settle();
+    expect(screen.words()).toContain('CX33 in Nuremberg, Ubuntu 24.04');
+  });
+
   it('begins again from what was chosen for an order that was refused', async () => {
     const { wanted } = TestBed.inject(OpenPairings);
-    wanted.set({ name: 'shop', place: 'nbg1', type: 'cpx42' });
+    wanted.set(ORG, { name: 'shop', place: 'nbg1', type: 'cpx42' });
     await show();
     expect(screen.input('order-name').value).toBe('shop');
     // One of those behind the link, which is open then.
     expect(screen.words()).toContain('CPX42');
     expect(screen.button('Order at €69.99 a month')).toBeDefined();
     fixture.destroy();
-    wanted.set({ name: 'shop', place: 'sin', type: null });
+    wanted.set(ORG, { name: 'shop', place: 'sin', type: null });
     await show();
     expect(screen.input('order-name').value).toBe('shop');
     expect(screen.choice('Singapore').checked).toBe(true);
