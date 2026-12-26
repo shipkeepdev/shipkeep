@@ -23,18 +23,24 @@ import { InstallCommand, type PairingInstall } from './install-command';
 import { OpenPairings, type Place } from './open-pairings';
 import { ReachCheck } from './reach-check';
 import { Said } from './said';
+import { GuidedOrder } from './guided-order';
 import { ServerAcceptance } from './server-acceptance';
+import { ServerCatalogue } from './server-catalogue';
 import { ServerCreation } from './server-creation';
-import { GuidedOrder, isGuided, isHost, ServerHosts } from './server-hosts';
+import { ServerHosts } from './server-hosts';
 import type { ServerOrder } from './server-orders-api';
 import { installationRows, overReason, pairingView, reachRow } from './server-pairing-view';
 import { ServerReady } from './server-ready';
+import { isGuided, isHost, type Purchase } from './server-shops';
 import { ServerSteps } from './server-steps';
 import type { Text } from './server-view';
 
 const POLL_MS = 2500;
 /** The three ways on the card. */
 type Way = 'here' | 'create' | 'first-boot';
+/** A pairing is deleted some time after its hour: there is nothing left to follow. */
+const isGone = (error: unknown): boolean =>
+  error instanceof IdentityRequestError && error.status === 404;
 
 /**
  * Adding a server (ADR 0043): a command without a secret, the server that presents itself, its
@@ -48,6 +54,7 @@ type Way = 'here' | 'create' | 'first-boot';
     Icon,
     Said,
     ServerAcceptance,
+    ServerCatalogue,
     ServerCreation,
     ServerHosts,
     ServerReady,
@@ -70,7 +77,7 @@ type Way = 'here' | 'create' | 'first-boot';
               class="m-0 flex list-none items-center gap-2 p-0 text-[12px] max-sm:order-1 max-sm:w-full"
               [attr.aria-label]="'Steps' | t"
             >
-              @for (name of stages; track name; let i = $index; let last = $last) {
+              @for (name of stages(); track name; let i = $index; let last = $last) {
                 <li
                   class="flex items-center gap-2"
                   [class]="i === at() ? 'text-fg' : i < at()! ? 'text-fg3' : 'text-dim'"
@@ -112,8 +119,8 @@ type Way = 'here' | 'create' | 'first-boot';
       </div>
       <div class="p-5 max-sm:p-4">
         <!-- Outside the switch: the choice keeps the keyboard's focus when what follows it changes. -->
-        @if (stage() === 'hetzner' || stage() === 'command') {
-          <div class="mb-5 flex flex-col gap-4">
+        @if (choosing()) {
+          <div class="mb-6 flex flex-col gap-5">
             <div
               class="seg self-start max-sm:self-stretch"
               role="group"
@@ -133,7 +140,7 @@ type Way = 'here' | 'create' | 'first-boot';
                 </button>
               }
             </div>
-            @if (host(); as chosen) {
+            @if (stage() !== 'command' && host(); as chosen) {
               <sk-server-hosts [host]="chosen" (chosen)="go($event)" />
             }
           </div>
@@ -143,15 +150,21 @@ type Way = 'here' | 'create' | 'first-boot';
             <sk-server-creation
               [organizationId]="organizationId()"
               (ordered)="ordered.emit($event)"
+              (turned)="top()"
             />
+          }
+          @case ('catalogue') {
+            @if (guided(); as host) {
+              <sk-server-catalogue [host]="host" (bought)="buy($event)" />
+            }
           }
           @case ('command') {
             <div class="flex flex-col gap-4">
-              @if (guided(); as host) {
-                <sk-guided-order [host]="host" />
+              @if (purchase(); as bought) {
+                <sk-guided-order [purchase]="bought" (another)="buy(null)" />
               }
               @if (install(); as shown) {
-                @if (!guided()) {
+                @if (!purchase()) {
                   <p class="m-0 text-[13.5px] leading-[1.55] text-fg2">
                     {{
                       (firstBoot()
@@ -342,14 +355,25 @@ export class ServerPairing {
   protected readonly pairing = signal<Pairing | null>(null);
   protected readonly unread = signal(false);
   protected readonly view = computed(() => pairingView(this.pairing()));
-  /** A server is being ordered: the command, if there is one, waits for its turn. */
-  protected readonly stage = computed(() =>
-    this.place() === 'hetzner' ? 'hetzner' : this.view().stage,
+  /** A server is being chosen or ordered: the command, if there is one, waits for its turn. */
+  protected readonly stage = computed(() => {
+    const { stage } = this.view();
+    if (this.place() === 'hetzner') return 'hetzner';
+    return stage === 'command' && this.guided() && !this.purchase() ? 'catalogue' : stage;
+  });
+  protected readonly choosing = computed(() =>
+    ['hetzner', 'catalogue', 'command'].includes(this.stage()),
   );
-  protected readonly stages = ['Command', 'Confirmation', 'Installation'];
+  /** A server to buy comes before its command. */
+  protected readonly stages = computed(() => [
+    ...(this.guided() ? ['Server'] : []),
+    'Command',
+    'Confirmation',
+    'Installation',
+  ]);
   protected readonly at = computed(() => {
-    const at = ['command', 'presents', 'installing'].indexOf(this.stage());
-    return at < 0 ? null : at;
+    const at = ['catalogue', 'command', 'presents', 'installing'].indexOf(this.stage());
+    return at < 0 ? null : at - (this.guided() ? 0 : 1);
   });
   protected readonly choices: readonly {
     readonly key: Way;
@@ -370,6 +394,15 @@ export class ServerPairing {
     const place = this.place();
     return isGuided(place) ? place : null;
   });
+  /** What was bought at the provider that is shown. */
+  protected readonly purchase = computed(() => {
+    const bought = this.pairings.bought.of(this.organizationId());
+    return bought && bought.host === this.guided() ? bought : null;
+  });
+  /** No command is needed yet. */
+  private readonly shopping = computed(
+    () => this.place() === 'hetzner' || (!!this.guided() && !this.purchase()),
+  );
   protected readonly way = computed((): Way => {
     const place = this.place();
     return isHost(place) ? 'create' : place;
@@ -452,7 +485,7 @@ export class ServerPairing {
       });
     });
     effect((onCleanup) => {
-      if (!this.pairing()?.id || this.settled() || this.place() === 'hetzner') return;
+      if (!this.pairing()?.id || this.settled() || this.shopping()) return;
       const timer = setInterval(() => void this.read(), POLL_MS);
       onCleanup(() => {
         clearInterval(timer);
@@ -462,6 +495,8 @@ export class ServerPairing {
       if (!this.settled()) return;
       untracked(() => {
         this.pairings.forget(this.organizationId());
+        // The next server is another purchase; a command that is over needs a new one.
+        if (this.stage() === 'joined') this.pairings.bought.set(this.organizationId(), null);
       });
     });
     effect(() => {
@@ -486,19 +521,26 @@ export class ServerPairing {
     this.clipboard.reset();
     this.runner.reset();
     // An address that names a pairing shows it, whatever was chosen last.
-    if (id && this.place() === 'hetzner') this.place.set('here');
-    // Ordering opens a pairing of its own.
-    if (this.place() === 'hetzner') return;
+    if (id && this.shopping()) this.place.set('here');
+    // Ordering at Hetzner opens a pairing of its own, and a server to buy has no use for one yet.
+    if (this.shopping()) return;
     const known = id ?? this.pairings.last(organizationId);
     if (known) {
-      const pairing = await this.api.pairing(organizationId, known).catch(() => null);
+      const found = await this.api
+        .pairing(organizationId, known)
+        .catch((error: unknown) => (isGone(error) ? ('gone' as const) : null));
       if (revision !== this.#revision) return;
+      const pairing = found === 'gone' ? null : found;
+      const stage = pairing && pairingView(pairing).stage;
       // One that is over is worth showing only to who asks for it.
-      if (pairing && (id || !['joined', 'over'].includes(pairingView(pairing).stage))) {
+      if (pairing && (id || (stage !== 'joined' && stage !== 'over'))) {
         this.adopt(pairing);
         return;
       }
       this.pairings.forget(organizationId);
+      // Its server joined while no card followed it, or its hour is long past: another purchase.
+      if (stage === 'joined' || found === 'gone') this.pairings.bought.set(organizationId, null);
+      if (this.shopping()) return;
     }
     await this.open(organizationId, revision);
   }
@@ -554,8 +596,7 @@ export class ServerPairing {
       this.pairing.set(pairing);
     } catch (error: unknown) {
       if (revision !== this.#revision) return;
-      // A pairing is deleted some time after its hour: there is nothing left to follow.
-      if (error instanceof IdentityRequestError && error.status === 404) this.closed.emit();
+      if (isGone(error)) this.closed.emit();
       else if (++this.#failures > 1) this.unread.set(true);
     }
   }
@@ -584,11 +625,27 @@ export class ServerPairing {
     if (way !== this.way()) this.go(way === 'create' ? 'hetzner' : way);
   }
   protected go(place: Place): void {
-    const ordering = this.place() === 'hetzner';
-    this.place.set(place);
+    this.proceed(() => {
+      this.place.set(place);
+    });
+  }
+  /** The server is bought there, or another one is to be chosen (null). */
+  protected buy(purchase: Purchase | null): void {
+    this.proceed(() => {
+      this.pairings.bought.set(this.organizationId(), purchase);
+    });
+    this.top();
+  }
+  /** Makes the command when its turn comes, unless there is one already. */
+  private proceed(change: () => void): void {
+    const shopping = this.shopping();
+    change();
     this.clipboard.reset();
-    if (ordering && place !== 'hetzner' && !this.pairing())
+    if (shopping && !this.shopping() && !this.pairing())
       void this.start(this.organizationId(), undefined);
+  }
+  protected top(): void {
+    this.titleElement().nativeElement.focus();
   }
   protected copy(command: string): Promise<void> {
     return this.clipboard.copy(command);

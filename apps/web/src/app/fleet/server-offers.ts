@@ -1,5 +1,5 @@
 import type { ServerOffer, ServerOffers } from './server-orders-api';
-import type { Text } from './server-view';
+import type { PlanCard } from './server-plans';
 
 export type ServerPlace = ServerOffers['places'][number];
 
@@ -29,8 +29,10 @@ export function placeName(offers: Pick<ServerOffers, 'places'> | null, id: strin
  * The model chosen before the person chooses: the cheapest left that has 4 GB, so that a server
  * builds applications too, and runs images made for Intel and AMD, which not all are for ARM.
  */
-export function suggestedModel(models: readonly ServerOffer[]): ServerOffer | undefined {
-  const left = models.filter(({ available }) => available);
+export function suggestedModel<
+  M extends Pick<ServerOffer, 'architecture' | 'memoryGb'> & { readonly available?: boolean },
+>(models: readonly M[]): M | undefined {
+  const left = models.filter(({ available }) => available !== false);
   return (
     left.find(({ architecture, memoryGb }) => architecture === 'x86' && memoryGb >= 4) ??
     left.find(({ memoryGb }) => memoryGb >= 4) ??
@@ -38,29 +40,25 @@ export function suggestedModel(models: readonly ServerOffer[]): ServerOffer | un
   );
 }
 
-/** Its processors and memory, which is what a person compares. */
-export function modelPower({ processors, dedicated, memoryGb }: ServerOffer): Text {
-  const values = { memory: memoryGb };
-  return dedicated
-    ? {
-        t: '{n} dedicated processor, {memory} GB of memory',
-        values,
-        count: { n: processors, other: '{n} dedicated processors, {memory} GB of memory' },
-      }
-    : {
-        t: '{n} processor, {memory} GB of memory',
-        values,
-        count: { n: processors, other: '{n} processors, {memory} GB of memory' },
-      };
-}
-
-export function modelDetail({ type, architecture, diskGb }: ServerOffer): Text {
+/** What a model is made of. ARM is said: not every image runs on it. */
+export function modelParts({
+  processors,
+  dedicated,
+  architecture,
+  memoryGb,
+  diskGb,
+}: Pick<ServerOffer, 'processors' | 'architecture' | 'memoryGb' | 'diskGb'> & {
+  readonly dedicated?: boolean;
+}): Pick<PlanCard, 'processors' | 'memory' | 'disk'> {
+  const [one, other] = dedicated
+    ? ['{n} dedicated processor', '{n} dedicated processors']
+    : architecture === 'arm'
+      ? ['{n} ARM processor', '{n} ARM processors']
+      : ['{n} processor', '{n} processors'];
   return {
-    t:
-      architecture === 'arm'
-        ? '{model}, ARM, {disk} GB disk'
-        : '{model}, Intel or AMD, {disk} GB disk',
-    values: { model: modelName(type), disk: diskGb },
+    processors: { t: one, count: { n: processors, other } },
+    memory: { t: '{memory} GB of memory', values: { memory: memoryGb } },
+    disk: { t: '{disk} GB disk', values: { disk: diskGb } },
   };
 }
 

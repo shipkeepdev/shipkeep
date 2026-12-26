@@ -12,9 +12,10 @@ import {
 } from './fleet-page.spec-helpers';
 import { OpenPairings } from './open-pairings';
 import { ServerCreation } from './server-creation';
-import { OFFERS, ORDER, PROVIDER } from './server-orders.spec-helpers';
+import { OFFERS, ORDER, PROVIDER, readOn } from './server-orders.spec-helpers';
 
 const ORG = '0190f5a8-7b1c-7e2d-8f3a-0000000000aa';
+const OTHER = '0190f5a8-7b1c-7e2d-8f3a-0000000000ab';
 const BASE = `/api/v1/organizations/${ORG}`;
 const PROVIDERS = `${BASE}/server-providers`;
 const OFFERED = `GET ${PROVIDERS}/${PROVIDER.id}/offers`;
@@ -29,12 +30,14 @@ describe('creating a server at Hetzner', () => {
   let routes: FakeRoutes;
   let requests: SentRequest[];
   let ordered: string[];
+  let turned: number;
   let role: string | null;
   let mfa: boolean;
 
   beforeEach(() => {
     requests = [];
     ordered = [];
+    turned = 0;
     role = 'owner';
     mfa = false;
     routes = {
@@ -58,6 +61,7 @@ describe('creating a server at Hetzner', () => {
     fixture = TestBed.createComponent(ServerCreation);
     fixture.componentRef.setInput('organizationId', ORG);
     fixture.componentInstance.ordered.subscribe(({ id }) => ordered.push(id));
+    fixture.componentInstance.turned.subscribe(() => turned++);
     screen = new Screen(fixture);
     fixture.detectChanges();
     await screen.settle();
@@ -77,6 +81,18 @@ describe('creating a server at Hetzner', () => {
     routes[`GET ${PROVIDERS}`] = () => json({ items: connected });
     routes[`POST ${PROVIDERS}`] = () => problem('provider_key_reads_only');
     await show();
+    // What is sold comes first: the key is asked for something, at a price.
+    expect(screen.words()).toContain('What you pay Hetzner');
+    expect(screen.words()).toContain(`Read on ${readOn()}.`);
+    screen.choose('CX43');
+    expect(screen.words()).toContain('CX43€16.49');
+    screen.choose('CX33');
+    await screen.press('Connect Hetzner to order it');
+    expect(turned).toBe(1);
+    await screen.press('Back to the servers');
+    expect(sent()).toEqual([]);
+    screen.choose('CAX21');
+    await screen.press('Connect Hetzner to order it');
     await screen.press('Connect Hetzner');
     expect(screen.words()).toContain('Paste the key that Hetzner shows once.');
     expect(screen.words()).toContain('Type your password.');
@@ -100,7 +116,9 @@ describe('creating a server at Hetzner', () => {
       key: KEY,
       password: 'correct horse',
     });
-    expect(screen.button('Order at €8.99 a month')).toBeDefined();
+    // What was chosen before the key, at the price of the day.
+    expect(screen.button('Order at €10.99 a month')).toBeDefined();
+    expect(screen.input('order-name').value).toBe('web-2');
     // The key is nowhere on the page any more, but for its end.
     expect(screen.element.innerHTML).not.toContain(KEY);
     expect(screen.words()).toContain('Change the Hetzner key, which ends in x7Kd');
@@ -111,10 +129,13 @@ describe('creating a server at Hetzner', () => {
     // web-1 is taken, the first model is sold out, and the only key is the person's.
     expect(screen.input('order-name').value).toBe('web-2');
     expect(screen.words()).toContain('CX33 in Nuremberg, Ubuntu 24.04');
-    expect(screen.words()).toContain('without tax (€10.70 with it)');
+    expect(screen.words()).toContain('IPv4 addressIncluded');
+    expect(screen.words()).toContain('A month at most, before tax €8.99');
+    expect(screen.words()).toContain('With tax €10.70');
     expect(screen.words()).toContain('See the 2 other models');
     screen.choose('CPX22');
-    expect(screen.words()).toContain('A month at most, without tax, IPv4');
+    expect(screen.words()).toContain('A month at most, before tax €19.99');
+    expect(screen.words()).not.toContain('With tax');
     screen.fill('order-name', 'web server');
     await screen.press('Order at €19.99 a month');
     expect(screen.words()).toContain('Name it with 3 to 40 lowercase letters');
@@ -215,16 +236,31 @@ describe('creating a server at Hetzner', () => {
     expect(sent()).toHaveLength(2);
   });
 
+  it('does not carry a choice to another organization', async () => {
+    const other = `/api/v1/organizations/${OTHER}`;
+    routes[`GET ${PROVIDERS}`] = () => json({ items: [] });
+    routes[`GET ${other}/server-providers`] = () => json({ items: [PROVIDER] });
+    routes[`GET ${other}/server-orders`] = () => json({ items: [] });
+    routes[`GET ${other}/server-providers/${PROVIDER.id}/offers`] = () => json(OFFERS);
+    await show();
+    screen.choose('CAX21');
+    await screen.press('Connect Hetzner to order it');
+    await screen.press('Back to the servers');
+    fixture.componentRef.setInput('organizationId', OTHER);
+    await screen.settle();
+    expect(screen.words()).toContain('CX33 in Nuremberg, Ubuntu 24.04');
+  });
+
   it('begins again from what was chosen for an order that was refused', async () => {
     const { wanted } = TestBed.inject(OpenPairings);
-    wanted.set({ name: 'shop', place: 'nbg1', type: 'cpx42' });
+    wanted.set(ORG, { name: 'shop', place: 'nbg1', type: 'cpx42' });
     await show();
     expect(screen.input('order-name').value).toBe('shop');
     // One of those behind the link, which is open then.
-    expect(screen.words()).toContain('8 processors, 16 GB of memory');
+    expect(screen.words()).toContain('CPX42');
     expect(screen.button('Order at €69.99 a month')).toBeDefined();
     fixture.destroy();
-    wanted.set({ name: 'shop', place: 'sin', type: null });
+    wanted.set(ORG, { name: 'shop', place: 'sin', type: null });
     await show();
     expect(screen.input('order-name').value).toBe('shop');
     expect(screen.choice('Singapore').checked).toBe(true);
@@ -244,7 +280,7 @@ describe('creating a server at Hetzner', () => {
     await screen.press('Change the key');
     await screen.press('Disconnect Hetzner');
     expect(sent().map(({ path }) => path)).toEqual([`${PROVIDERS}/${PROVIDER.id}/remove`]);
-    expect(screen.words()).toContain('Encrypted, and never shown again.');
+    expect(screen.button('Connect Hetzner to order it')).toBeDefined();
     expect(screen.button('Disconnect Hetzner')).toBeUndefined();
   });
 

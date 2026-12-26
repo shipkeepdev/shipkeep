@@ -24,11 +24,11 @@ import { required } from '../workspace/validators';
 import { OpenPairings } from './open-pairings';
 import { proofControls, proofErrors, ProofFields, proofOf } from './proof-fields';
 import { Said } from './said';
+import { type BillLine, ServerBill } from './server-bill';
 import {
   freeName,
-  modelDetail,
   modelName,
-  modelPower,
+  modelParts,
   modelsIn,
   placeName,
   placesOf,
@@ -37,12 +37,15 @@ import {
 } from './server-offers';
 import { refusedText } from './server-order-view';
 import {
+  type ServerOffer,
   type ServerOffers,
   type ServerOrder,
   type ServerProvider,
   ServerOrdersApi,
 } from './server-orders-api';
-import type { Text } from './server-view';
+import { ServerPlaces } from './server-places';
+import { ServerPlans } from './server-plans';
+import { raw, type Text } from './server-view';
 
 type Field = 'name' | 'key' | 'password' | 'totp';
 /** The public key given to the server: none, or the number the provider knows it by. */
@@ -54,89 +57,41 @@ const OUTDATED: ReadonlySet<string> = new Set(['provider_sold_out', 'server_pric
 /** Chooses a server at Hetzner, and orders it at the price shown (ADR 0044). */
 @Component({
   selector: 'sk-server-choice',
-  imports: [...SELECT_PARTS, ProofFields, ReactiveFormsModule, Said, T],
+  imports: [
+    ...SELECT_PARTS,
+    ProofFields,
+    ReactiveFormsModule,
+    Said,
+    ServerBill,
+    ServerPlaces,
+    ServerPlans,
+    T,
+  ],
   providers: [MutationRunner],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (offers(); as sold) {
       <form
-        class="grid grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] gap-10 max-lg:grid-cols-1 max-lg:gap-7"
+        class="grid grid-cols-[minmax(0,1fr)_minmax(300px,360px)] items-start gap-7 max-lg:grid-cols-1"
         [formGroup]="form"
         (ngSubmit)="order()"
       >
         <div class="flex min-w-0 flex-col gap-5">
-          <div
-            class="flex min-w-0 flex-col gap-2"
-            role="radiogroup"
-            aria-labelledby="order-place-label"
-          >
-            <div id="order-place-label" class="text-[12px] text-fg3">{{ 'Place' | t }}</div>
-            <div class="flex flex-wrap gap-2">
-              @for (place of places(); track place.id) {
-                <label
-                  class="cursor-pointer rounded-lg border px-3 py-[7px] text-[13px] has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-offset-2 has-[input:focus-visible]:outline-rose"
-                  [class]="
-                    chosen().place === place.id
-                      ? 'border-fg bg-sel text-fg'
-                      : 'border-ctl text-fg3 hover:text-fg'
-                  "
-                >
-                  <input
-                    type="radio"
-                    class="sr-only"
-                    formControlName="place"
-                    [value]="place.id"
-                  />{{ place.city | t }}
-                </label>
-              }
-            </div>
-          </div>
-          <div
-            class="flex min-w-0 flex-col gap-2"
-            role="radiogroup"
-            aria-labelledby="order-model-label"
-          >
-            <div id="order-model-label" class="text-[12px] text-fg3">{{ 'Model' | t }}</div>
-            <div class="overflow-hidden rounded-xl border border-line">
-              @for (model of shownModels(); track model.offer.type; let first = $first) {
-                <label
-                  class="flex items-center gap-3.5 px-4 py-3 has-[input:focus-visible]:outline-2 has-[input:focus-visible]:-outline-offset-2 has-[input:focus-visible]:outline-rose"
-                  [class.border-t]="!first"
-                  [class.border-line2]="!first"
-                  [class.bg-sel]="model.chosen"
-                  [class]="model.offer.available ? 'cursor-pointer' : 'opacity-55'"
-                >
-                  <input
-                    type="radio"
-                    class="sr-only"
-                    formControlName="type"
-                    [value]="model.offer.type"
-                    [attr.disabled]="model.offer.available ? null : ''"
-                  />
-                  <span
-                    class="grid size-[16px] shrink-0 place-items-center rounded-full border"
-                    [class]="model.chosen ? 'border-paper' : 'border-ctl2'"
-                    aria-hidden="true"
-                  >
-                    @if (model.chosen) {
-                      <span class="size-[8px] rounded-full bg-paper"></span>
-                    }
-                  </span>
-                  <span class="min-w-0 flex-1">
-                    <span class="block text-[13.5px] text-fg">{{ model.power | said }}</span>
-                    <span class="block text-[12px] text-mute">{{ model.detail | said }}</span>
-                  </span>
-                  <span class="shrink-0 text-right text-[13.5px] text-fg">
-                    @if (model.offer.available) {
-                      {{ model.price }}
-                      <span class="block text-[11.5px] text-mute">{{ 'a month' | t }}</span>
-                    } @else {
-                      <span class="text-mute">{{ 'Sold out' | t }}</span>
-                    }
-                  </span>
-                </label>
-              }
-            </div>
+          <h3 id="order-model-label" class="m-0 text-[14px] font-medium text-fg">
+            {{ 'Server' | t }}
+          </h3>
+          <sk-server-places
+            [places]="placeChoices()"
+            [chosen]="chosen().place"
+            (choose)="form.controls.place.setValue($event)"
+          />
+          <div class="flex min-w-0 flex-col gap-2.5">
+            <sk-server-plans
+              labelledby="order-model-label"
+              [plans]="shownModels()"
+              [chosen]="chosen().type"
+              (choose)="form.controls.type.setValue($event)"
+            />
             @if (hiddenModels(); as n) {
               <button
                 type="button"
@@ -198,17 +153,26 @@ const OUTDATED: ReadonlySet<string> = new Set(['provider_sold_out', 'server_pric
             </p>
           </div>
           @if (offer(); as one) {
-            <div class="rounded-xl border border-line px-4 py-3.5">
-              <div class="flex items-baseline justify-between gap-4">
-                <span class="text-[13px] text-fg2">{{
-                  '{model} in {place}, Ubuntu 24.04' | t: { model: model(), place: city() }
-                }}</span>
-                <span class="shrink-0 text-[19px] text-fg">{{ price() }}</span>
-              </div>
-              <p class="m-0 mt-1.5 text-[12.5px] leading-[1.55] text-mute">
-                {{ terms() | said }}
+            <section
+              class="flex flex-col gap-3.5 rounded-xl border border-line p-4"
+              aria-labelledby="order-bill-label"
+            >
+              <h3 id="order-bill-label" class="m-0 text-[14px] font-medium text-fg">
+                {{ 'What you pay {host}' | t: { host: 'Hetzner' } }}
+              </h3>
+              <sk-server-bill
+                [lines]="lines()"
+                [label]="{ t: 'A month at most, before tax' }"
+                [total]="price()"
+                [below]="taxed(one)"
+              />
+              <p class="m-0 text-[12.5px] leading-[1.55] text-mute">
+                {{
+                  '{host} bills your own account by the hour, even switched off, until the server is deleted. Shipkeep adds nothing to the price.'
+                    | t: { host: 'Hetzner' }
+                }}
               </p>
-            </div>
+            </section>
           }
           <sk-proof-fields prefix="order" [controls]="form.controls" [errors]="errors()" />
           @if (refused(); as text) {
@@ -295,6 +259,9 @@ export class ServerChoice {
     const offers = this.offers();
     return offers ? placesOf(offers) : [];
   });
+  protected readonly placeChoices = computed(() =>
+    this.places().map(({ id, city }) => ({ id, name: city })),
+  );
   private readonly models = computed(() => {
     const offers = this.offers();
     return offers ? modelsIn(offers, this.place()) : [];
@@ -306,12 +273,14 @@ export class ServerChoice {
   protected readonly shownModels = computed(() => {
     const currency = this.offers()?.currency ?? 'EUR';
     const models = this.models();
+    const recommended = suggestedModel(models);
     return (this.all() ? models : models.slice(0, SHOWN_MODELS)).map((offer) => ({
-      offer,
-      power: modelPower(offer),
-      detail: modelDetail(offer),
+      ...modelParts(offer),
+      id: offer.type,
+      name: modelName(offer.type),
       price: this.i18n.money(offer.monthly.net, currency),
-      chosen: offer.type === this.type(),
+      recommended: offer === recommended,
+      available: offer.available,
     }));
   });
   protected readonly hiddenModels = computed(
@@ -322,17 +291,6 @@ export class ServerChoice {
     this.i18n.t(placeName(this.offers(), this.offer()?.place ?? '')),
   );
   protected readonly price = computed(() => this.money('net'));
-  protected readonly terms = computed((): Text => {
-    const monthly = this.offer()?.monthly;
-    return monthly && monthly.gross !== monthly.net
-      ? {
-          t: 'A month at most, without tax ({gross} with it), IPv4 address included. Hetzner bills it by the hour, even switched off, until it is deleted.',
-          values: { gross: this.money('gross') },
-        }
-      : {
-          t: 'A month at most, without tax, IPv4 address included. Hetzner bills it by the hour, even switched off, until it is deleted.',
-        };
-  });
   /** The orders there were when the page opened: another one can only be the one just sent. */
   #known: ReadonlySet<string> = new Set();
   #loads = 0;
@@ -380,14 +338,15 @@ export class ServerChoice {
   /** What was chosen before if it is still sold, otherwise the first place and a fair model. */
   private begin(offers: ServerOffers, orders: readonly ServerOrder[]): void {
     const { place, name, key } = this.form.controls;
-    const wanted = this.pairings.wanted();
-    this.pairings.wanted.set(null);
+    const wanted = this.pairings.wanted.of(this.organizationId());
+    this.pairings.wanted.set(this.organizationId(), null);
     const places = placesOf(offers);
-    const kept = places.find(({ id }) => id === (wanted?.place ?? place.value)) ?? places.at(0);
+    const kept = places.find(({ id }) => id === (wanted?.place || place.value)) ?? places.at(0);
     if (wanted) {
       name.setValue(wanted.name);
       this.form.controls.type.setValue(wanted.type ?? '');
-    } else if (!name.value) {
+    }
+    if (!name.value) {
       const nodes = this.shell.nodes() ?? [];
       name.setValue(freeName([...nodes, ...orders].map((one) => one.name)));
     }
@@ -408,6 +367,24 @@ export class ServerChoice {
     const at = models.findIndex((one) => one.available && one.type === type.value);
     if (at >= SHOWN_MODELS) this.all.set(true);
     if (at < 0) type.setValue(suggestedModel(models)?.type ?? '');
+  }
+
+  protected taxed({ monthly: { net, gross } }: ServerOffer): BillLine | undefined {
+    return gross === net
+      ? undefined
+      : { label: { t: 'With tax' }, value: raw(this.money('gross')) };
+  }
+  protected lines(): readonly BillLine[] {
+    return [
+      {
+        label: {
+          t: '{model} in {place}, Ubuntu 24.04',
+          values: { model: this.model(), place: this.city() },
+        },
+        value: raw(this.price()),
+      },
+      { label: { t: 'IPv4 address' }, value: { t: 'Included' } },
+    ];
   }
 
   protected others(n: number): Text {

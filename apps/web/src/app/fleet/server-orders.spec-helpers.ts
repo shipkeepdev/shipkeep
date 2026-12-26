@@ -1,5 +1,6 @@
 import type { Pairing, PairingServer } from './fleet-api';
 import type { ServerOffer, ServerOffers, ServerOrder, ServerProvider } from './server-orders-api';
+import { PRICES_READ } from './server-shops';
 
 export const PROVIDER: ServerProvider = {
   id: '0190f5a8-7b1c-7e2d-8f3a-0000000000f1',
@@ -101,3 +102,7 @@ export const OFFERS: ServerOffers = {
   ],
   publicKeys: [{ id: 7, name: 'Laptop' }],
 };
+
+/** The day the price lists were read, as the page writes it wherever the test runs. */
+export const readOn = (): string =>
+  new Intl.DateTimeFormat('en-US', { dateStyle: 'medium' }).format(new Date(PRICES_READ));

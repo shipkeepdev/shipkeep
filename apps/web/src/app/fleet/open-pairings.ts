@@ -1,7 +1,7 @@
 import { Injectable, signal } from '@angular/core';
 
 import type { PairingInstall } from './install-command';
-import type { ServerHost } from './server-hosts';
+import type { Purchase, ServerHost } from './server-shops';
 
 interface OpenPairing {
   readonly id: string;
@@ -13,12 +13,30 @@ interface OpenPairing {
  */
 export type Place = 'here' | ServerHost | 'first-boot';
 
-/** What was chosen for a server that could not be ordered. */
+/** What was chosen for a server that could not be ordered, or before its provider was connected. */
 export interface WantedServer {
+  /** Empty when none was given yet. */
   readonly name: string;
   readonly place: string;
   /** Null to choose another model. */
   readonly type: string | null;
+}
+
+/** One of each by organization: what is chosen in one means nothing in another. */
+class Chosen<T> {
+  readonly #all = signal<ReadonlyMap<string, T>>(new Map());
+
+  of(organizationId: string): T | null {
+    return this.#all().get(organizationId) ?? null;
+  }
+  set(organizationId: string, value: T | null): void {
+    this.#all.update((all) => {
+      const next = new Map(all);
+      if (value === null) next.delete(organizationId);
+      else next.set(organizationId, value);
+      return next;
+    });
+  }
 }
 
 /**
@@ -31,7 +49,9 @@ export class OpenPairings {
   /** What was chosen last, which also says where the code is to be read. */
   readonly place = signal<Place>('here');
   /** What an order that failed begins again from. */
-  readonly wanted = signal<WantedServer | null>(null);
+  readonly wanted = new Chosen<WantedServer>();
+  /** The server bought on the site of a provider: it is the command's turn. */
+  readonly bought = new Chosen<Purchase>();
 
   keep(organizationId: string, pairing: OpenPairing): void {
     this.#kept.set(organizationId, pairing);

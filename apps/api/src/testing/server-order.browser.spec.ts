@@ -146,14 +146,38 @@ describe('ordering a server in Chromium', () => {
     );
     await page.getByRole('button', { name: 'Add a server', exact: true }).click();
     await page.getByRole('button', { name: 'Create a server' }).click();
-    // The other providers are guided, up to a command.
-    await page.getByRole('radio', { name: 'Enzonic' }).press('ArrowDown');
-    await page.getByRole('link', { name: 'Open is*hosting' }).waitFor();
+    // Every logo shows, and the keyboard alone goes from one provider to the next.
+    await page.getByRole('button', { name: 'Connect Hetzner to order it' }).waitFor();
+    await expect
+      .poll(() =>
+        page.evaluate<boolean[]>(
+          "[...document.querySelectorAll('sk-server-hosts img')].map((one) => one.complete && one.naturalWidth > 0)",
+        ),
+      )
+      .toEqual([true, true, true]);
+    await readable(page);
+    await page.getByRole('radio', { name: 'Hetzner' }).press('ArrowRight');
+    await page.getByRole('link', { name: 'Order at Enzonic' }).waitFor();
+    await page.keyboard.press('ArrowRight');
+    await page.getByRole('link', { name: 'Order at is*hosting' }).waitFor();
+    await readable(page);
+    await page.getByRole('button', { name: 'I already have it: show the command' }).click();
     await page.getByRole('button', { name: 'Copy the command' }).waitFor();
     await readable(page);
-    // The focus stayed on the choice: the keyboard alone goes on to the next one.
-    await page.keyboard.press('ArrowDown');
+    await page.getByRole('button', { name: 'Choose another server' }).click();
+    // The order opens the page of the provider in another tab; here, its command is next.
+    await page.getByRole('radio', { name: 'is*hosting' }).press('ArrowLeft');
+    await page.context().route('https://vps.panel.enzonic.com/**', (route) => route.abort());
+    const tab = page.context().waitForEvent('page');
+    await page.getByRole('link', { name: 'Order at Enzonic' }).click();
+    await (await tab).close();
+    await page.getByText('VPS M at $4.87 a month').waitFor();
+    await page.getByRole('button', { name: 'Copy the command' }).waitFor();
+    await readable(page);
+    await page.getByRole('button', { name: 'Choose another server' }).click();
+    await page.getByRole('radio', { name: 'Enzonic' }).press('ArrowLeft');
 
+    await page.getByRole('button', { name: 'Connect Hetzner to order it' }).click();
     await page.getByLabel('Hetzner key').waitFor();
     await readable(page);
     await fillPrivate(page.locator('#provider-key'), FAKE_KEY);
@@ -175,7 +199,7 @@ describe('ordering a server in Chromium', () => {
     await page.getByText('CX33 in Nuremberg, Ubuntu 24.04').waitFor();
     await readable(page);
     await page.getByRole('button', { name: 'See the 2 other models' }).click();
-    await page.getByText('8 processors, 16 GB of memory').waitFor();
+    await page.getByRole('radio', { name: /CPX42/ }).waitFor();
 
     // The provider refuses: nothing was bought, and the choice is still there.
     hetzner.answer = 'refused';

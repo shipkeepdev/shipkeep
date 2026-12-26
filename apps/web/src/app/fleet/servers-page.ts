@@ -405,7 +405,7 @@ export class ServersPage {
   }
 
   protected async orderAgain(wanted: WantedServer | null): Promise<void> {
-    this.pairings.wanted.set(wanted);
+    this.pairings.wanted.set(this.organizationId(), wanted);
     await this.restart('hetzner');
   }
 

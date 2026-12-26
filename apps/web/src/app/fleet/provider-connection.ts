@@ -32,6 +32,9 @@ import type { Text } from './server-view';
   template: `
     <div class="grid grid-cols-2 gap-10 max-lg:grid-cols-1 max-lg:gap-6">
       <div class="flex min-w-0 flex-col gap-5">
+        <h3 class="m-0 text-[14px] font-medium text-fg">
+          {{ (connected() ? 'Another Hetzner key' : 'Connect Hetzner, once') | t }}
+        </h3>
         <p class="m-0 text-[13.5px] leading-[1.55] text-fg2">
           {{
             'Shipkeep orders the server and installs it. You find it here, ready to deploy. The Hetzner account is yours, and Hetzner bills you.'
@@ -113,10 +116,10 @@ import type { Text } from './server-view';
             <button type="button" class="btn" [disabled]="held()" (click)="disconnect()">
               {{ 'Disconnect Hetzner' | t }}
             </button>
-            <button type="button" class="btn" [disabled]="runner.busy()" (click)="cancelled.emit()">
-              {{ 'Cancel' | t }}
-            </button>
           }
+          <button type="button" class="btn" [disabled]="runner.busy()" (click)="cancelled.emit()">
+            {{ (connected() ? 'Cancel' : 'Back to the servers') | t }}
+          </button>
         </div>
         <p class="m-0 text-[12.5px] leading-[1.55] text-mute">
           {{

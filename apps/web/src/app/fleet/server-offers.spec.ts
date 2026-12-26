@@ -1,7 +1,6 @@
 import {
   freeName,
-  modelDetail,
-  modelPower,
+  modelParts,
   modelsIn,
   placeName,
   placesOf,
@@ -27,20 +26,18 @@ describe('what a provider sells', () => {
     expect(suggestedModel([{ ...small, available: false }])).toBeUndefined();
   });
 
-  it('describes a model by its power, then by its name', () => {
-    expect(modelPower(offerOf('cx23', 599))).toEqual({
-      t: '{n} processor, {memory} GB of memory',
-      values: { memory: 4 },
-      count: { n: 2, other: '{n} processors, {memory} GB of memory' },
+  it('says what a model is made of, and when it is ARM', () => {
+    expect(modelParts(offerOf('cx23', 599))).toEqual({
+      processors: { t: '{n} processor', count: { n: 2, other: '{n} processors' } },
+      memory: { t: '{memory} GB of memory', values: { memory: 4 } },
+      disk: { t: '{disk} GB disk', values: { disk: 40 } },
     });
-    expect(modelPower(offerOf('ccx13', 4249, { dedicated: true })).t).toBe(
-      '{n} dedicated processor, {memory} GB of memory',
+    expect(modelParts(offerOf('ccx13', 4249, { dedicated: true })).processors.count?.other).toBe(
+      '{n} dedicated processors',
     );
-    expect(modelDetail(offerOf('cax11', 649, { architecture: 'arm' }))).toEqual({
-      t: '{model}, ARM, {disk} GB disk',
-      values: { model: 'CAX11', disk: 40 },
-    });
-    expect(modelDetail(offerOf('cpx22', 1999)).t).toBe('{model}, Intel or AMD, {disk} GB disk');
+    expect(modelParts(offerOf('cax11', 649, { architecture: 'arm' })).processors.t).toBe(
+      '{n} ARM processor',
+    );
   });
 
   it('names a server with the first number that is free', () => {
