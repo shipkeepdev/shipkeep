@@ -1,6 +1,6 @@
 # Installing Shipkeep
 
-> **Status: a prerelease.** A control plane installed with [`v0.1.0-beta.3`](https://github.com/shipkeepdev/shipkeep/releases/tag/v0.1.0-beta.3) runs on a real server with a public certificate, upgraded since to [`v0.1.0-beta.13`](https://github.com/shipkeepdev/shipkeep/releases/tag/v0.1.0-beta.13), from its own web interface or by hand. Two servers of two other providers, attached to it over the internet and joined by the private network, have run applications and databases, with encrypted backups to a real bucket and restores, and a single machine was installed from scratch (see [What has been tested](#what-has-been-tested)). A real mail provider has not been tried yet. Use it on servers you can afford to lose, and please [report](https://github.com/shipkeepdev/shipkeep/issues) where it breaks.
+> **Status: a prerelease.** A control plane installed with [`v0.1.0-beta.3`](https://github.com/shipkeepdev/shipkeep/releases/tag/v0.1.0-beta.3) runs on a real server with a public certificate, upgraded since to [`v0.1.0-beta.14`](https://github.com/shipkeepdev/shipkeep/releases/tag/v0.1.0-beta.14), from its own web interface or by hand. Two servers of two other providers, attached to it over the internet and joined by the private network, have run applications and databases, with encrypted backups to a real bucket and restores, and a single machine was installed from scratch (see [What has been tested](#what-has-been-tested)). A real mail provider has not been tried yet. Use it on servers you can afford to lose, and please [report](https://github.com/shipkeepdev/shipkeep/issues) where it breaks.
 
 A Shipkeep installation has two kinds of machines:
 
@@ -689,11 +689,15 @@ Docker stays installed. The installer then runs again as on a new machine.
 
 On every change, in CI, a restore on a new machine as [Back up and restore](#back-up-and-restore) describes it (`deploy/control-plane/restore_real_test.sh`), in Ubuntu 24.04 containers with systemd, with both installers. A server runs an application, and its certificate is renewed after the backup. The control plane's machine is then removed, and another one is installed under the same name. Its restore refuses an archive of another installation and changes nothing, then restores the backup, and the name is pointed to it. The server waits under _Servers to re-adopt_ with the serial of its certificate, and comes back by itself once re-adopted, with the same replica in the same container. A new deployment then succeeds, and the application answers every second throughout. The agent of the new machine then joins the restored installation with `--rejoin`, which takes it as its own, and the lost machine is removed once it shows as down.
 
+With the published artifacts of `v0.1.0-beta.14`, on 26 December 2026:
+
+- The checksums of its 16 files and the attestations of the bundle, of both agents and of the CLI for Linux were verified. The control plane below went from `0.1.0-beta.13` to `0.1.0-beta.14` with `upgrade.sh`, in 35 seconds in all. The web interface answered 502 or 503 for about 15 of them, and three sites on its servers answered each time they were asked. The agents of its three servers connected again by themselves.
+- **Not tried yet:** adding a real server by typing its code, and a real order at Hetzner.
+
 With the published artifacts of `v0.1.0-beta.13`, on 25 December 2026:
 
 - The checksums of its 16 files and the attestations of the bundle, of both agents and of the CLI for Linux were verified. The control plane below went from `0.1.0-beta.12` to `0.1.0-beta.13` with `upgrade.sh`, in 66 seconds in all. The web interface answered 502 or 503 for about 45 of them, and three sites on its servers answered each time they were asked. The agents of its three servers connected again by themselves.
 - The control plane serves the installer of its release, byte for byte: the one that the command of **Add a server** checks.
-- **Not tried yet:** adding a real server by typing its code, and a real order at Hetzner.
 
 With the published artifacts of `v0.1.0-beta.12`, on 24 December 2026:
 

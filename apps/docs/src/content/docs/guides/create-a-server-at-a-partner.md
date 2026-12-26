@@ -9,7 +9,7 @@ Order the server on their site, run one command on it, and it appears in **Serve
 Both provide servers to the project. The link to is\*hosting below is an affiliate link: the project's maintainer earns a commission on orders made through it. Shipkeep runs the same way on any Ubuntu 24.04 server: see [Add a server](/start/install/#add-a-server).
 :::
 
-New in `v0.1.0-beta.13` in the web interface: **Servers**, **Add a server**, **Create a server**, then the provider. With an older version, choose the same settings and use the command it gives.
+New in `v0.1.0-beta.13` in the web interface: **Servers**, **Add a server**, **Create a server**, then the provider. Since `v0.1.0-beta.14`, its servers show there with their prices and the code of the offer. With an older version, choose the same settings and use the command it gives.
 
 This page adds a server to a Shipkeep that already runs. To install Shipkeep itself on a first server, see [Install on is\*hosting](/guides/install-on-ishosting/).
 
