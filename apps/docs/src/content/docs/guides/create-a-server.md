@@ -5,7 +5,7 @@ description: Connect your Hetzner project, order a server with its price in view
 
 Without a server yet, order one from Shipkeep. It is created in your own Hetzner account, installs itself, and appears in **Servers**, ready to deploy. Hetzner bills you; Shipkeep takes nothing on it.
 
-New in `v0.1.0-beta.13`. Hetzner Cloud is the only provider that Shipkeep orders from by itself so far. For a server at [Enzonic or is\*hosting](/guides/create-a-server-at-a-partner/), at another provider, or that you already have, you run a command on it: see [Add a server](/start/install/#add-a-server).
+New in `v0.1.0-beta.13`; since `v0.1.0-beta.14`, the servers and their prices show before you connect your account. Hetzner Cloud is the only provider that Shipkeep orders from by itself so far. For a server at [Enzonic or is\*hosting](/guides/create-a-server-at-a-partner/), at another provider, or that you already have, you run a command on it: see [Add a server](/start/install/#add-a-server).
 
 ## Before you start
 

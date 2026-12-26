@@ -1,6 +1,6 @@
 # Shipkeep
 
-> Shipkeep is an open source (Apache-2.0), self-hosted platform as a service (PaaS) that deploys applications, databases and services to servers you own, without Kubernetes. It is in beta. Its prerelease, v0.1.0-beta.13, deploys a GitHub repository in one click, orders a server at Hetzner from its page, lets an AI assistant deploy through an MCP server in its CLI, runs managed databases with encrypted backups, upgrades itself, and installs on a fresh Ubuntu 24.04 server. It runs on real servers at three hosting providers, and not everything described here is in it.
+> Shipkeep is an open source (Apache-2.0), self-hosted platform as a service (PaaS) that deploys applications, databases and services to servers you own, without Kubernetes. It is in beta. Its prerelease, v0.1.0-beta.14, deploys a GitHub repository in one click, shows servers to rent with their prices and orders them at Hetzner, lets an AI assistant deploy through an MCP server in its CLI, runs managed databases with encrypted backups, upgrades itself, and installs on a fresh Ubuntu 24.04 server. It runs on real servers at three hosting providers, and not everything described here is in it.
 
 How it differs from panels that connect to servers over SSH:
 
