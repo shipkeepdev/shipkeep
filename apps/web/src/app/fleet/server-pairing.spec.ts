@@ -459,19 +459,28 @@ describe('adding a server', () => {
       expect(sent(PAIRINGS)).toHaveLength(2);
       expect(current()).toBe('2Command');
       expect(words()).toContain('VPS M at $4.87 a month');
-
-      // It joined while the card was closed: the next one is chosen first.
-      fixture.destroy();
-      pairing = {
-        ...pairing,
-        state: 'confirmed',
-        servers: [{ ...mine, state: 'confirmed', name: 'web-1', nodeId: NODE }],
-      };
-      create();
-      await settle();
-      expect(sent(PAIRINGS)).toHaveLength(2);
-      expect(current()).toBe('1Server');
     });
+
+    it.each(['joined', 'deleted since'])(
+      'begins with a choice after a server whose command is %s',
+      async (state) => {
+        await show();
+        await toCreate();
+        await pick('Enzonic');
+        await order('Enzonic');
+        // The card is closed meanwhile.
+        fixture.destroy();
+        const joined = { ...mine, state: 'confirmed' as const, name: 'web-1', nodeId: NODE };
+        pairing = { ...pairing, state: 'confirmed', servers: [joined] };
+        if (state !== 'joined')
+          routes[`GET ${PAIRINGS}/${PAIRING}`] = () =>
+            json({ title: 'Not found', status: 404 }, 404);
+        create();
+        await settle();
+        expect(sent(PAIRINGS)).toHaveLength(1);
+        expect(current()).toBe('1Server');
+      },
+    );
   });
 
   it('shows a command without a secret, then the server that ran it', async () => {

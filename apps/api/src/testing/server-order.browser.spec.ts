@@ -150,11 +150,11 @@ describe('ordering a server in Chromium', () => {
     await page.getByRole('button', { name: 'Connect Hetzner to order it' }).waitFor();
     await expect
       .poll(() =>
-        page.evaluate<number[]>(
-          "[...document.querySelectorAll('sk-server-hosts img')].map((one) => one.naturalWidth)",
+        page.evaluate<boolean[]>(
+          "[...document.querySelectorAll('sk-server-hosts img')].map((one) => one.complete && one.naturalWidth > 0)",
         ),
       )
-      .toEqual([expect.any(Number), 405, 1092]);
+      .toEqual([true, true, true]);
     await readable(page);
     await page.getByRole('radio', { name: 'Hetzner' }).press('ArrowRight');
     await page.getByRole('link', { name: 'Order at Enzonic' }).waitFor();

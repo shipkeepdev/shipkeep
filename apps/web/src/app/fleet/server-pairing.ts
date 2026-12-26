@@ -38,6 +38,9 @@ import type { Text } from './server-view';
 const POLL_MS = 2500;
 /** The three ways on the card. */
 type Way = 'here' | 'create' | 'first-boot';
+/** A pairing is deleted some time after its hour: there is nothing left to follow. */
+const isGone = (error: unknown): boolean =>
+  error instanceof IdentityRequestError && error.status === 404;
 
 /**
  * Adding a server (ADR 0043): a command without a secret, the server that presents itself, its
@@ -523,8 +526,11 @@ export class ServerPairing {
     if (this.shopping()) return;
     const known = id ?? this.pairings.last(organizationId);
     if (known) {
-      const pairing = await this.api.pairing(organizationId, known).catch(() => null);
+      const found = await this.api
+        .pairing(organizationId, known)
+        .catch((error: unknown) => (isGone(error) ? ('gone' as const) : null));
       if (revision !== this.#revision) return;
+      const pairing = found === 'gone' ? null : found;
       const stage = pairing && pairingView(pairing).stage;
       // One that is over is worth showing only to who asks for it.
       if (pairing && (id || (stage !== 'joined' && stage !== 'over'))) {
@@ -532,8 +538,8 @@ export class ServerPairing {
         return;
       }
       this.pairings.forget(organizationId);
-      // Its server joined while no card followed it: the next one is another purchase.
-      if (stage === 'joined') this.pairings.bought.set(organizationId, null);
+      // Its server joined while no card followed it, or its hour is long past: another purchase.
+      if (stage === 'joined' || found === 'gone') this.pairings.bought.set(organizationId, null);
       if (this.shopping()) return;
     }
     await this.open(organizationId, revision);
@@ -590,8 +596,7 @@ export class ServerPairing {
       this.pairing.set(pairing);
     } catch (error: unknown) {
       if (revision !== this.#revision) return;
-      // A pairing is deleted some time after its hour: there is nothing left to follow.
-      if (error instanceof IdentityRequestError && error.status === 404) this.closed.emit();
+      if (isGone(error)) this.closed.emit();
       else if (++this.#failures > 1) this.unread.set(true);
     }
   }
