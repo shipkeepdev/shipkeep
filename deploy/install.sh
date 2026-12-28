@@ -96,6 +96,8 @@ turn() {
 still() {
   [[ -n $turning ]] || return 0
   kill "$turning" 2>/dev/null || true
+  # A run stopped while tell paused it: it would wait forever for what does not run.
+  kill -CONT "$turning" 2>/dev/null || true
   wait "$turning" 2>/dev/null || true
   turning=''
   printf '\r\033[2K\033[?25h' >&"$screen"
@@ -131,10 +133,9 @@ open_log() {
   local log='' mask opened=''
   [[ -n $dressed ]] || return 0
   mask=$(umask)
-  rm -f -- "$log_file"
   # Made here or not at all: a link put in its place meanwhile is not followed.
   umask 077
-  if { set -C && exec {log}>"$log_file"; } 2>/dev/null; then opened=yes; fi
+  if { rm -f -- "$log_file" && set -C && exec {log}>"$log_file"; } 2>/dev/null; then opened=yes; fi
   set +C
   umask "$mask"
   if [[ -z $opened ]]; then
@@ -1606,12 +1607,13 @@ stopped() {
   tell "$amber$dot" "Stopped at $name. Once the cause above is settled, run the same command again: it goes on from here, without another confirmation for an hour after the first one."
 }
 # Ends a run whose status is $1: what turns stops, and a stop says where and why. Ctrl+C needs no why.
-# The panel is told first: the terminal may be gone, with the connection.
+# The panel is told first: the terminal may be gone, with the connection. What cannot be written there
+# changes neither the rest nor the status of the run.
 wind_up() {
   [[ -z $installing ]] || report true || true
-  still
-  (($1 == 0 || $1 == 130)) || say_failure
-  [[ -z $installing ]] || stopped
+  still || true
+  (($1 == 0 || $1 == 130)) || say_failure || true
+  [[ -z $installing ]] || stopped || true
 }
 # Exchanges the secret of this server for a join token, in token. Fails when the agent joined already.
 exchange_secret() {

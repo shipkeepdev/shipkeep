@@ -246,12 +246,12 @@ ENDS
       draw_mark
       pair
       open_log
-      [[ -z ${gone:-} ]] || exec {screen}>/dev/full
       for step in $pairing_steps; do
         enter "$step" || continue
+        [[ $step != "${gone:-}" ]] || exec {screen}>/dev/full
         printf 'Get:1 what apt says \033[31m\a of %s\n' "$step"
         # A subshell of the installer speaks and stops on its own.
-        (once_said "$step") || exit 1
+        (once_said "$step") || exit "$?"
       done
       gave answer '200 {"state":"joined","name":"web-1"}'
       : >"$credentials_file"
@@ -287,12 +287,24 @@ ENDS
   [[ $(shown | grep -c 'Caddy signing key mismatch') == 1 ]] || die "the cause is not said once: $(shown)"
   [[ $(shown) == *"The end of $dir/log:"*'│ Get:1 what apt says [31m of caddy'*'Stopped at Caddy.'* ]] || die "the end of the log is not shown: $(shown)"
   ! grep -q $'\a' "$dir/said" || die 'a control character of the log reached the terminal'
-  # A terminal that went away with its connection does not keep the panel waiting. The run is on its
-  # own, as the installer is: in a condition, bash would go on after what it cannot write.
+  # A terminal that went away with its connection does not keep the panel waiting, and the run ends with
+  # the status of what failed. It is on its own, as the installer is: in a condition, bash would go on
+  # after what it cannot write.
+  once_said() { [[ $1 != caddy ]] || exit 100; }
   fresh
-  gone=yes dressed_run &
-  ! wait "$!" || die 'a stop without a terminal was not a failure'
+  gone=caddy dressed_run &
+  wait "$!" && status=0 || status=$?
   [[ $(tail -n 1 "$dir/sent") == progress*'"stopped":true}' ]] || die "the panel was not told of a stop without a terminal: $(cat "$dir/sent")"
+  [[ $status == 100 ]] || die "a stop without a terminal ended with $status"
+  # What turns is paused while a line is written: a stop in between does not wait for it forever.
+  paused() { on_screen() { true; }; dress; turn 'Docker'; kill -STOP "$turning"; still; }
+  TERM=xterm-256color LC_ALL=C.UTF-8 command_run "$command" paused &
+  first=$!
+  for status in {1..50}; do kill -0 "$first" 2>/dev/null || break; command sleep 0.1; done
+  if kill -0 "$first" 2>/dev/null; then
+    pkill -CONT -P "$first" || true
+    die 'a stop waits for what is paused'
+  fi
   # Colors and signs follow what the terminal takes, and a line fits it.
   once_said() { :; }
   fresh
@@ -310,6 +322,14 @@ ENDS
   fresh
   dressed_run 40 || die 'a run on a narrow terminal stopped'
   [[ $(shown | wc -L) -le 40 ]] || die "a line is wider than the terminal: $(shown)"
+  # A log that cannot be made stops nothing: the terminal shows everything, as a plain run does.
+  rm -f -- "$dir/log"
+  mkdir -- "$dir/log"
+  fresh
+  dressed_run &
+  wait "$!" || die 'a log that cannot be made stopped the run'
+  told 'what apt says'
+  rmdir -- "$dir/log"
   # A link in the place of the log is replaced, never followed.
   printf 'kept\n' >"$dir/elsewhere"
   rm -f -- "$dir/log"
