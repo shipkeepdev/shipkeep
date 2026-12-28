@@ -35,9 +35,11 @@ import { ServerRemoval } from './server-removal';
         <div class="text-[13.5px]">{{ 'Remove this server' | t }}</div>
         <div class="mt-[3px] text-[12px] text-mute2">
           {{
-            (kept()
-              ? 'It runs the control plane, which its agent upgrades: it can be removed only once its agent no longer answers.'
-              : 'Its certificates are revoked and its agent is disconnected.'
+            (gone()
+              ? 'It was removed already.'
+              : kept()
+                ? 'It runs the control plane, which its agent upgrades: it can be removed only once its agent no longer answers.'
+                : 'Its certificates are revoked and its agent is disconnected.'
             ) | t
           }}
         </div>
@@ -46,7 +48,7 @@ import { ServerRemoval } from './server-removal';
         type="button"
         class="btn btn-danger shrink-0"
         [attr.aria-label]="'Remove {name}' | t: { name: node().name }"
-        [disabled]="kept() || !!removing()"
+        [disabled]="gone() || kept() || !!removing()"
         (click)="ask()"
       >
         {{ 'Remove' | t }}
@@ -70,6 +72,8 @@ export class ServerDanger {
   private readonly nodeId = computed(() => this.node().id);
   /** As it was when it was asked: a refresh of the page never empties the name being typed. */
   protected readonly removing = signal<FleetNode | null>(null);
+  /** Its page still opens from an old link, and there is nothing left to remove. */
+  protected readonly gone = computed(() => this.node().status === 'removed');
   /** Kept while its agent answers: it upgrades the control plane. */
   protected readonly kept = computed(
     () => runsControlPlane(this.node()) && this.node().status !== 'down',

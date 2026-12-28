@@ -3455,6 +3455,7 @@ export const FR: Readonly<Record<string, string>> = {
   'Server ordered at Hetzner': 'Serveur commandé chez Hetzner',
   '{name} was not ordered': '{name} n’a pas été commandé',
   'Remove this server': 'Retirer ce serveur',
+  'It was removed already.': 'Il a déjà été retiré.',
   'It runs the control plane, which its agent upgrades: it can be removed only once its agent no longer answers.':
     'Il fait tourner le plan de contrôle, que son agent met à jour : on ne peut le retirer qu’une fois que son agent ne répond plus.',
   'Choose another server': 'Choisir un autre serveur',

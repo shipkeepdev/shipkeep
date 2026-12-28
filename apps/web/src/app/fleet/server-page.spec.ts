@@ -355,6 +355,21 @@ describe('server page (#264)', () => {
     expect(element().textContent).toContain('512 MiB');
   });
 
+  it('offers to remove a server only while it is there to remove', async () => {
+    const remove = () =>
+      element().querySelector<HTMLButtonElement>('button[aria-label="Remove edge-1"]');
+    await open(`/orgs/${ORG}/servers/${NODE}?section=danger`);
+    expect(remove()?.disabled).toBe(false);
+    expect(element().textContent).toContain('Its certificates are revoked');
+
+    // Reached from an old link: the API answers 404 to a second removal.
+    routes[`GET ${BASE}/nodes/${NODE}`] = () => json({ ...node, status: 'removed' });
+    await open(`/orgs/${ORG}/servers`);
+    await open(`/orgs/${ORG}/servers/${NODE}?section=danger`);
+    expect(remove()?.disabled).toBe(true);
+    expect(element().textContent).toContain('It was removed already.');
+  });
+
   it('says when the server is not there', async () => {
     routes[`GET ${BASE}/nodes/${NODE}`] = () => json({ status: 404 }, 404);
     await open(`/orgs/${ORG}/servers/${NODE}`);
