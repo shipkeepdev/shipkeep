@@ -13,6 +13,9 @@ export type StepAction = (typeof STEP_ACTIONS)[number];
 /** Most steps one timeline reads: a full pipeline has about ten. */
 export const MAX_STEPS = 100;
 
+/** Most UTF-16 code units of a failure reason that the timeline shows. */
+const MAX_REASON = 512;
+
 /** An audited event of one deployment: what the store reads, nothing more. */
 export interface StepEvent {
   readonly action: string;
@@ -51,11 +54,18 @@ export function deploymentSteps(events: readonly StepEvent[]): DeploymentStep[] 
     if (!to) continue;
     const reason =
       to === 'failed' && typeof metadata['reason'] === 'string' && metadata['reason']
-        ? metadata['reason'].slice(0, 512)
+        ? shorten(metadata['reason'], MAX_REASON)
         : null;
     steps.push({ from, to, at: event.at, reason });
   }
   return steps;
+}
+
+/** The longest start of `text` within `max` UTF-16 code units that does not split a character. */
+function shorten(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const splitsPair = /^[\uD800-\uDBFF][\uDC00-\uDFFF]$/.test(text.slice(max - 1, max + 1));
+  return text.slice(0, splitsPair ? max - 1 : max);
 }
 
 function target(action: StepAction, metadata: Record<string, unknown>): DeploymentState | null {

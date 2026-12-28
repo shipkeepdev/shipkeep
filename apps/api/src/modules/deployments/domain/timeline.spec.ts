@@ -66,4 +66,23 @@ describe('deployment steps from audited events (#265)', () => {
     expect(long.reason).toHaveLength(512);
     expect(empty.reason).toBeNull();
   });
+
+  it.each([
+    ['drops a character that does not fit whole', 'a'.repeat(511) + '🚀', 'a'.repeat(511)],
+    ['keeps a character that ends at the limit', 'a'.repeat(510) + '🚀', 'a'.repeat(510) + '🚀'],
+    ['keeps it when more text follows', 'a'.repeat(510) + '🚀b', 'a'.repeat(510) + '🚀'],
+    ['cuts plain text at the limit', 'a'.repeat(513), 'a'.repeat(512)],
+  ])('shortens a failure reason: %s', (_, reason, expected) => {
+    const [step] = deploymentSteps([
+      { action: 'deployment.failed', metadata: { reason }, at: at(1) },
+    ]);
+    expect(step.reason).toBe(expected);
+  });
+
+  it('gives no reason to a step that did not fail', () => {
+    const [step] = deploymentSteps([
+      { action: 'deployment.cancelled', metadata: { reason: 'a'.repeat(511) + '🚀' }, at: at(1) },
+    ]);
+    expect(step.reason).toBeNull();
+  });
 });
