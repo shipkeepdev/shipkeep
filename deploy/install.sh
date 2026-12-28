@@ -907,8 +907,8 @@ prepare_build_disk() {
   systemctl stop shipkeep-build 2>/dev/null || true
   if [[ -n $build_disk_size ]]; then
     if ! mountpoint -q "$build_disk_mount"; then rm -rf -- "$build_disk_mount/buildkit"; fi
-    # A file without blocks reads as zeros: formatting writes the journal, about 70 MiB, and leaves
-    # the inode tables as they are.
+    # A file without blocks reads as zeros: formatting writes the journal, 64 MiB for 10 GiB and
+    # 512 MiB for 100 GiB, and leaves the inode tables as they are.
     if ! truncate -s "${build_disk_size}G" "$build_disk_image.new" || ! chmod 0600 "$build_disk_image.new" ||
       ! mkfs.ext4 -q -F -m 0 -L shipkeep-build "$build_disk_image.new"; then
       rm -f -- "$build_disk_image.new"
