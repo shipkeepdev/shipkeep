@@ -63,7 +63,7 @@ export interface Purchase {
  * The day the price lists below were read. An installed version keeps its own: the page shows this
  * date, and what counts is the order page, or what Hetzner's API answers once it is connected.
  */
-export const PRICES_READ = '2026-12-25T12:00:00Z';
+export const PRICES_READ = '2026-12-28T12:00:00Z';
 
 /** An offer may end after a version is installed: the documentation says what each one offers now. */
 export const OFFERS = 'https://docs.shipkeep.dev/guides/create-a-server-at-a-partner/';
