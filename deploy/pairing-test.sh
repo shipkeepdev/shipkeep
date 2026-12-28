@@ -295,6 +295,11 @@ ENDS
   dressed_run 80 LC_ALL=C || die 'a run without UTF-8 stopped'
   ! LC_ALL=C grep -q $'[\x80-\xff]' "$dir/said" || die 'a terminal without UTF-8 gets other signs'
   told 'S H I P K E E P'
+  # The locale a person's terminal sends is often one the server does not have.
+  fresh
+  dressed_run 80 LC_ALL=xx_XX.UTF-8 2>/dev/null || die 'a run with an unknown locale stopped'
+  iconv -f UTF-8 -t UTF-8 "$dir/said" >/dev/null 2>&1 || die 'a character is cut without the locale of the terminal'
+  told '╭─'
   fresh
   dressed_run 40 || die 'a run on a narrow terminal stopped'
   [[ $(shown | wc -L) -le 40 ]] || die "a line is wider than the terminal: $(shown)"

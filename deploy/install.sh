@@ -1542,7 +1542,7 @@ pair() {
 }
 # Shows code, which the person types in the panel: in a frame at a dressed terminal.
 show_code() {
-  local title='The code of this server' next='Type it in the panel, on the page this command comes from.' before='' line blank inner left side
+  local title='The code of this server' next='Type it in the panel, on the page this command comes from.' before='' line rest blank inner left side
   [[ -n $reached ]] || before='Nothing is installed before that.'
   if [[ -z $dressed ]]; then
     printf '\n%s:\n\n    %s\n\n%s%s\nWaiting for it. Ctrl+C stops, and the same command goes on from here.\n' "$title" "$code" "$next" "${before:+ $before}" >&2
@@ -1551,10 +1551,12 @@ show_code() {
   inner=$((columns < 54 ? columns - 6 : 48))
   ((inner >= 27)) || inner=27
   side=$mute$bar$plain left=$(((inner - ${#code} - 4) / 2))
+  # Never cut once drawn: without the locale of the terminal, bash would cut inside a character.
   printf -v line '%*s' "$inner" ''
-  blank="  $side$line$side" line=${line// /$edge}
+  printf -v rest '%*s' "$((inner - ${#title} - 3))" ''
+  blank="  $side$line$side" line=${line// /$edge} rest=${rest// /$edge}
   {
-    printf '\n  %s%s%s%s %s %s%s%s%s\n' "$mute" "${corners[0]}" "$edge" "$plain" "$title" "$mute" "${line:${#title}+3}" "${corners[1]}" "$plain"
+    printf '\n  %s%s%s%s %s %s%s%s%s\n' "$mute" "${corners[0]}" "$edge" "$plain" "$title" "$mute" "$rest" "${corners[1]}" "$plain"
     # White on black as a button of the panel is, in the terminal's own colors.
     printf '%s\n  %s%*s%s  %s  %s%*s%s\n%s\n' "$blank" "$side" "$left" '' "$pill" "$code" "$plain" "$((inner - ${#code} - 4 - left))" '' "$side" "$blank"
     printf '  %s%s%s%s%s\n\n' "$mute" "${corners[2]}" "$line" "${corners[3]}" "$plain"
@@ -1596,16 +1598,17 @@ step_title() {
     *) printf 'The agent connects' ;;
   esac
 }
-# Runs when the installation stops before its end: the panel says where, and so does the terminal.
+# Says at the terminal where the installation stopped.
 stopped() {
   local name
-  report true || true
   case $reached in docker) name=Docker ;; caddy) name=Caddy ;; builds) name='the builder' ;; *) name='the agent' ;; esac
   printf '\n' >&"$screen"
   tell "$amber$dot" "Stopped at $name. Once the cause above is settled, run the same command again: it goes on from here, without another confirmation for an hour after the first one."
 }
 # Ends a run whose status is $1: what turns stops, and a stop says where and why. Ctrl+C needs no why.
+# The panel is told first: the terminal may be gone, with the connection.
 wind_up() {
+  [[ -z $installing ]] || report true || true
   still
   (($1 == 0 || $1 == 130)) || say_failure
   [[ -z $installing ]] || stopped
