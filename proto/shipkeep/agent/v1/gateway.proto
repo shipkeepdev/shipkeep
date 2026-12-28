@@ -225,6 +225,10 @@ message StateReport {
   // failed. Both 0 before the first.
   uint64 disk_bytes = 12;
   uint64 disk_free_bytes = 13;
+  // What builds may take of that file system at most, and what they take now, read with it (ADR
+  // 0030). Both 0 when builds take none of it, and from an agent that predates them.
+  uint64 build_disk_bytes = 14;
+  uint64 build_disk_used_bytes = 15;
 }
 
 // Where a node's WireGuard interface last heard one peer from (ADR 0033).

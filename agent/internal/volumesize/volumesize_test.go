@@ -87,6 +87,11 @@ func watcher(e *engine, log *logs) *Watcher {
 			return 0, 0, errors.New("another file system")
 		}
 		return 100 << 30, 40 << 30, nil
+	}, Builds: func(path string) (uint64, uint64) {
+		if path != "/var/lib/docker" {
+			return 0, 0
+		}
+		return 20 << 30, 3 << 30
 	}}
 }
 
@@ -130,6 +135,9 @@ func TestReportsTheLastMeasurementWithItsTime(t *testing.T) {
 		}
 		if report.GetDiskBytes() != 100<<30 || report.GetDiskFreeBytes() != 40<<30 {
 			t.Fatalf("disk: %d, %d", report.GetDiskBytes(), report.GetDiskFreeBytes())
+		}
+		if report.GetBuildDiskBytes() != 20<<30 || report.GetBuildDiskUsedBytes() != 3<<30 {
+			t.Fatalf("builds: %d of %d", report.GetBuildDiskUsedBytes(), report.GetBuildDiskBytes())
 		}
 		// The same report until the next measurement: an unchanged one is not sent again.
 		if !proto.Equal(report, reported(w, 1<<16)) {

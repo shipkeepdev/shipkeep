@@ -68,6 +68,7 @@ var failureTexts = withPortTexts(withControlPlaneTexts(withTransferTexts(map[str
 	causeUpgradeInProgress:          "another upgrade of the agent is not confirmed yet",
 	causeBuildFailed:                "the build failed: its output says why",
 	causeBuildTimeout:               "the build did not finish in time",
+	causeBuildNoRoom:                "the server's disk has no room for the build",
 	causeBuilderUnavailable:         "the server's builder does not answer",
 	causeDatabaseNotReady:           "the database does not accept connections",
 	causeDatabaseMissing:            "the database does not exist in its container",

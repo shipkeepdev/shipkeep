@@ -391,6 +391,9 @@ const COLUMNS =
                   @if (k.sub) {
                     <div class="mt-0.5 text-[11.5px] text-dim">{{ say(k.sub) }}</div>
                   }
+                  @if (k.part) {
+                    <div class="mt-1.5 text-[11.5px] text-dim">{{ say(k.part) }}</div>
+                  }
                 </div>
               }
             </div>

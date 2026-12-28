@@ -224,24 +224,27 @@ build_disk_gib() {
   printf '%s\n' "$gib"
 }
 build_disk_image=/var/lib/shipkeep-build.img build_disk_mount=/var/lib/shipkeep-build
-# Refuses a machine whose /var/lib cannot hold the builds' filesystem of size $1 (--build-disk, or
-# the default) and 5 GiB more. The server installer keeps a filesystem that exists, or one the
-# operator mounted for the builds: there is nothing to check then.
+# Refuses a machine whose /var/lib cannot hold the builds' filesystem of size $1 (--build-disk) and
+# 5 GiB more. Without a size, the server installer makes a smaller one than the default when the disk
+# is short, of 5 GiB at least. It keeps a filesystem that exists, or one the operator mounted for the
+# builds: there is nothing to check then.
 assert_build_disk_room() {
-  local size available blocks block_size
+  local size available blocks block_size hint='free some space'
   [[ ! -e $build_disk_image ]] && ! mountpoint -q "$build_disk_mount" || return 0
   size=$(build_disk_gib "$(df --output=size -B1 /var/lib | tail -n 1)" "$1") || fail 'Cannot read the size of /var/lib.'
   available=$(df --output=avail -B1 /var/lib | tail -n 1)
   [[ $available =~ ^[0-9]+$ ]] || fail 'Cannot read the free space of /var/lib.'
-  # An image an interrupted run allocated goes before the new one, as the server installer counts
+  # An image an interrupted run left goes before the new one, as the server installer counts
   # it: its blocks count as free. A link in its place counts for nothing.
   if [[ -f $build_disk_image.new && ! -L $build_disk_image.new ]]; then
     read -r blocks block_size < <(stat -c '%b %B' -- "$build_disk_image.new") && [[ $blocks$block_size =~ ^[0-9]+$ ]] ||
       fail "Cannot read the size of $build_disk_image.new."
     available=$((available + blocks * block_size))
   fi
+  if [[ -z $1 ]] && ((available < (size + 5) * 1073741824)); then size=5; fi
+  if ((size > 5)); then hint+=', or pass a smaller --build-disk (5 GiB at least)'; fi
   ((available >= (size + 5) * 1073741824)) ||
-    fail "Builds on this machine need ${size} GiB of their own and 5 GiB to spare on /var/lib: free some space, or pass a smaller --build-disk (5 GiB at least). Nothing was changed."
+    fail "Builds on this machine need ${size} GiB of their own and 5 GiB to spare on /var/lib: $hint. Nothing was changed."
 }
 # Prints the machine's memory in bytes, from the meminfo file $1.
 memory_total_bytes() {

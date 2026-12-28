@@ -149,6 +149,7 @@ export const ACTION_REASONS = [
   'control_plane_answer',
   'build_failed',
   'build_timeout',
+  'build_no_room',
   'builder_unavailable',
   'database_not_ready',
   'database_missing',
@@ -285,6 +286,7 @@ const AGENT_ERRORS: Readonly<Record<string, ActionReason>> = {
   // Why a BuildImage failed (ADR 0030): the build's output says more.
   'the build failed: its output says why': 'build_failed',
   'the build did not finish in time': 'build_timeout',
+  "the server's disk has no room for the build": 'build_no_room',
   "the server's builder does not answer": 'builder_unavailable',
   // Why a ConfigureDatabase failed (ADR 0038).
   'the database does not accept connections': 'database_not_ready',
@@ -366,6 +368,7 @@ const STEP_CAUSES: ReadonlySet<ActionReason> = new Set([
   'control_plane_answer',
   'build_failed',
   'build_timeout',
+  'build_no_room',
   'builder_unavailable',
   'database_not_ready',
   'database_missing',

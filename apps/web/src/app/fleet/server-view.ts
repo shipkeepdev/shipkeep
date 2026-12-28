@@ -32,6 +32,8 @@ export interface ServerStat {
   /** Measured values go through `raw`, so they are never translated. */
   readonly value: Text;
   readonly sub?: Text;
+  /** A second line, for a part of the value that has its own limit. */
+  readonly part?: Text;
   readonly color?: string;
 }
 
@@ -102,6 +104,7 @@ export function serverView(
   const disk = number('disk_bytes');
   const use = diskUse(facts);
   const diskHigh = use !== null && use.percent >= WARN_PERCENT;
+  const builds = number('build_disk_bytes');
   const reservedCpu = number('reserved_cpu_millis');
   const reservedMemory = number('reserved_memory_bytes');
   const status = nodeStatus(node.status);
@@ -167,6 +170,14 @@ export function serverView(
                   t: 'of {total} · {percent} %',
                   values: { total: size(disk), percent: use.percent },
                 },
+        // Of the disk above, so it goes with it: an agent that says one says both.
+        part:
+          use === null || builds === null
+            ? undefined
+            : {
+                t: 'Builds take {used} of it, {most} at most.',
+                values: { used: size(number('build_disk_used_bytes') ?? 0), most: size(builds) },
+              },
         color: diskHigh ? AMBER : undefined,
       },
       {

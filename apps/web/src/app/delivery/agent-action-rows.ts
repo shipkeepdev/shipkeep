@@ -63,6 +63,7 @@ const REASONS: Readonly<Record<NonNullable<AgentAction['reason']>, string | null
   control_plane_answer: 'unknown answer of the server',
   build_failed: 'build failed',
   build_timeout: 'build took too long',
+  build_no_room: 'no room on the disk for the build',
   builder_unavailable: 'builder not answering',
   database_not_ready: 'database not answering',
   database_missing: 'database not found in its container',

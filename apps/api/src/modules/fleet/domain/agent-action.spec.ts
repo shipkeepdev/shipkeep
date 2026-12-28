@@ -107,6 +107,7 @@ describe('summarizeAction', () => {
       // BuildImage (ADR 0030)
       'the build failed: its output says why': 'build_failed',
       'the build did not finish in time': 'build_timeout',
+      "the server's disk has no room for the build": 'build_no_room',
       "the server's builder does not answer": 'builder_unavailable',
       // ConfigureDatabase (ADR 0038)
       'the database does not accept connections': 'database_not_ready',

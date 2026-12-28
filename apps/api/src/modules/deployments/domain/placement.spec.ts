@@ -288,6 +288,26 @@ describe('withVolumes (ADR 0038, section 9)', () => {
       rejections: { 'edge-1': 'disk', 'edge-2': 'volume_over_size', 'edge-3': 'disk' },
     });
   });
+
+  it('keeps for builds what they may still take of the disk (ADR 0030)', () => {
+    const facts = { architecture: 'amd64', cpu_count: 2, memory_bytes: 4 * GiB };
+    const free = { ...facts, disk_free_bytes: 20 * GiB };
+    const nodes = schedulableNodes(
+      [
+        node('edge-1', {
+          facts: { ...free, build_disk_bytes: 10 * GiB, build_disk_used_bytes: 0 },
+        }),
+        node('edge-2', {
+          facts: { ...free, build_disk_bytes: 10 * GiB, build_disk_used_bytes: 9 * GiB },
+        }),
+        // Its agent does not say: what builds take is already gone from its free disk.
+        node('edge-3', { facts: free }),
+      ],
+      withVolumes(new Map(), [volume('id-edge-2', 3 * GiB, GiB)]),
+      NOW,
+    );
+    expect(nodes.map((server) => (server.diskReservedBytes ?? 0) / GiB)).toEqual([10, 3, 0]);
+  });
 });
 
 describe('nodeLoads', () => {

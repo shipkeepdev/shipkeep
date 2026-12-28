@@ -9,13 +9,15 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/shipkeepdev/shipkeep/agent/internal/builddisk"
 	"github.com/shipkeepdev/shipkeep/agent/internal/buildkit"
 	"github.com/shipkeepdev/shipkeep/agent/internal/journal"
 	agentv1 "github.com/shipkeepdev/shipkeep/lib/gen/shipkeep/agent/v1"
 	"github.com/shipkeepdev/shipkeep/lib/secret"
 )
 
-// Builder runs one build and answers the pushed image's digest (agent/internal/buildkit).
+// Builder runs one build and answers the pushed image's digest (agent/internal/buildkit, behind
+// agent/internal/builddisk).
 type Builder interface {
 	Build(ctx context.Context, request buildkit.Request, line func(string)) (string, error)
 }
@@ -42,6 +44,7 @@ type buildSettings struct {
 const (
 	causeBuildFailed        = "build_failed"
 	causeBuildTimeout       = "build_timeout"
+	causeBuildNoRoom        = "build_no_room"
 	causeBuilderUnavailable = "builder_unavailable"
 
 	// A build lasts this long unless its action says otherwise, and never longer than the bound.
@@ -110,6 +113,8 @@ func buildImage(settings *buildSettings, req *agentv1.ActionRequest) (journal.Pl
 			case ctx.Err() != nil:
 				// The action was interrupted: its journal resumes it, nothing failed.
 				return journal.Outcome{}, ctx.Err()
+			case errors.Is(err, builddisk.ErrNoRoom):
+				return journal.Outcome{}, causeError{cause: causeBuildNoRoom}
 			case bounded.Err() != nil:
 				line("the build did not finish in time")
 				return journal.Outcome{}, causeError{cause: causeBuildTimeout}

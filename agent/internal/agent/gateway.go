@@ -15,6 +15,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/shipkeepdev/shipkeep/agent/internal/actions"
+	"github.com/shipkeepdev/shipkeep/agent/internal/builddisk"
 	"github.com/shipkeepdev/shipkeep/agent/internal/buildkit"
 	"github.com/shipkeepdev/shipkeep/agent/internal/caddy"
 	"github.com/shipkeepdev/shipkeep/agent/internal/certwatch"
@@ -118,7 +119,8 @@ func (a *Agent) runGateway(ctx context.Context, store *journal.Store, engine *do
 	}
 	// What the volumes hold and what the disk has left, measured apart and reported with the state
 	// (ADR 0038). A machine without applications has no volume of the agent's to measure.
-	volumes := &volumesize.Watcher{Engine: engine, Logger: a.logger, Disk: volumesize.FileSystem}
+	builds := builddisk.Disk{Image: builddisk.Image, Mount: builddisk.Mount}
+	volumes := &volumesize.Watcher{Engine: engine, Logger: a.logger, Disk: volumesize.FileSystem, Builds: builds.On}
 	if ownsCaddy(a.cfg.Node.Role) {
 		measureCtx, stopMeasuring := context.WithCancel(ctx)
 		measured := make(chan struct{})
@@ -188,12 +190,14 @@ func (a *Agent) runGateway(ctx context.Context, store *journal.Store, engine *do
 	if err != nil {
 		a.logger.Error("builds disabled: no build cache key", "error", err)
 	}
-	options = append(options, actions.WithBuilds(buildkit.Client{
+	// A build runs while the server's disk has room for it: the applications and the databases share
+	// that disk, and come first.
+	options = append(options, actions.WithBuilds(builddisk.Guard{Measure: builds.Measure, Builder: buildkit.Client{
 		Address: "unix://" + a.cfg.Build.Socket,
 		// Railpack reads the repository from the builds' filesystem, for the build's time (ADR 0030).
 		WorkDir:     a.cfg.Build.WorkDir,
 		CacheSecret: cacheSecret,
-	}, buildOutput))
+	}}, buildOutput))
 	// Node, container and route metrics, sent on the stream when the control plane accepts them.
 	sampler := &metrics.Sampler{Containers: engine, Proc: "/proc", Sys: "/sys", Logger: a.logger}
 	if ownsCaddy(a.cfg.Node.Role) {

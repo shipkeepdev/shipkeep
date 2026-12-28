@@ -58,6 +58,9 @@ type Watcher struct {
 	// Disk reads the size and the free space of the file system that holds a path; FileSystem
 	// outside tests.
 	Disk func(path string) (total, free uint64, err error)
+	// Builds reads what builds may take of that file system, and what they take now; nil, or zeros,
+	// when they take none of it (agent/internal/builddisk).
+	Builds func(path string) (size, taken uint64)
 
 	failing bool // used only by the goroutine that measures
 
@@ -65,8 +68,13 @@ type Watcher struct {
 	// volumes of the last measurement that succeeded, the largest first, and its time.
 	volumes    []*agentv1.VolumeStatus
 	measuredAt time.Time
-	total      uint64
-	free       uint64
+	disk       disk
+}
+
+// disk is the file system that holds Docker's data, and the builds' part of it.
+type disk struct {
+	total, free             uint64
+	buildsSize, buildsTaken uint64
 }
 
 // Run measures until ctx ends: at once, then every Interval.
@@ -91,7 +99,7 @@ func (w *Watcher) pass(ctx context.Context) {
 	volumes, err := w.measure(ctx)
 	// Read after the sizes, which it must agree with: what a volume wrote is then in both. Read
 	// after a failure too: images and logs fill the same disk.
-	total, free, diskErr := w.disk(ctx)
+	space, diskErr := w.space(ctx)
 	if ctx.Err() != nil {
 		return
 	}
@@ -100,7 +108,7 @@ func (w *Watcher) pass(ctx context.Context) {
 		w.volumes, w.measuredAt = volumes, time.Now()
 	}
 	if diskErr == nil {
-		w.total, w.free = total, free
+		w.disk = space
 	}
 	w.mu.Unlock()
 	failed := err != nil || diskErr != nil
@@ -138,14 +146,22 @@ func (w *Watcher) measure(ctx context.Context) ([]*agentv1.VolumeStatus, error) 
 	return volumes[:min(len(volumes), MaxVolumes)], nil
 }
 
-func (w *Watcher) disk(ctx context.Context) (total, free uint64, err error) {
+func (w *Watcher) space(ctx context.Context) (disk, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	root, err := w.Engine.DataRoot(ctx)
 	if err != nil {
-		return 0, 0, err
+		return disk{}, err
 	}
-	return w.Disk(root)
+	total, free, err := w.Disk(root)
+	if err != nil {
+		return disk{}, err
+	}
+	space := disk{total: total, free: free}
+	if w.Builds != nil {
+		space.buildsSize, space.buildsTaken = w.Builds(root)
+	}
+	return space, nil
 }
 
 // FileSystem reads the size of the file system that holds path, and what is free for new files.
@@ -163,7 +179,10 @@ func FileSystem(path string) (total, free uint64, err error) {
 func (w *Watcher) Report(report *agentv1.StateReport, budget int) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	head := &agentv1.StateReport{DiskBytes: w.total, DiskFreeBytes: w.free}
+	head := &agentv1.StateReport{
+		DiskBytes: w.disk.total, DiskFreeBytes: w.disk.free,
+		BuildDiskBytes: w.disk.buildsSize, BuildDiskUsedBytes: w.disk.buildsTaken,
+	}
 	if !w.measuredAt.IsZero() {
 		head.VolumesMeasuredAt = timestamppb.New(w.measuredAt)
 	}

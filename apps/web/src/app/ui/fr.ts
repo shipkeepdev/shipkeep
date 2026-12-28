@@ -1819,6 +1819,8 @@ export const FR: Readonly<Record<string, string>> = {
     "Le serveur n'a plus un volume de cette application, qu'il avait pourtant créé : son disque a été remplacé, ou le volume y a été supprimé. Rien n'a été arrêté et rien n'a été démarré, car l'application démarrerait sans ses données. Restaurez le disque de ce serveur, ou donnez un autre nom au volume dans la configuration pour démarrer avec un volume vide.",
   'The server did not create the container: another container already has its name. After a restore from an older backup, it is likely the container of a deployment that the backup does not know, and each such deployment makes one more attempt fail: deploy again until one succeeds. That container then shows as untracked on the page of its server, where it can be removed once you have checked that it is no longer needed.':
     "Le serveur n'a pas créé le conteneur : un autre conteneur porte déjà son nom. Après la restauration d'une sauvegarde plus ancienne, c'est sans doute le conteneur d'un déploiement que la sauvegarde ne connaît pas, et chacun de ces déploiements fait échouer une tentative de plus : redéployez jusqu'à ce qu'une tentative réussisse. Ce conteneur apparaît ensuite comme non suivi sur la page de son serveur, où il peut être supprimé une fois vérifié qu'il ne sert plus.",
+  "The server's disk has no room for the build: applications and databases come first. Free some space on that server, or choose another one, then deploy again.":
+    "Le disque du serveur n'a pas de place pour le build : les applications et les bases de données passent d'abord. Libérez de l'espace sur ce serveur, ou choisissez-en un autre, puis déployez de nouveau.",
   "The server's builder does not answer. To add it, run the installer that set up the server again with --migrate yes: on a server, the command of its Servers page; on the machine of the control plane, the control plane's installer (docs/INSTALL.md, Upgrade). Otherwise, inspect journalctl -u shipkeep-build on that server.":
     "Le builder du serveur ne répond pas. Pour l'ajouter, relancez avec --migrate yes l'installeur qui a mis le serveur en place : sur un serveur, la commande de sa page Serveurs ; sur la machine du plan de contrôle, l'installeur du plan de contrôle (docs/INSTALL.md, Upgrade). Sinon, consultez journalctl -u shipkeep-build sur ce serveur.",
   "The server refused to pull the image: its Docker daemon does not go through Shipkeep's egress proxy, which keeps a registry from reaching the server's own network. Run the server installer again with --migrate yes to restore it.":
@@ -2113,6 +2115,7 @@ export const FR: Readonly<Record<string, string>> = {
   'another upgrade not confirmed yet': 'une autre mise à jour attend sa confirmation',
   'build failed': 'build en échec',
   'build took too long': 'build trop long',
+  'no room on the disk for the build': 'pas de place sur le disque pour le build',
   'builder not answering': 'le builder ne répond pas',
   'database not answering': 'la base de données ne répond pas',
   'database not found in its container': 'base de données absente de son conteneur',
@@ -2440,6 +2443,7 @@ export const FR: Readonly<Record<string, string>> = {
   'None declared': 'Aucune déclarée',
   'suspect after 15 s without one': 'suspect après 15 s sans signal',
   'of {total} · {percent} %': 'sur {total} · {percent} %',
+  'Builds take {used} of it, {most} at most.': 'Les builds en prennent {used}, {most} au plus.',
   // Maintenance (#256, ADR 0025)
   Disable: 'Désactiver',
   'Enter maintenance': 'Mettre en maintenance',

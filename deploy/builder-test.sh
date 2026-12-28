@@ -2,18 +2,20 @@
 # The builder as deploy/install.sh sets it up (ADR 0030, #849): the installer's own functions install
 # it here, then the agent's real build tests (agent/internal/buildkit) go through its socket, as the
 # agent's account does. Only for an Ubuntu 24.04 machine with systemd and Docker 29 that is thrown away
-# afterwards: it makes accounts, restarts Docker behind the egress proxy and changes the firewall.
+# afterwards: it makes accounts, restarts Docker behind the egress proxy, changes the firewall and fills
+# the disk.
 #
 # Usage, as root: SHIPKEEP_IT_THROWAWAY=yes SHIPKEEP_IT_BUILD_REPOSITORY=<HTTPS Git URL>
 #   SHIPKEEP_IT_BUILD_COMMIT=<commit> bash deploy/builder-test.sh <agent binary> <buildkit test binary>
+#   <builddisk test binary>
 # SHIPKEEP_IT_BUILD_DISK is the builds' filesystem in GiB, as --build-disk gives it (the installer's
 # default without it). The tests' builds, all of them, fill about 8 GiB of it.
 set -euo pipefail
 die() { printf 'FAILED: %s\n' "$1" >&2; exit 1; }
 [[ ${SHIPKEEP_IT_THROWAWAY:-} == yes ]] || die 'this changes the whole machine: set SHIPKEEP_IT_THROWAWAY=yes on one to throw away'
 ((EUID == 0)) || die 'run as root'
-[[ -f ${1:-} && -f ${2:-} && -n ${SHIPKEEP_IT_BUILD_REPOSITORY:-} && -n ${SHIPKEEP_IT_BUILD_COMMIT:-} ]] || die 'see the usage above'
-agent=$(realpath -- "$1") tests=$(realpath -- "$2")
+[[ -f ${1:-} && -f ${2:-} && -f ${3:-} && -n ${SHIPKEEP_IT_BUILD_REPOSITORY:-} && -n ${SHIPKEEP_IT_BUILD_COMMIT:-} ]] || die 'see the usage above'
+agent=$(realpath -- "$1") tests=$(realpath -- "$2") disk_tests=$(realpath -- "$3")
 cd "$(dirname "$0")/.."
 # shellcheck source=/dev/null
 . deploy/install.sh
@@ -61,6 +63,19 @@ prepare_build_disk "${SHIPKEEP_IT_BUILD_DISK:-}"
 install_docker_config "$work"
 install_egress "$work"
 start_builder
+# The builds' filesystem takes the disk as builds write, never its size at once.
+# shellcheck disable=SC2154 # set by deploy/install.sh, sourced above
+image_mib() { printf '%s\n' $(($(stat -c '%b * %B' "$build_disk_image") / 1048576)); }
+takes_less_than() {
+  local attempt
+  for attempt in {1..60}; do
+    (($(image_mib) < $1)) && return 0
+    ((attempt < 60)) || return 1
+    sleep 1
+  done
+}
+takes_less_than 200 || die "the new builds filesystem takes $(image_mib) MiB of the disk"
+echo "The new builds filesystem takes $(image_mib) MiB of the disk, of $(($(stat -c %s "$build_disk_image") / 1048576))."
 
 image=$(sed -n 's/^ *image: \(registry:[^ ]*\)$/\1/p' deploy/control-plane/compose.yml)
 [[ -n $image ]] || die 'compose.yml names no registry'
@@ -127,11 +142,53 @@ as_builder curl --fail --silent --output /dev/null --max-time 10 "https://$regis
 # The agent's build tests, as the agent's account, with its work directory on the builds' filesystem.
 install -m 0755 -- "$tests" /usr/local/libexec/sk-it-buildkit.test
 cd /
-as_agent env TMPDIR=/var/lib/shipkeep-build/exports SHIPKEEP_IT_BUILDKIT=unix:///run/shipkeep-build/buildkitd.sock \
-  SHIPKEEP_IT_BUILD_REGISTRY="$registry" SHIPKEEP_IT_BUILD_REGISTRY_URL="https://$registry" \
-  SHIPKEEP_IT_BUILD_REPOSITORY="$SHIPKEEP_IT_BUILD_REPOSITORY" SHIPKEEP_IT_BUILD_COMMIT="$SHIPKEEP_IT_BUILD_COMMIT" \
-  SHIPKEEP_IT_BUILD_NEIGHBOURS="${neighbours[*]}" \
-  /usr/local/libexec/sk-it-buildkit.test -test.run "${SHIPKEEP_IT_RUN:-^TestReal}" -test.v -test.timeout 35m | tee "$work/tests.log"
-! grep -q -- '--- SKIP' "$work/tests.log" || die 'a test was skipped'
-grep -q -- '--- PASS: TestReal' "$work/tests.log" || die 'no test ran'
+run_tests() {
+  as_agent env TMPDIR=/var/lib/shipkeep-build/exports SHIPKEEP_IT_BUILDKIT=unix:///run/shipkeep-build/buildkitd.sock \
+    SHIPKEEP_IT_BUILD_REGISTRY="$registry" SHIPKEEP_IT_BUILD_REGISTRY_URL="https://$registry" \
+    SHIPKEEP_IT_BUILD_REPOSITORY="$SHIPKEEP_IT_BUILD_REPOSITORY" SHIPKEEP_IT_BUILD_COMMIT="$SHIPKEEP_IT_BUILD_COMMIT" \
+    SHIPKEEP_IT_BUILD_NEIGHBOURS="${neighbours[*]}" SHIPKEEP_IT_FILLED="${filled:-}" \
+    "$1" -test.run "$2" -test.v -test.timeout 35m | tee "$work/tests.log"
+  ! grep -q -- '--- SKIP' "$work/tests.log" || die 'a test was skipped'
+  grep -q -- '--- PASS: TestReal' "$work/tests.log" || die 'no test ran'
+}
+run_tests /usr/local/libexec/sk-it-buildkit.test "${SHIPKEEP_IT_RUN:-^TestReal}"
+if [[ -n ${SHIPKEEP_IT_RUN:-} ]]; then exit 0; fi
+
+# The last of those tests removed the builder's cache: the server's disk has the space back.
+takes_less_than 1024 || die "the builds filesystem keeps $(image_mib) MiB once the cache is gone"
+echo "The builds filesystem takes $(image_mib) MiB of the disk once the cache is gone."
+
+# One made before v0.1.0-beta.15 took all of its size, and was mounted without discard: the installer,
+# run again as --migrate yes does, gives back what it holds free, and its builder starts.
+systemctl stop shipkeep-build
+# shellcheck disable=SC2154 # set by deploy/install.sh, sourced above
+umount "$build_disk_mount"
+fallocate -l "$(stat -c %s "$build_disk_image")" "$build_disk_image"
+mount -o loop,nodev,noatime,nodiscard "$build_disk_image" "$build_disk_mount"
+(($(image_mib) * 1048576 >= $(stat -c %s "$build_disk_image"))) || die 'the older image was not made as it was'
+prepare_build_disk ''
+start_builder
+takes_less_than 1024 || die "an older builds filesystem keeps $(image_mib) MiB"
+echo "An older builds filesystem takes $(image_mib) MiB of the disk once migrated."
+
+# The disk of the applications, nearly full: a build is refused before it starts, then one that writes
+# without end is stopped, and gives back what it took. The floor is the agent's (builddisk.Floor).
+install -m 0755 -- "$disk_tests" /usr/local/libexec/sk-it-builddisk.test
+disk_bytes() { df --output="$1" -B1 /var/lib | tail -n 1; }
+floor=$(($(disk_bytes size) / 20))
+((floor >= 2147483648)) || floor=2147483648
+((floor <= 10737418240)) || floor=10737418240
+# Leaves $1 MiB above the floor.
+fill_disk() {
+  rm -f /var/lib/sk-it-filler
+  fallocate -l $(($(disk_bytes avail) - floor - $1 * 1048576)) /var/lib/sk-it-filler
+}
+filled=yes
+fill_disk 512
+run_tests /usr/local/libexec/sk-it-builddisk.test '^TestRealGuardRefusesABuildWithoutRoom$'
+fill_disk 3072
+run_tests /usr/local/libexec/sk-it-builddisk.test '^TestRealGuardStopsABuildThatFillsTheDisk$'
+takes_less_than 1024 || die "a build that was stopped keeps $(image_mib) MiB of the disk"
+rm -f /var/lib/sk-it-filler
+systemctl is-active --quiet shipkeep-build || die 'the builder did not outlive a full disk'
 echo 'The installed builder passed.'

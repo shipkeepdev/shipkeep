@@ -326,8 +326,9 @@ jobs:
         run: |
           CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/shipkeep-agent" ./agent/cmd/shipkeep-agent
           CGO_ENABLED=0 go test -c -tags integration -o "$RUNNER_TEMP/buildkit.test" ./agent/internal/buildkit/
+          CGO_ENABLED=0 go test -c -tags integration -o "$RUNNER_TEMP/builddisk.test" ./agent/internal/builddisk/
           sudo --preserve-env=GITHUB_ACTIONS,SHIPKEEP_IT_THROWAWAY,SHIPKEEP_IT_BUILD_DISK,SHIPKEEP_IT_BUILD_REPOSITORY,SHIPKEEP_IT_BUILD_COMMIT \
-            bash deploy/builder-test.sh "$RUNNER_TEMP/shipkeep-agent" "$RUNNER_TEMP/buildkit.test"
+            bash deploy/builder-test.sh "$RUNNER_TEMP/shipkeep-agent" "$RUNNER_TEMP/buildkit.test" "$RUNNER_TEMP/builddisk.test"
       - name: Builder, egress proxy, Docker, AppArmor and firewall
         if: failure()
         run: |

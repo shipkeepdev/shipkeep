@@ -1366,8 +1366,12 @@ type StateReport struct {
 	// failed. Both 0 before the first.
 	DiskBytes     uint64 `protobuf:"varint,12,opt,name=disk_bytes,json=diskBytes,proto3" json:"disk_bytes,omitempty"`
 	DiskFreeBytes uint64 `protobuf:"varint,13,opt,name=disk_free_bytes,json=diskFreeBytes,proto3" json:"disk_free_bytes,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// What builds may take of that file system at most, and what they take now, read with it (ADR
+	// 0030). Both 0 when builds take none of it, and from an agent that predates them.
+	BuildDiskBytes     uint64 `protobuf:"varint,14,opt,name=build_disk_bytes,json=buildDiskBytes,proto3" json:"build_disk_bytes,omitempty"`
+	BuildDiskUsedBytes uint64 `protobuf:"varint,15,opt,name=build_disk_used_bytes,json=buildDiskUsedBytes,proto3" json:"build_disk_used_bytes,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *StateReport) Reset() {
@@ -1487,6 +1491,20 @@ func (x *StateReport) GetDiskBytes() uint64 {
 func (x *StateReport) GetDiskFreeBytes() uint64 {
 	if x != nil {
 		return x.DiskFreeBytes
+	}
+	return 0
+}
+
+func (x *StateReport) GetBuildDiskBytes() uint64 {
+	if x != nil {
+		return x.BuildDiskBytes
+	}
+	return 0
+}
+
+func (x *StateReport) GetBuildDiskUsedBytes() uint64 {
+	if x != nil {
+		return x.BuildDiskUsedBytes
 	}
 	return 0
 }
@@ -2988,7 +3006,7 @@ const file_shipkeep_agent_v1_gateway_proto_rawDesc = "" +
 	"\fVolumeStatus\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1d\n" +
 	"\n" +
-	"size_bytes\x18\x02 \x01(\x04R\tsizeBytes\"\xdb\x05\n" +
+	"size_bytes\x18\x02 \x01(\x04R\tsizeBytes\"\xb8\x06\n" +
 	"\vStateReport\x12B\n" +
 	"\n" +
 	"containers\x18\x01 \x03(\v2\".shipkeep.agent.v1.ContainerStatusR\n" +
@@ -3008,7 +3026,9 @@ const file_shipkeep_agent_v1_gateway_proto_rawDesc = "" +
 	"\x13volumes_measured_at\x18\v \x01(\v2\x1a.google.protobuf.TimestampR\x11volumesMeasuredAt\x12\x1d\n" +
 	"\n" +
 	"disk_bytes\x18\f \x01(\x04R\tdiskBytes\x12&\n" +
-	"\x0fdisk_free_bytes\x18\r \x01(\x04R\rdiskFreeBytes\"\x91\x01\n" +
+	"\x0fdisk_free_bytes\x18\r \x01(\x04R\rdiskFreeBytes\x12(\n" +
+	"\x10build_disk_bytes\x18\x0e \x01(\x04R\x0ebuildDiskBytes\x121\n" +
+	"\x15build_disk_used_bytes\x18\x0f \x01(\x04R\x12buildDiskUsedBytes\"\x91\x01\n" +
 	"\x11WireGuardPeerSeen\x12\x1d\n" +
 	"\n" +
 	"public_key\x18\x01 \x01(\tR\tpublicKey\x12\x1a\n" +

@@ -41,27 +41,50 @@ function setup(status: NodeStatus = 'ready') {
 describe('NodeDisk', () => {
   it('replaces the disk of the facts, and only it, when the measurement changed', async () => {
     const { disk, facts, writes } = setup();
-    const report = create(StateReportSchema, { diskBytes: 100n * GIB, diskFreeBytes: 40n * GIB });
+    const report = create(StateReportSchema, {
+      diskBytes: 100n * GIB,
+      diskFreeBytes: 40n * GIB,
+      buildDiskBytes: 20n * GIB,
+      buildDiskUsedBytes: 3n * GIB,
+    });
     await disk.record(identity, report);
     expect(facts()).toEqual({
       hostname: 'edge-1',
       cpu_count: 2,
       disk_bytes: 100 * 2 ** 30,
       disk_free_bytes: 40 * 2 ** 30,
+      build_disk_bytes: 20 * 2 ** 30,
+      build_disk_used_bytes: 3 * 2 ** 30,
     });
     await disk.record(identity, report);
     expect(writes()).toBe(1);
+    // Builds that no longer take any of it are forgotten.
+    await disk.record(
+      identity,
+      create(StateReportSchema, { diskBytes: 100n * GIB, diskFreeBytes: 40n * GIB }),
+    );
+    expect(facts()).toMatchObject({ build_disk_bytes: 0, build_disk_used_bytes: 0 });
   });
 
   it('keeps what it has when an agent says nothing, or what no disk is', async () => {
     const { disk, writes } = setup();
-    for (const [diskBytes, diskFreeBytes] of [
+    for (const [diskBytes, diskFreeBytes, buildDiskBytes = 0n, buildDiskUsedBytes = 0n] of [
       [0n, 0n],
       [0n, 40n * GIB],
       [100n * GIB, 101n * GIB],
       [2n ** 64n - 1n, 1n],
+      [100n * GIB, 40n * GIB, 101n * GIB],
+      [100n * GIB, 40n * GIB, 20n * GIB, 21n * GIB],
     ] as const)
-      await disk.record(identity, create(StateReportSchema, { diskBytes, diskFreeBytes }));
+      await disk.record(
+        identity,
+        create(StateReportSchema, {
+          diskBytes,
+          diskFreeBytes,
+          buildDiskBytes,
+          buildDiskUsedBytes,
+        }),
+      );
     expect(writes()).toBe(0);
   });
 

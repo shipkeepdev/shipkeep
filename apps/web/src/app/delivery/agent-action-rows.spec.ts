@@ -150,6 +150,7 @@ describe('agent action rows', () => {
     const labels = {
       build_failed: 'build failed',
       build_timeout: 'build took too long',
+      build_no_room: 'no room on the disk for the build',
       builder_unavailable: 'builder not answering',
     } as const;
     for (const [reason, label] of Object.entries(labels)) {

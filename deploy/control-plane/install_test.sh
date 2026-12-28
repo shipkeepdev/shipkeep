@@ -669,24 +669,29 @@ room_for() (
   assert_build_disk_room "${3:-}"
 )
 room_for 100 25 || die 'a disk with room for a fifth and 5 GiB was refused'
-refused room_for 460 77 || die 'a disk without room for a fifth was accepted'
+refused room_for 460 77 92 || die 'a given size without its room was accepted'
 grep -qF 'need 92 GiB of their own and 5 GiB to spare on /var/lib: free some space, or pass a smaller --build-disk' "$work/output" || die "the refusal does not say what to do: $(<"$work/output")"
 grep -qF 'Nothing was changed' "$work/output" || die 'the refusal does not say nothing changed'
 room_for 460 77 20 || die 'a given size that fits was refused'
-refused room_for 100 24 || die 'a disk short of 5 GiB to spare was accepted'
+refused room_for 100 24 20 || die 'a disk short of 5 GiB to spare was accepted'
+# Without a size, the server installer makes a smaller one on a short disk, of 5 GiB at least.
+room_for 460 77 || die 'a disk with room for a smaller size was refused'
+room_for 20 10 || die 'a disk with room for the smallest size was refused'
+refused room_for 20 9 || die 'a disk without room for the smallest size was accepted'
+grep -qF 'need 5 GiB of their own and 5 GiB to spare on /var/lib: free some space. Nothing' "$work/output" || die "the refusal offers a smaller size than the smallest: $(<"$work/output")"
 own_mount=yes room_for 460 1 || die 'a filesystem the operator mounted for the builds was checked'
 : >"$work/no-builds.img"
 room_for 460 1 || die 'an existing builds filesystem was checked'
 rm -f -- "$work/no-builds.img"
-# An image an interrupted run allocated counts as free, as the server installer counts it; a link
+# An image an interrupted run left counts as free, as the server installer counts it; a link
 # in its place counts for nothing, even to a file of that size.
 head -c 1048576 /dev/zero >"$work/no-builds.img.new"
 short=$((25 * 1073741824 - $(stat -c '%b * %B' "$work/no-builds.img.new")))
-free_bytes=$short room_for 100 0 || die 'the space of an interrupted image was not counted'
+free_bytes=$short room_for 100 0 20 || die 'the space of an interrupted image was not counted'
 mv -- "$work/no-builds.img.new" "$work/no-builds.real"
-free_bytes=$short refused room_for 100 0 || die 'a disk short of its last MiB was accepted'
+free_bytes=$short refused room_for 100 0 20 || die 'a disk short of its last MiB was accepted'
 ln -s "$work/no-builds.real" "$work/no-builds.img.new"
-free_bytes=$short refused room_for 100 0 || die 'a link in place of an interrupted image was counted'
+free_bytes=$short refused room_for 100 0 20 || die 'a link in place of an interrupted image was counted'
 rm -f -- "$work/no-builds.img.new" "$work/no-builds.real"
 # The same sizes as the server installer's, which makes the filesystem.
 # shellcheck source=/dev/null # its own function, in a subshell

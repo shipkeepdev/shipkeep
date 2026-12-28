@@ -12,6 +12,7 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/shipkeepdev/shipkeep/agent/internal/builddisk"
 	"github.com/shipkeepdev/shipkeep/agent/internal/buildkit"
 	"github.com/shipkeepdev/shipkeep/agent/internal/journal"
 	agentv1 "github.com/shipkeepdev/shipkeep/lib/gen/shipkeep/agent/v1"
@@ -292,7 +293,7 @@ func TestBuildImageOutputHidesItsSecrets(t *testing.T) {
 
 func utf8Valid(s string) bool { return strings.ToValidUTF8(s, "") == s }
 
-// A failed build, one that runs out of time and a builder that does not answer each fail with a
+// A failed build, one that runs out of time or of disk and a builder that does not answer each fail with a
 // fixed text the control plane knows (SPEC 3.4), never BuildKit's own message.
 func TestBuildImageFailuresHaveFixedTexts(t *testing.T) {
 	for _, c := range []struct {
@@ -302,6 +303,7 @@ func TestBuildImageFailuresHaveFixedTexts(t *testing.T) {
 	}{
 		{"failed", &fakeBuilder{err: errors.New("nixpacks has no release for riscv64\nwith " + buildToken)}, "the build failed: its output says why"},
 		{"unavailable", &fakeBuilder{err: fmt.Errorf("%w: dial unix", buildkit.ErrUnavailable)}, "the server's builder does not answer"},
+		{"no room", &fakeBuilder{err: builddisk.ErrNoRoom}, "the server's disk has no room for the build"},
 		{"timeout", &fakeBuilder{wait: true}, "the build did not finish in time"},
 	} {
 		lines := &lineRecorder{}

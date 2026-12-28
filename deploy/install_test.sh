@@ -137,11 +137,14 @@ grep -qxF 'ExecStartPre=/usr/bin/mountpoint -q /var/lib/shipkeep-build' <<<"$uni
 # shellcheck disable=SC2154 # build_disk_image and build_disk_mount are set by deploy/install.sh, sourced above.
 [[ $build_disk_image == /var/lib/shipkeep-build.img && $build_disk_mount == /var/lib/shipkeep-build ]] || die 'the builds filesystem moved'
 mount=$(build_disk_unit)
-for line in '[Mount]' 'What=/var/lib/shipkeep-build.img' 'Where=/var/lib/shipkeep-build' 'Type=ext4' 'Options=loop,nodev,noatime,nodiscard' 'WantedBy=local-fs.target'; do
+for line in '[Mount]' 'What=/var/lib/shipkeep-build.img' 'Where=/var/lib/shipkeep-build' 'Type=ext4' 'Options=loop,nodev,noatime,discard' 'WantedBy=local-fs.target'; do
   grep -qxF -- "$line" <<<"$mount" || die "the builds filesystem unit misses $line"
 done
-# Formatting does not discard the blocks fallocate took: the image stays reserved, not sparse.
-grep -qF 'mkfs.ext4 -q -F -m 0 -E nodiscard,lazy_itable_init=0,lazy_journal_init=0 ' deploy/install.sh || die 'the builds filesystem punches holes in its image'
+# The image takes the server's disk as builds write, and an older one gives back what it holds free:
+# deploy/builder-test.sh sees both happen.
+! grep -qE '^[^#]*(fallocate|nodiscard)' deploy/install.sh || die 'the builds filesystem takes all of its size at once'
+# shellcheck disable=SC2016 # the installer's line, as written
+grep -qF 'mount -o remount,discard "$build_disk_mount" && fstrim "$build_disk_mount"' deploy/install.sh || die 'an older builds filesystem keeps the space it does not use'
 if command -v systemd-escape >/dev/null; then
   [[ $(systemd-escape --path --suffix=mount "$build_disk_mount") == 'var-lib-shipkeep\x2dbuild.mount' ]] || die 'the mount unit is misnamed'
 fi
@@ -180,16 +183,21 @@ build_room() (
 )
 [[ $(build_room 100 $((25 * gib))) == 20 ]] || die 'a disk with room for a fifth and 5 GiB was refused'
 [[ $(build_room 460 $((77 * gib)) 20) == 20 ]] || die 'a given size that fits was refused'
-refused build_room 100 $((25 * gib - 1)) || die 'a disk short of 5 GiB to spare was accepted'
-{ build_room 460 $((77 * gib)) || true; } 2>&1 | grep -qF 'The builds need 92 GiB of their own and 5 GiB to spare on /var/lib: free some space, or pass a smaller --build-disk' ||
-  die 'a disk without room for a fifth was accepted, or refused without saying what to do'
+refused build_room 100 $((25 * gib - 1)) 20 || die 'a disk short of 5 GiB to spare was accepted'
+{ build_room 460 $((77 * gib)) 92 || true; } 2>&1 | grep -qF 'The builds need 92 GiB of their own and 5 GiB to spare on /var/lib: free some space, or pass a smaller --build-disk (5 GiB at least).' ||
+  die 'a given size without its room was accepted, or refused without saying what to do'
+# Without a size, a short disk gets what it can hold beside 5 GiB, down to 5 GiB.
+[[ $(build_room 100 $((25 * gib - 1))) == 19 && $(build_room 460 $((77 * gib))) == 72 && $(build_room 20 $((10 * gib))) == 5 ]] ||
+  die 'a short disk did not get a smaller builds filesystem'
+{ build_room 20 $((10 * gib - 1)) || true; } 2>&1 | grep -q 'The builds need 5 GiB of their own and 5 GiB to spare on /var/lib: free some space\.$' ||
+  die 'a disk without room for the smallest size was accepted, or refused without saying what to do'
 size=$(own_mount=yes build_room 460 0) && [[ -z $size ]] || die 'a filesystem the operator mounted for the builds was checked'
 : >"$work/builds.img"
 size=$(build_room 460 0) && [[ -z $size ]] || die 'an existing builds filesystem was checked'
 rm -f -- "$work/builds.img"
-# An image an interrupted run allocated goes before the new one: its blocks count as free.
+# An image an interrupted run left goes before the new one: its blocks count as free.
 head -c 1048576 /dev/zero >"$work/builds.img.new"
-[[ $(build_room 100 $((25 * gib - $(stat -c '%b * %B' "$work/builds.img.new")))) == 20 ]] || die 'the space of an interrupted image was not counted'
+[[ $(build_room 100 $((25 * gib - $(stat -c '%b * %B' "$work/builds.img.new"))) 20) == 20 ]] || die 'the space of an interrupted image was not counted'
 rm -f -- "$work/builds.img.new"
 # Both paths check it before their first change, the work directory: a refusal leaves the machine as
 # it was, instead of an agent written without its builds' filesystem.

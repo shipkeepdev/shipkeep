@@ -827,9 +827,10 @@ prepare_builder() {
   install -m 0644 "$1/shipkeep-build.service" /etc/systemd/system/shipkeep-build.service
   systemctl daemon-reload
 }
-# The builds' filesystem (#548): a fixed-size ext4 image, loop-mounted where the builder keeps its
-# state and the agent its Railpack copies, so that a build that fills it fails without touching the
-# disk of the applications and the control plane.
+# The builds' filesystem (#548): an ext4 image of a fixed size, loop-mounted where the builder keeps
+# its state and the agent its Railpack copies, so that builds never hold more than that. It takes the
+# server's disk as builds write, and gives it back as their cache goes; the agent starts no build, and
+# stops one, when that disk has no room left for it (agent/internal/builddisk).
 build_disk_image=/var/lib/shipkeep-build.img
 build_disk_mount=/var/lib/shipkeep-build
 # Its size in GiB: $2 when given (5 to 4096), else a fifth of the filesystem of /var/lib, whose size
@@ -855,17 +856,18 @@ Description=Shipkeep builds' filesystem
 What=$build_disk_image
 Where=$build_disk_mount
 Type=ext4
-Options=loop,nodev,noatime,nodiscard
+Options=loop,nodev,noatime,discard
 [Install]
 WantedBy=local-fs.target
 UNIT
 }
 # Sets build_disk_size to the size in GiB of the builds' filesystem this run makes: $1 when given,
-# else the default. Nothing when it makes none: one exists, whatever its size, or the operator
-# mounted one there before the first run. Refuses when /var/lib cannot hold it and 5 GiB more. It
-# only reads, so that a refusal comes before the first change and leaves the machine as it was.
+# else the default, or what /var/lib can hold beside 5 GiB when that is less, 5 GiB at least. Nothing
+# when it makes none: one exists, whatever its size, or the operator mounted one there before the
+# first run. Refuses when /var/lib cannot hold it and 5 GiB more. It only reads, so that a refusal
+# comes before the first change and leaves the machine as it was.
 build_disk_check() {
-  local unit available blocks block_size
+  local unit available blocks block_size hint='free some space'
   build_disk_size=''
   unit=$(systemd-escape --path --suffix=mount "$build_disk_mount")
   [[ ! -e $build_disk_image ]] || return 0
@@ -873,14 +875,19 @@ build_disk_check() {
   build_disk_size=$(build_disk_gib "$(df --output=size -B1 /var/lib | tail -n 1)" "$1") || fail 'Cannot read the size of /var/lib.'
   available=$(df --output=avail -B1 /var/lib | tail -n 1)
   [[ $available =~ ^[0-9]+$ ]] || fail 'Cannot read the free space of /var/lib.'
-  # An image an interrupted run allocated is never in use and goes before the new one: its space counts.
+  # An image an interrupted run left is never in use and goes before the new one: its space counts.
   if [[ -f $build_disk_image.new && ! -L $build_disk_image.new ]]; then
     read -r blocks block_size < <(stat -c '%b %B' -- "$build_disk_image.new") && [[ $blocks$block_size =~ ^[0-9]+$ ]] ||
       fail "Cannot read the size of $build_disk_image.new."
     available=$((available + blocks * block_size))
   fi
+  if [[ -z $1 ]] && ((available < (build_disk_size + 5) * 1073741824)); then
+    build_disk_size=$((available / 1073741824 - 5))
+    ((build_disk_size >= 5)) || build_disk_size=5
+  fi
+  if ((build_disk_size > 5)); then hint+=', or pass a smaller --build-disk (5 GiB at least)'; fi
   ((available >= (build_disk_size + 5) * 1073741824)) ||
-    fail "The builds need ${build_disk_size} GiB of their own and 5 GiB to spare on /var/lib: free some space, or pass a smaller --build-disk (5 GiB at least)."
+    fail "The builds need ${build_disk_size} GiB of their own and 5 GiB to spare on /var/lib: $hint."
 }
 # Makes the builds' filesystem once, with the builder stopped, and mounts it: of $1 GiB when given,
 # else of the default size. An existing one is kept, whatever its size, and so is a filesystem the
@@ -900,11 +907,10 @@ prepare_build_disk() {
   systemctl stop shipkeep-build 2>/dev/null || true
   if [[ -n $build_disk_size ]]; then
     if ! mountpoint -q "$build_disk_mount"; then rm -rf -- "$build_disk_mount/buildkit"; fi
-    # Its blocks are taken on /var/lib now, and stay taken: a discard at formatting, or the
-    # zeroing of inode tables after the first mount, would punch holes in the image, and a build
-    # would then take the server's disk as it writes. The tables are zeroed at formatting instead.
-    if ! fallocate -l "${build_disk_size}G" "$build_disk_image.new" || ! chmod 0600 "$build_disk_image.new" ||
-      ! mkfs.ext4 -q -F -m 0 -E nodiscard,lazy_itable_init=0,lazy_journal_init=0 -L shipkeep-build "$build_disk_image.new"; then
+    # A file without blocks reads as zeros: formatting writes the journal, about 70 MiB, and leaves
+    # the inode tables as they are.
+    if ! truncate -s "${build_disk_size}G" "$build_disk_image.new" || ! chmod 0600 "$build_disk_image.new" ||
+      ! mkfs.ext4 -q -F -m 0 -L shipkeep-build "$build_disk_image.new"; then
       rm -f -- "$build_disk_image.new"
       fail 'Cannot make the builds filesystem.'
     fi
@@ -918,6 +924,11 @@ prepare_build_disk() {
     systemctl enable --now --quiet "$unit"
   fi
   mountpoint -q "$build_disk_mount" || fail "The builds filesystem did not mount; inspect journalctl -u $unit."
+  # Before v0.1.0-beta.15 the image took all of its size at once: what it holds free goes back to the
+  # server's disk. On one that never did, both commands change nothing.
+  if [[ -z $own ]] && ! { mount -o remount,discard "$build_disk_mount" && fstrim "$build_disk_mount"; }; then
+    printf 'The builds filesystem keeps the space it has: this disk does not take it back.\n' >&2
+  fi
   chown shipkeep-build:shipkeep-build "$build_disk_mount"
   chmod 0750 "$build_disk_mount"
   install -d -o shipkeep -g shipkeep -m 0700 "$build_disk_mount/exports"
@@ -1555,7 +1566,7 @@ if [[ -n $migrate ]]; then
   for path in /usr/local/libexec/shipkeep-egress /etc/shipkeep-egress.nft /etc/shipkeep-nftables.nft /etc/shipkeep-nftables-stop.nft /etc/systemd/system/shipkeep.slice /etc/systemd/system/shipkeep-egress.service /etc/systemd/system/docker.service.d/shipkeep-egress.conf /etc/systemd/system/nftables.service.d/shipkeep-egress.conf /etc/shipkeep-build/buildkitd.toml /usr/local/libexec/shipkeep-build/buildkitd /usr/local/libexec/shipkeep-build/buildkit-runc /etc/systemd/system/shipkeep-build.service /etc/systemd/system/shipkeep-build.slice "$caddy_sysctl_file"; do
     [[ ! -L $path && (! -e $path || -f $path) ]] || fail "$path is not a regular file; reconcile it manually."
   done
-  # The builds' filesystem of an earlier migration or installation (#548) is kept as it is.
+  # The builds' filesystem of an earlier migration or installation (#548) is kept, whatever its size.
   for path in "$build_disk_image" "/etc/systemd/system/$(systemd-escape --path --suffix=mount "$build_disk_mount")"; do
     [[ ! -L $path && (! -e $path || -f $path) ]] || fail "$path is not a regular file; reconcile it manually."
   done

@@ -5,6 +5,7 @@
 - Amends: ADR 0012
 - Amended: 2026-11-27, Railpack reads a copy of the repository (issue #215)
 - Amended: 2026-11-27, builds have a filesystem of their own (issue #548)
+- Amended: 2026-12-28, that filesystem takes the server's disk as builds write, instead of all of its size at installation
 - Amended: 2026-12-20, servers remove the images nothing needs (issue #217)
 - Amended: 2026-12-20, a rollback to an image the registry no longer holds is refused before it starts (issue #729)
 - Amended: 2026-12-23, a rollback names its image again when retention removed its tag (issue #888)
@@ -31,7 +32,10 @@ ADR 0012 holds for BuildKit:
 - the agent drives it through its gRPC socket, with typed requests and never a shell;
 - limits apply per build;
 - the installer sets up cgroup delegation, subordinate ID ranges and the AppArmor profile;
-- BuildKit's state and Railpack's copy of the repository live on a filesystem of their own, a fixed share of the server's disk reserved at installation (issue #548): a build that fills it fails, and the disk of the applications and the control plane is not touched.
+- BuildKit's state and Railpack's copy of the repository live on a filesystem of their own, a fixed share of the server's disk (issue #548): a build that fills it fails, and builds never hold more than that.
+  - Until 2026-12-28 that share was taken at installation. A new server with a 40 GB disk then showed 41 % of it used before its first application, and a server that had built several held half a gigabyte in the 10 GiB. The share is now a limit: the image takes the disk as builds write, and gives it back when their cache goes.
+  - The share no longer keeps builds off the applications' disk by itself, so the agent does. A build starts only with 1 GiB free above a floor, a twentieth of the disk between 2 and 10 GiB; when there is less, the builds' cache goes first, and the build is refused if that is not enough. During a build, the agent reads the disk four times a second, what is still in memory included, stops the build under the floor and removes the cache. A check before the build alone is not enough: a build writes far more than anyone knows when it starts.
+  - Placement counts what builds may still take as taken, so a database is not promised that room.
 
 What changes is the network. ADR 0023's kernel rule only keeps loopback away, and its proxy only sees what goes through it, which `RUN` steps need not do. So `shipkeep-build`'s traffic gets a rule of its own, in the same nftables table, matched on its user:
 

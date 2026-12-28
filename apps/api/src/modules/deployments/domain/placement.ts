@@ -120,12 +120,14 @@ export function schedulableNodes(
         volumes: [],
         // A node that reported no free disk is not checked (ADR 0022).
         ...withDiskFree(diskFree(node.facts['disk_free_bytes'])),
-        ...(used?.volumes
-          ? {
-              diskReservedBytes: used.volumes.unusedBytes,
-              volumeOverSize: used.volumes.overSize,
-            }
-          : {}),
+        // What the volumes were promised, and what builds may still take of the disk (ADR 0030).
+        diskReservedBytes:
+          (used?.volumes?.unusedBytes ?? 0) +
+          Math.max(
+            0,
+            amount(node.facts['build_disk_bytes']) - amount(node.facts['build_disk_used_bytes']),
+          ),
+        ...(used?.volumes ? { volumeOverSize: used.volumes.overSize } : {}),
       };
     });
 }
