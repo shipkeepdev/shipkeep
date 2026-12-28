@@ -215,7 +215,7 @@ ENDS
   [[ $(<"$dir/said") =~ ^\{\"hostname\":\"id-web\",\"system\":\"Ubuntu\ 24\.04\ 31m\", ]] || die "a strange name became $(cat "$dir/said")"
 
   # A stop says where on both sides. A panel that no longer expects the server ends it.
-  halts() { trap '[[ -z $installing ]] || stopped' EXIT; pair; enter docker; enter caddy; fail 'Caddy signing key mismatch.'; }
+  halts() { trap 'wind_up $?' EXIT; pair; enter docker; enter caddy; fail 'Caddy signing key mismatch.'; }
   fresh
   refused command_run "$command" halts || die 'a stop was not a failure'
   told 'Stopped at Caddy.'
@@ -230,6 +230,113 @@ ENDS
   fresh
   gave progress '000 '
   command_run "$command" steps || die 'the installation stopped because the panel was silent'
+
+  # At a terminal it gets a mark, a frame around the code and one line a step, and what the commands
+  # say goes to a log that root alone reads.
+  dressed_run() (
+    on_screen() { true; }
+    stty() { printf '24 %s\n' "$wide"; }
+    wide=${1:-80} log_file=$dir/log TERM=xterm-256color LC_ALL=C.UTF-8 NO_COLOR=''
+    export LC_ALL
+    [[ -z ${2:-} ]] || export "${2?}"
+    looks() {
+      dress
+      # As the installer's own cleanup: dress stops what turns, this one says where it stopped too.
+      trap 'wind_up $?' EXIT
+      draw_mark
+      pair
+      open_log
+      for step in $pairing_steps; do
+        enter "$step" || continue
+        [[ $step != "${gone:-}" ]] || exec {screen}>/dev/full
+        printf 'Get:1 what apt says \033[31m\a of %s\n' "$step"
+        # A subshell of the installer speaks and stops on its own.
+        (once_said "$step") || exit "$?"
+      done
+      gave answer '200 {"state":"joined","name":"web-1"}'
+      : >"$credentials_file"
+      ask
+      joined
+    }
+    command_run "$command" looks
+  )
+  once_said() { [[ $1 != docker ]] || tell "$mute$dot" 'Another program installs packages.'; }
+  shown() { sed -e $'s/.*\r//' -e $'s/\033\\[[0-9;?]*[A-Za-z]//g' "$dir/said"; }
+  fresh
+  dressed_run || die "a dressed run stopped: $(shown)"
+  secret_seen=$(sed -n 's/.*"secret":"\([^"]*\)".*/\1/p' "$dir/sent" | head -n 1)
+  for first in '▄█▀▄▀█▄    S H I P K E E P' 'Adding this server to panel.example.com' '│                    KTR-HXB                     │'; do
+    [[ $(shown) == *"$first"* ]] || die "the terminal does not show \"$first\": $(shown)"
+  done
+  told ' KTR-HXB '
+  for first in Docker 'Caddy, which serves your sites over HTTPS' 'The tools that build your applications' 'The agent connects'; do
+    [[ $(shown | grep -cE "^  ✓ $first +[0-9]+ s$") == 1 ]] || die "the step $first has no line of its own: $(shown)"
+  done
+  told 'Another program installs packages.'
+  told 'web-1 joined.'
+  ! grep -q 'what apt says' "$dir/said" || die 'what apt says covers the steps'
+  [[ $(grep -c 'what apt says' "$dir/log") == 4 && $(stat -c %a "$dir/log") == 600 ]] || die 'the log is not whole, or others read it'
+  if [[ -z $secret_seen ]] || grep -qF "$secret_seen" "$dir/said" "$dir/log"; then die 'the secret is in the log or on the terminal'; fi
+  # The cursor is back, whatever hid it.
+  [[ $(grep -oE $'\033\\[\\?25[lh]' "$dir/said" | tail -n 1) == *h ]] || die 'the cursor stays hidden'
+  # A stop shows its step, its cause once and the end of the log, without its control characters.
+  once_said() { [[ $1 != caddy ]] || fail 'Caddy signing key mismatch.'; }
+  fresh
+  refused dressed_run || die 'a stop was not a failure'
+  shown | grep -qE '^  ✗ Caddy, which serves your sites over HTTPS +[0-9]+ s$' || die "the step that stopped is not marked: $(shown)"
+  [[ $(shown | grep -c 'Caddy signing key mismatch') == 1 ]] || die "the cause is not said once: $(shown)"
+  [[ $(shown) == *"The end of $dir/log:"*'│ Get:1 what apt says [31m of caddy'*'Stopped at Caddy.'* ]] || die "the end of the log is not shown: $(shown)"
+  ! grep -q $'\a' "$dir/said" || die 'a control character of the log reached the terminal'
+  # A terminal that went away with its connection does not keep the panel waiting, and the run ends with
+  # the status of what failed. It is on its own, as the installer is: in a condition, bash would go on
+  # after what it cannot write.
+  once_said() { [[ $1 != caddy ]] || exit 100; }
+  fresh
+  gone=caddy dressed_run &
+  wait "$!" && status=0 || status=$?
+  [[ $(tail -n 1 "$dir/sent") == progress*'"stopped":true}' ]] || die "the panel was not told of a stop without a terminal: $(cat "$dir/sent")"
+  [[ $status == 100 ]] || die "a stop without a terminal ended with $status"
+  # What turns is paused while a line is written: a stop in between does not wait for it forever.
+  paused() { on_screen() { true; }; dress; turn 'Docker'; kill -STOP "$turning"; still; }
+  TERM=xterm-256color LC_ALL=C.UTF-8 command_run "$command" paused &
+  first=$!
+  for status in {1..50}; do kill -0 "$first" 2>/dev/null || break; command sleep 0.1; done
+  if kill -0 "$first" 2>/dev/null; then
+    pkill -CONT -P "$first" || true
+    die 'a stop waits for what is paused'
+  fi
+  # Colors and signs follow what the terminal takes, and a line fits it.
+  once_said() { :; }
+  fresh
+  dressed_run 80 NO_COLOR=1 || die 'a run without colors stopped'
+  ! grep -qE $'\033\\[[0-9;]*m' "$dir/said" || die 'NO_COLOR is not followed'
+  fresh
+  dressed_run 80 LC_ALL=C || die 'a run without UTF-8 stopped'
+  ! LC_ALL=C grep -q $'[\x80-\xff]' "$dir/said" || die 'a terminal without UTF-8 gets other signs'
+  told 'S H I P K E E P'
+  # The locale a person's terminal sends is often one the server does not have.
+  fresh
+  dressed_run 80 LC_ALL=xx_XX.UTF-8 2>/dev/null || die 'a run with an unknown locale stopped'
+  iconv -f UTF-8 -t UTF-8 "$dir/said" >/dev/null 2>&1 || die 'a character is cut without the locale of the terminal'
+  told '╭─'
+  fresh
+  dressed_run 40 || die 'a run on a narrow terminal stopped'
+  [[ $(shown | wc -L) -le 40 ]] || die "a line is wider than the terminal: $(shown)"
+  # A log that cannot be made stops nothing: the terminal shows everything, as a plain run does.
+  rm -f -- "$dir/log"
+  mkdir -- "$dir/log"
+  fresh
+  dressed_run &
+  wait "$!" || die 'a log that cannot be made stopped the run'
+  told 'what apt says'
+  rmdir -- "$dir/log"
+  # A link in the place of the log is replaced, never followed.
+  printf 'kept\n' >"$dir/elsewhere"
+  rm -f -- "$dir/log"
+  ln -s "$dir/elsewhere" "$dir/log"
+  fresh
+  dressed_run || die 'a link in the place of the log stopped the run'
+  [[ $(<"$dir/elsewhere") == kept && ! -L $dir/log ]] || die 'the log was written through a link'
 
   # The join token comes last, against the secret, and a server that joined asks for none.
   trades() { pair; exchange_secret && printf 'token %s\n' "${#token}"; }

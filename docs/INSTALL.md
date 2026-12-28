@@ -250,13 +250,13 @@ New in `v0.1.0-beta.13`; an older control plane gives a command and [a token to 
 
 1. In the web UI, open **Servers** and choose **Add a server**, then **Copy the command**. Run it on the server, with an account that can use `sudo`. It holds no secret, and works for an hour, for one server.
 2. The command downloads the installer from your control plane and checks its SHA-256. If the checksum does not match, nothing runs. **Read the script** opens the same file: it is [`deploy/install.sh`](../deploy/install.sh) of your version, byte for byte.
-3. The installer looks at the server first. When something is in the way, such as a port in use, [it says what, and helps](#when-the-server-is-not-ready). Then the terminal shows a code of six letters, such as `KTR-HXB`, and waits. Nothing is installed yet.
+3. The installer looks at the server first. When something is in the way, such as a port in use, [it says what, and helps](#when-the-server-is-not-ready). Then the terminal shows a code of six letters in a frame, such as `KTR-HXB`, and waits. Nothing is installed yet.
 4. The page shows the server: what it says of itself, and the address its request came from. Type the code, check the name and the public address, and confirm with your password, and your second factor if your account has one.
-5. The installer adds Docker (when absent) and Caddy, creates the `shipkeep-agent`, `shipkeep-caddy`, `shipkeep-egress` and `shipkeep-build` services and starts them. The page follows each step, then checks that the internet reaches the server. You can close it: the installation goes on.
+5. The installer adds Docker (when absent) and Caddy, creates the `shipkeep-agent`, `shipkeep-caddy`, `shipkeep-egress` and `shipkeep-build` services and starts them. The page and the terminal follow each step, then the page checks that the internet reaches the server. You can close it: the installation goes on.
 
 **Why a code?** It proves that the server on the page is the one whose terminal you read. The page never shows it. If a server you do not know appears there, choose **This is not my server: refuse it**: the code of your terminal can only accept yours. After five wrong codes, the command stops working, and nothing is installed.
 
-**If the installation stops**, the terminal says why and the page says where. Settle it, then run the same command again: it goes on from there. For an hour after the confirmation, it asks for nothing more; after that, make another command, which also goes on from what is already installed.
+**If the installation stops**, the terminal says why, with the end of its log, and the page says where. Since `v0.1.0-beta.15`, the whole log is `/var/log/shipkeep-install.log`, which `root` alone reads. Settle it, then run the same command again: it goes on from there. For an hour after the confirmation, it asks for nothing more; after that, make another command, which also goes on from what is already installed.
 
 ### When you create the server
 
