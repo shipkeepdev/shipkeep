@@ -246,6 +246,7 @@ ENDS
       draw_mark
       pair
       open_log
+      [[ -z ${gone:-} ]] || exec {screen}>/dev/full
       for step in $pairing_steps; do
         enter "$step" || continue
         printf 'Get:1 what apt says \033[31m\a of %s\n' "$step"
@@ -286,6 +287,12 @@ ENDS
   [[ $(shown | grep -c 'Caddy signing key mismatch') == 1 ]] || die "the cause is not said once: $(shown)"
   [[ $(shown) == *"The end of $dir/log:"*'│ Get:1 what apt says [31m of caddy'*'Stopped at Caddy.'* ]] || die "the end of the log is not shown: $(shown)"
   ! grep -q $'\a' "$dir/said" || die 'a control character of the log reached the terminal'
+  # A terminal that went away with its connection does not keep the panel waiting. The run is on its
+  # own, as the installer is: in a condition, bash would go on after what it cannot write.
+  fresh
+  gone=yes dressed_run &
+  ! wait "$!" || die 'a stop without a terminal was not a failure'
+  [[ $(tail -n 1 "$dir/sent") == progress*'"stopped":true}' ]] || die "the panel was not told of a stop without a terminal: $(cat "$dir/sent")"
   # Colors and signs follow what the terminal takes, and a line fits it.
   once_said() { :; }
   fresh
