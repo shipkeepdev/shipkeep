@@ -54,6 +54,12 @@ async function collect(input: ReadableStream<Uint8Array>): Promise<Uint8Array> {
   return new Uint8Array(Buffer.concat(parts));
 }
 
+/** `toEqual` compares a dump one element at a time, for a third of a second here and seconds in CI. */
+function expectBytes(actual: Uint8Array, expected: Uint8Array, message?: string): void {
+  expect(actual.length, message).toBe(expected.length);
+  expect(Buffer.compare(actual, expected), message).toBe(0);
+}
+
 async function archive(key: BackupKey, data = dump(), name = NAME): Promise<Uint8Array> {
   return collect(
     await createArchive({ key, kek, migration: MIGRATION, now: NOW, name, dump: stream(data) }),
@@ -104,7 +110,7 @@ describe('instance backup archive (ADR 0026)', () => {
       name: NAME,
     });
     expect(opened.kek).toEqual(kek);
-    expect(await collect(opened.dump)).toEqual(data);
+    expectBytes(await collect(opened.dump), data);
 
     const other = await newIdentity();
     await expect(
@@ -137,7 +143,7 @@ describe('instance backup archive (ADR 0026)', () => {
         migrations: [MIGRATION],
       });
       expect(opened.kek, header).toEqual(kek);
-      expect(await collect(opened.dump), header).toEqual(dump());
+      expectBytes(await collect(opened.dump), dump(), header);
     }
     // One kind never opens what the other was sent.
     for (const [sender, reader] of [
@@ -249,7 +255,7 @@ describe('instance backup archive (ADR 0026)', () => {
       migrations: [MIGRATION],
     });
     expect(opened.manifest).toMatchObject({ version: 1, createdAt: NOW.toISOString() });
-    expect(await collect(opened.dump)).toEqual(dump());
+    expectBytes(await collect(opened.dump), dump());
 
     // A version 2 manifest without its name, passed as version 1, keeps a tag that covers the name.
     const v2 = createHmac('sha256', key.authentication)
@@ -290,7 +296,7 @@ describe('instance backup archive (ADR 0026)', () => {
       migrations: [MIGRATION],
     });
     expect(opened.manifest).toMatchObject({ version: 2, name: NAME });
-    expect(await collect(opened.dump)).toEqual(dump());
+    expectBytes(await collect(opened.dump), dump());
     await expect(
       openArchive({
         identity,
@@ -506,7 +512,7 @@ describe('backup commands', () => {
       `version=3\ncreated_at=2026-11-23T10:00:00.000Z\nmigration=${MIGRATION}\n`,
     );
     const restored = await run('backup-restore-database', input, at.env);
-    expect(restored.out).toEqual(data);
+    expectBytes(restored.out, data);
 
     // A fresh installation has its own key: restoring puts the backup's in its place, and backs up
     // to the same identity again.
@@ -534,7 +540,7 @@ describe('backup commands', () => {
     const created = await run('backup-create', dump(), at.env);
     expect(created.err).toContain('Replace it with ./backup.sh keygen NEW_FILE');
     const input = new Uint8Array(Buffer.concat([Buffer.from(`${identity}\n`), created.out]));
-    expect((await run('backup-restore-database', input, at.env)).out).toEqual(dump());
+    expectBytes((await run('backup-restore-database', input, at.env)).out, dump());
     await reinstall(at);
     await run('backup-restore-key', input, at.env);
     expect(new Uint8Array(await readFile(at.kekFile))).toEqual(kek);
@@ -543,7 +549,7 @@ describe('backup commands', () => {
     const replaced = await run('backup-keygen', new Uint8Array(0), at.env);
     expect(Buffer.from(replaced.out).toString()).toContain('AGE-SECRET-KEY-PQ-1');
     expect((await run('backup-create', dump(), at.env)).err).toBe('');
-    expect((await run('backup-restore-database', input, at.env)).out).toEqual(dump());
+    expectBytes((await run('backup-restore-database', input, at.env)).out, dump());
   });
 
   // #568: the manifest names the migration the dumped database is at, which the restored database
@@ -628,7 +634,7 @@ describe('backup commands', () => {
     expect(await readFile(at.kekFile)).toEqual(Buffer.alloc(32, 7));
     expect(await readdir(at.directory)).not.toContain('backup-key');
     // Under its own name, it is the archive it says it is.
-    expect((await run('backup-restore-database', input, at.env, older)).out).toEqual(dump());
+    expectBytes((await run('backup-restore-database', input, at.env, older)).out, dump());
   });
 
   it('never writes an identity or an archive to a terminal, nor reads a dump from one', async () => {
