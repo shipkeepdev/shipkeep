@@ -272,9 +272,9 @@ describe('server view (#264)', () => {
       color: 'oklch(0.80 0.12 80)',
     });
     // What builds take of it (ADR 0030), once the agent says it, with the most they may take.
-    expect(disk({ disk_free_bytes: 0 })?.part).toBeUndefined();
+    expect(disk({ disk_free_bytes: 0 }).part).toBeUndefined();
     const builds = { build_disk_bytes: 20 * 2 ** 30, build_disk_used_bytes: 3 * 2 ** 30 };
-    expect(disk({ disk_free_bytes: 0, ...builds })?.part).toEqual({
+    expect(disk({ disk_free_bytes: 0, ...builds }).part).toEqual({
       t: 'Builds: {used}, max {most}',
       values: { used: { bytes: 3 * 2 ** 30 }, most: { bytes: 20 * 2 ** 30 } },
     });
