@@ -8,22 +8,14 @@ import {
   input,
   signal,
 } from '@angular/core';
-import {
-  FormControl,
-  FormGroup,
-  ReactiveFormsModule,
-  type ValidatorFn,
-  Validators,
-} from '@angular/forms';
-import { RouterLink } from '@angular/router';
+import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
+import { Router, RouterLink } from '@angular/router';
 
-import { IdentityApi, type IdentitySchema } from '../identity/identity-api';
 import { Icon } from '../shell/icon';
 import { type IconName } from '../shell/icons';
 import { ShellContext } from '../shell/shell-context';
-import { I18n, T } from '../ui/i18n';
+import { T } from '../ui/i18n';
 import { SELECT_PARTS } from '../ui/select';
-import { required } from '../workspace/validators';
 
 import {
   AccessApi,
@@ -32,11 +24,9 @@ import {
   type OrganizationRole,
   type Proof,
 } from './access-api';
+import { ORGANIZATION_ROLES, roleLabel } from './organization-roles';
 import { PagedList } from './paged-list';
 import { ReauthForm, reauthControls } from './reauth-form';
-import { permissionLabel } from './token-scope-picker';
-
-const email: ValidatorFn = (control) => Validators.email(control);
 
 const COLUMNS =
   'grid-cols-[minmax(0,1.6fr)_minmax(0,0.8fr)_minmax(0,1.6fr)_minmax(0,0.7fr)_minmax(0,1fr)]';
@@ -46,7 +36,13 @@ const ROLE_CELL: Record<string, { icon: IconName; color: string }> = {
   viewer: { icon: 'eye', color: '#8B8B93' },
 };
 
-/** Organization members: adding existing accounts, changing roles and removing (SPEC 7). */
+/** The notice of the navigation in progress, when it carries one. */
+function arrivedWith(router: Router): string | null {
+  const info = router.currentNavigation()?.extras.info as { notice?: unknown } | undefined;
+  return typeof info?.notice === 'string' ? info.notice : null;
+}
+
+/** Organization members: their roles, changing them and removing someone (SPEC 7). */
 @Component({
   selector: 'sk-members-page',
   imports: [Icon, ReactiveFormsModule, RouterLink, ReauthForm, T, ...SELECT_PARTS],
@@ -63,56 +59,12 @@ const ROLE_CELL: Record<string, { icon: IconName; color: string }> = {
             }}
           </div>
         </div>
-        <button type="button" class="btn btn-primary" (click)="inviting.set(!inviting())">
-          <sk-icon name="user-plus" />{{ 'Invite' | t }}
-        </button>
+        <a class="btn btn-primary" [routerLink]="['new']"
+          ><sk-icon name="user-plus" />{{ 'Add a member' | t }}</a
+        >
       </div>
       @if (notice(); as text) {
         <p role="status" class="alert alert-ok">{{ text | t }}</p>
-      }
-      @if (inviting()) {
-        <section
-          class="card flex max-w-[720px] flex-col gap-3 p-5"
-          aria-labelledby="add-member-title"
-        >
-          <h2 id="add-member-title" class="text-[15px] font-medium">{{ 'Add a member' | t }}</h2>
-          <p class="text-[13px] text-mute">
-            {{ 'The account must already exist and have a verified email.' | t }}
-          </p>
-          <sk-reauth-form
-            prefix="member-add"
-            [label]="'Add member' | t"
-            [form]="addForm"
-            [send]="addMember"
-            (done)="added()"
-          >
-            <div class="grid grid-cols-[minmax(0,2fr)_minmax(0,1fr)] gap-2.5 max-sm:grid-cols-1">
-              <div class="flex flex-col gap-1.5">
-                <label for="member-add-email" class="text-[12px] text-fg3">{{ 'Email' | t }}</label>
-                <input
-                  id="member-add-email"
-                  class="input"
-                  type="email"
-                  [formControl]="addForm.controls.email"
-                  maxlength="254"
-                  autocomplete="off"
-                  spellcheck="false"
-                />
-              </div>
-              <div class="flex flex-col gap-1.5">
-                <label for="member-add-role" class="text-[12px] text-fg3">{{ 'Role' | t }}</label>
-                <sk-select id="member-add-role" [formControl]="addForm.controls.role">
-                  @for (role of roles; track role) {
-                    <sk-option [value]="role" [label]="roleLabel(role) | t" />
-                  }
-                </sk-select>
-              </div>
-            </div>
-            <button secondary class="btn btn-sm" type="button" (click)="inviting.set(false)">
-              {{ 'Cancel' | t }}
-            </button>
-          </sk-reauth-form>
-        </section>
       }
       @if (members.problem(); as problem) {
         <div class="alert" role="alert">{{ problem | t }}</div>
@@ -312,53 +264,14 @@ const ROLE_CELL: Record<string, { icon: IconName; color: string }> = {
             <p class="text-[13px] text-mute2">{{ 'No project yet.' | t }}</p>
           }
         </div>
-        <div class="card min-w-0 flex-[1_1_440px] pt-[18px] pb-1.5">
-          <div class="flex items-center justify-between px-[18px] pb-2.5">
-            <span class="card-title">{{ 'Your API tokens' | t }}</span>
-            <a
-              [routerLink]="['/orgs', organizationId(), 'profile']"
-              [queryParams]="{ section: 'tokens' }"
-              class="flex items-center gap-[5px] text-[12px] text-mute hover:text-fg"
-              ><sk-icon name="plus" class="text-[13px]" />{{ 'Create' | t }}</a
-            >
-          </div>
-          @for (token of tokens(); track token.id) {
-            <div
-              class="grid grid-cols-[28px_minmax(0,1fr)_auto] items-center gap-3 border-t border-line2 px-[18px] py-[11px]"
-            >
-              <div class="grid size-7 place-items-center rounded-lg bg-chip">
-                <sk-icon name="key" class="text-[14px] text-fg3" />
-              </div>
-              <div class="min-w-0">
-                <div class="truncate font-mono text-[12px]">{{ token.name }}</div>
-                <div class="mt-0.5 text-[11px] leading-[1.5] text-dim">
-                  {{ allowed(token) }} ·
-                  {{ 'expires {date}' | t: { date: token.expiresAt.slice(0, 10) } }}
-                </div>
-              </div>
-              <span class="text-[11.5px] text-mute2">{{
-                (token.lastUsedAt ? 'used {date}' : 'never used')
-                  | t: { date: (token.lastUsedAt ?? '').slice(0, 10) }
-              }}</span>
-            </div>
-          } @empty {
-            <div class="border-t border-line2 px-[18px] py-[11px] text-[12.5px] text-dim">
-              {{ 'No active token.' | t }}
-            </div>
-          }
-        </div>
       </div>
     </div>
   `,
 })
 export class MembersPage {
   private readonly api = inject(AccessApi);
-  private readonly identity = inject(IdentityApi);
   private readonly shell = inject(ShellContext);
-  private readonly i18n = inject(I18n);
   protected readonly columns = COLUMNS;
-  protected readonly inviting = signal(false);
-  protected readonly tokens = signal<readonly IdentitySchema<'ApiTokenDto'>[]>([]);
   private readonly bindings = signal<ReadonlyMap<string, readonly Binding[]>>(new Map());
   protected readonly matrix = computed(() => {
     const projects = this.shell.projects();
@@ -381,27 +294,19 @@ export class MembersPage {
     };
   });
   readonly organizationId = input.required<string>();
-  protected readonly roles: readonly OrganizationRole[] = ['member', 'admin', 'owner'];
+  protected readonly roles = ORGANIZATION_ROLES;
+  protected readonly roleLabel = roleLabel;
   protected readonly members = new PagedList<Member>((cursor) =>
     this.api.members(this.organizationId(), cursor),
   );
   protected readonly selected = signal<{ member: Member; mode: 'role' | 'remove' } | null>(null);
   protected readonly notice = signal<string | null>(null);
-  protected readonly addForm = new FormGroup({
-    email: new FormControl('', { nonNullable: true, validators: [required, email] }),
-    role: new FormControl<OrganizationRole>('member', { nonNullable: true }),
-    ...reauthControls(),
-  });
   protected readonly roleForm = new FormGroup({
     role: new FormControl<OrganizationRole>('member', { nonNullable: true }),
     ...reauthControls(),
   });
   protected readonly removeForm = new FormGroup(reauthControls());
 
-  protected readonly addMember = (proof: Proof, key: string): Promise<void> => {
-    const { email, role } = this.addForm.getRawValue();
-    return this.api.addMember(this.organizationId(), { email, role, ...proof }, key);
-  };
   protected readonly changeRole = (proof: Proof, key: string): Promise<void> => {
     const { role } = this.roleForm.getRawValue();
     return this.api.changeRole(this.organizationId(), this.targetId(), { role, ...proof }, key);
@@ -413,10 +318,13 @@ export class MembersPage {
   };
 
   constructor() {
+    // What the page that led here did, said once.
+    let done = arrivedWith(inject(Router));
     effect(() => {
       this.organizationId();
       this.selected.set(null);
-      this.notice.set(null);
+      this.notice.set(done);
+      done = null;
       void this.members.refresh();
     });
     effect(() => {
@@ -433,20 +341,6 @@ export class MembersPage {
         this.bindings.set(new Map(entries));
       });
     });
-    void this.identity
-      .listTokens()
-      .then((page) => {
-        this.tokens.set(page.items.filter((token) => token.status === 'active'));
-      })
-      .catch(() => {
-        this.tokens.set([]);
-      });
-  }
-
-  /** What a token may do, each permission once: its reach is on the account's own page. */
-  protected allowed(token: IdentitySchema<'ApiTokenDto'>): string {
-    const labels = token.scopes.map((scope) => this.i18n.t(permissionLabel(scope.permission)));
-    return [...new Set(labels)].join(', ');
   }
 
   protected projectsOf(member: Member): readonly string[] {
@@ -459,10 +353,6 @@ export class MembersPage {
           ?.some((b) => b.userId === member.userId),
       )
       .map((project) => project.name);
-  }
-
-  protected roleLabel(role: OrganizationRole): string {
-    return { owner: 'Owner', admin: 'Admin', member: 'Member' }[role];
   }
 
   protected name(member: { email: string; displayName?: string | null }): string {
@@ -488,10 +378,6 @@ export class MembersPage {
     this.selected.set(null);
     this.notice.set(notice);
     void this.members.refresh();
-  }
-  protected added(): void {
-    this.addForm.reset();
-    this.finished('Member added.');
   }
 
   private targetId(): string {

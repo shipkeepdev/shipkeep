@@ -6,24 +6,20 @@ import {
   inject,
   signal,
 } from '@angular/core';
-import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 
-import { MutationRunner } from '../identity/mutation-runner';
 import { Icon } from '../shell/icon';
 import { ShellContext } from '../shell/shell-context';
 import { Count, T } from '../ui/i18n';
-import { recoverOnEdit } from '../workspace/form-recovery';
 import { OverviewStore } from '../workspace/overview-store';
-import { required, slug } from '../workspace/validators';
 import { type Environment, WorkspaceApi } from '../workspace/workspace-api';
 import { AMBER, GREEN, leftLive } from './format';
 
 /** 09 Projects: one card per project, with its environments and what runs in them. */
 @Component({
   selector: 'sk-projects-page',
-  imports: [Count, Icon, ReactiveFormsModule, RouterLink, T],
-  providers: [MutationRunner, OverviewStore],
+  imports: [Count, Icon, RouterLink, T],
+  providers: [OverviewStore],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="flex flex-col gap-[18px]">
@@ -37,61 +33,10 @@ import { AMBER, GREEN, leftLive } from './format';
             }}
           </div>
         </div>
-        <button type="button" class="btn btn-primary" (click)="creating.set(!creating())">
-          <sk-icon name="plus" />{{ 'New project' | t }}
-        </button>
-      </div>
-      @if (creating()) {
-        <section
-          class="card flex max-w-[640px] flex-col gap-3 p-5"
-          aria-labelledby="project-create-title"
+        <a class="btn btn-primary" [routerLink]="['new']"
+          ><sk-icon name="plus" />{{ 'New project' | t }}</a
         >
-          <h2 id="project-create-title" class="text-[15px] font-medium">{{ 'New project' | t }}</h2>
-          @if (runner.problem(); as problem) {
-            <div class="alert" role="alert">{{ problem | t }}</div>
-          }
-          <form [formGroup]="form" (ngSubmit)="create()" class="flex flex-col gap-3">
-            <div class="grid grid-cols-2 gap-2.5 max-sm:grid-cols-1">
-              <div class="flex flex-col gap-1.5">
-                <label for="project-name" class="text-[12px] text-fg3">{{ 'Name' | t }}</label>
-                <input
-                  id="project-name"
-                  class="input"
-                  formControlName="name"
-                  maxlength="80"
-                  autocomplete="off"
-                />
-              </div>
-              <div class="flex flex-col gap-1.5">
-                <label for="project-slug" class="text-[12px] text-fg3">{{
-                  'Identifier' | t
-                }}</label>
-                <input
-                  id="project-slug"
-                  class="input font-mono"
-                  formControlName="slug"
-                  maxlength="40"
-                  autocomplete="off"
-                  spellcheck="false"
-                  placeholder="client-lumen"
-                />
-              </div>
-            </div>
-            <div class="flex gap-2.5">
-              <button
-                class="btn btn-primary"
-                type="submit"
-                [disabled]="runner.busy() || !!runner.cooldown() || form.invalid"
-              >
-                {{ (runner.busy() ? 'Creating…' : 'Create project') | t }}
-              </button>
-              <button class="btn btn-sm" type="button" (click)="creating.set(false)">
-                {{ 'Cancel' | t }}
-              </button>
-            </div>
-          </form>
-        </section>
-      }
+      </div>
       <div class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,280px),1fr))] gap-3">
         @for (p of cards(); track p.id) {
           <a
@@ -150,14 +95,8 @@ export class ProjectsPage {
   private readonly api = inject(WorkspaceApi);
   private readonly shell = inject(ShellContext);
   protected readonly store = inject(OverviewStore);
-  protected readonly runner = inject(MutationRunner);
-  protected readonly creating = signal(false);
   protected readonly organizationId = computed(() => this.shell.organizationId() ?? '');
   private readonly environments = signal<ReadonlyMap<string, readonly Environment[]>>(new Map());
-  protected readonly form = new FormGroup({
-    name: new FormControl('', { nonNullable: true, validators: [required] }),
-    slug: new FormControl('', { nonNullable: true, validators: [required, slug] }),
-  });
   protected readonly cards = computed(() =>
     this.shell.projects().map((project) => {
       const apps = this.store.applications().filter((a) => a.project === project.name);
@@ -180,7 +119,6 @@ export class ProjectsPage {
   );
 
   constructor() {
-    recoverOnEdit(this.form, this.runner);
     effect(() => {
       const id = this.shell.organizationId();
       if (id) void this.store.load(id);
@@ -196,22 +134,5 @@ export class ProjectsPage {
         this.environments.set(new Map(entries));
       });
     });
-  }
-
-  protected async create(): Promise<void> {
-    const value = this.form.getRawValue();
-    const body = {
-      name: value.name.trim(),
-      slug: value.slug.trim(),
-      // ADR 0031: a change from the interface is a pull request unless the project says otherwise.
-      gitWriteMode: 'pull_request' as const,
-    };
-    const outcome = await this.runner.run(body, (key) =>
-      this.api.createProject(this.organizationId(), body, key),
-    );
-    if (!outcome.ok) return;
-    this.form.reset();
-    this.creating.set(false);
-    await this.shell.refresh();
   }
 }

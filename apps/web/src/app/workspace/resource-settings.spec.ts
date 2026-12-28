@@ -228,11 +228,7 @@ describe('resource settings', () => {
   it('applies the same recovery to a create form', async () => {
     routes[`POST ${ORG_PATH}/projects`] = (body) =>
       body['slug'] === 'taken' ? json({}, 409) : json({ ...project, ...body }, 201);
-    await harness.navigateByUrl(`/orgs/${ORG}/projects`);
-    await settle();
-    [...element().querySelectorAll('button')]
-      .find((b) => b.textContent.includes('New project'))
-      ?.click();
+    await harness.navigateByUrl(`/orgs/${ORG}/projects/new`);
     await settle();
     fill('project-name', 'Billing');
     fill('project-slug', 'taken');

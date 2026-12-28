@@ -64,7 +64,7 @@ describe('S3 storages in Chromium', () => {
         problems.push(text.slice(0, 200));
     });
     await createAccount(page, fixture.messages, 'storage-owner@example.com');
-    await page.goto('/orgs');
+    await page.goto('/orgs/new');
     await page.locator('#organization-name').fill('Atelier Nord');
     await page.locator('#organization-slug').fill('atelier-nord');
     await fillPrivate(page.locator('#organization-password'), FIXTURE_PASSWORD);

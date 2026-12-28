@@ -125,7 +125,7 @@ describe('deploying a repository in Chromium', () => {
         problems.push(text.slice(0, 200));
     });
     await createAccount(owner, fixture.messages, 'launch-owner@example.com');
-    await owner.goto('/orgs');
+    await owner.goto('/orgs/new');
     await owner.locator('#organization-name').fill('Acme');
     await owner.locator('#organization-slug').fill('acme');
     await fillPrivate(owner.locator('#organization-password'), FIXTURE_PASSWORD);

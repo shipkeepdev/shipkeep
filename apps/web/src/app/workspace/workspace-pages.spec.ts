@@ -93,6 +93,12 @@ describe('workspace pages', () => {
       input.dispatchEvent(new Event('input'));
     }
   }
+  async function follow(label: string): Promise<void> {
+    const link = [...element().querySelectorAll('a')].find((a) => a.textContent.includes(label));
+    if (!link) throw new Error(`missing ${label}`);
+    link.click();
+    await settle();
+  }
   async function submit(): Promise<void> {
     harness.fixture.detectChanges();
     element()
@@ -129,6 +135,11 @@ describe('workspace pages', () => {
     expect(element().querySelector('ul[aria-label="Your organizations"]')?.textContent).toContain(
       'Acme',
     );
+    // The list only lists: creating one has a page of its own.
+    expect(element().querySelector('form')).toBeNull();
+    await follow('New organization');
+    expect(TestBed.inject(Router).url).toBe('/orgs/new');
+    expect(element().textContent).not.toContain('Acme');
     fill('organization-name', 'New');
     fill('organization-slug', 'new-org');
     fill('organization-password', 'correct horse browser fixture');
@@ -158,18 +169,20 @@ describe('workspace pages', () => {
         projects = [...projects, { ...project, id: 'p2', name: 'Web', slug: 'web' }];
         return json(projects.at(-1), 201);
       }
-      return path.endsWith('/projects')
-        ? json({ items: projects, nextCursor: null })
-        : json(organization);
+      if (path.endsWith('/projects')) return json({ items: projects, nextCursor: null });
+      return path === `/api/v1/organizations/${ORG}`
+        ? json(organization)
+        : path.endsWith('/projects/p2')
+          ? json(projects.at(-1))
+          : json({ items: [], nextCursor: null });
     };
     await harness.navigateByUrl(`/orgs/${ORG}/projects`);
     await settle();
     expect(element().querySelector('h1')?.textContent).toContain('Projects');
     expect(element().querySelector('main')?.textContent).toContain('Billing');
-    [...element().querySelectorAll('button')]
-      .find((b) => b.textContent.includes('New project'))
-      ?.click();
-    await settle();
+    expect(element().querySelector('form')).toBeNull();
+    await follow('New project');
+    expect(TestBed.inject(Router).url).toBe(`/orgs/${ORG}/projects/new`);
     fill('project-name', 'Web');
     fill('project-slug', 'web');
     await submit();
@@ -177,38 +190,43 @@ describe('workspace pages', () => {
       path: `/api/v1/organizations/${ORG}/projects`,
       body: { name: 'Web', slug: 'web', gitWriteMode: 'pull_request' },
     });
+    // Its page comes next, and the list has it.
+    expect(TestBed.inject(Router).url).toBe(`/orgs/${ORG}/projects/p2`);
+    await harness.navigateByUrl(`/orgs/${ORG}/projects`);
+    await settle();
     expect(element().querySelector('main')?.textContent).toContain('Web');
   });
 
   it('creates protected environments by default', async () => {
+    const environment = {
+      id: 'e1',
+      organizationId: ORG,
+      projectId: PROJECT,
+      name: 'production',
+      kind: 'standard',
+      failoverPolicy: 'none',
+      protected: true,
+      ...stamp,
+    };
     handler = (request) => {
       const path = new URL(request.url).pathname;
       // The dashboard frame lists servers and members too.
       if (/\/(members|nodes|audit-events)$/.test(path))
         return json({ items: [], nextCursor: null });
-      if (request.method === 'POST')
-        return json(
-          {
-            id: 'e1',
-            organizationId: ORG,
-            projectId: PROJECT,
-            name: 'production',
-            kind: 'standard',
-            failoverPolicy: 'none',
-            protected: true,
-            ...stamp,
-          },
-          201,
-        );
-      return path.endsWith('/environments') ||
-        path.endsWith('/bindings') ||
-        path.endsWith('/api-tokens')
-        ? json({ items: [], nextCursor: null })
-        : json(project);
+      if (request.method === 'POST') return json(environment, 201);
+      if (path.endsWith('/environments/e1')) return json(environment);
+      return path.endsWith(`/projects/${PROJECT}`)
+        ? json(project)
+        : path === `/api/v1/organizations/${ORG}`
+          ? json(organization)
+          : json({ items: [], nextCursor: null });
     };
     await harness.navigateByUrl(`/orgs/${ORG}/projects/${PROJECT}`);
     await settle();
     expect(element().textContent).toContain('No environment yet.');
+    expect(element().querySelector('#panel-environments form')).toBeNull();
+    await follow('New environment');
+    expect(TestBed.inject(Router).url).toBe(`/orgs/${ORG}/projects/${PROJECT}/environments/new`);
     fill('environment-name', 'production');
     await submit();
     expect(requests.find((r) => r.method === 'POST')?.body).toEqual({
@@ -217,6 +235,19 @@ describe('workspace pages', () => {
       kind: 'standard',
       failoverPolicy: 'none',
     });
+    expect(TestBed.inject(Router).url).toBe(`/orgs/${ORG}/projects/${PROJECT}/environments/e1`);
+  });
+
+  it('leads an account without an organization to creating one, and one with several to choose', async () => {
+    let items: unknown[] = [];
+    handler = () => json({ items, nextCursor: null });
+    await harness.navigateByUrl('/home');
+    await settle();
+    expect(TestBed.inject(Router).url).toBe('/orgs/new');
+    items = [organization, { ...organization, id: PROJECT }];
+    await harness.navigateByUrl('/home');
+    await settle();
+    expect(TestBed.inject(Router).url).toBe('/orgs');
   });
 
   it('explains a missing or forbidden organization without server details', async () => {

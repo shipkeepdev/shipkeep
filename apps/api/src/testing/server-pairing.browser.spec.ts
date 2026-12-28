@@ -97,7 +97,7 @@ describe('adding a server in Chromium', () => {
       arm64: 'b'.repeat(64),
     };
     await createAccount(page, fixture.messages, 'server-owner@example.com');
-    await page.goto('/orgs');
+    await page.goto('/orgs/new');
     await page.locator('#organization-name').fill('Atelier Sud');
     await page.locator('#organization-slug').fill('atelier-sud');
     await fillPrivate(page.locator('#organization-password'), FIXTURE_PASSWORD);
@@ -193,7 +193,7 @@ describe('adding a server in Chromium', () => {
   it('gives a token where its command cannot be made, as in a development build', async () => {
     const page = await (await fixture.newContext()).newPage();
     await createAccount(page, fixture.messages, 'token-owner@example.com');
-    await page.goto('/orgs');
+    await page.goto('/orgs/new');
     await page.locator('#organization-name').fill('Atelier Est');
     await page.locator('#organization-slug').fill('atelier-est');
     await fillPrivate(page.locator('#organization-password'), FIXTURE_PASSWORD);

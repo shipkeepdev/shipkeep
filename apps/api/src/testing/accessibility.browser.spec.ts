@@ -85,7 +85,7 @@ describe('identity keyboard access in Chromium', () => {
     const page: Page = await context.newPage();
     try {
       await createAccount(page, fixture.messages, 'keyboard-overview@example.com');
-      await page.goto('/orgs');
+      await page.goto('/orgs/new');
       await page.locator('#organization-name').fill('Keyboard overview');
       await page.locator('#organization-slug').fill('keyboard-overview');
       await fillPrivate(page.locator('#organization-password'), FIXTURE_PASSWORD);
@@ -191,7 +191,7 @@ describe('identity keyboard access in Chromium', () => {
     const page: Page = await context.newPage();
     try {
       await createAccount(page, fixture.messages, 'keyboard-tables@example.com');
-      await page.goto('/orgs');
+      await page.goto('/orgs/new');
       await page.locator('#organization-name').fill('Keyboard tables');
       await page.locator('#organization-slug').fill('keyboard-tables');
       await fillPrivate(page.locator('#organization-password'), FIXTURE_PASSWORD);

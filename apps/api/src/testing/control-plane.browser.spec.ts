@@ -71,7 +71,7 @@ describe('the upgrade of the control plane in Chromium', () => {
         problems.push(text.slice(0, 200));
     });
     await createAccount(page, fixture.messages, 'panel-owner@example.com');
-    await page.goto('/orgs');
+    await page.goto('/orgs/new');
     await page.locator('#organization-name').fill('Atelier Nord');
     await page.locator('#organization-slug').fill('atelier-panel');
     await fillPrivate(page.locator('#organization-password'), FIXTURE_PASSWORD);

@@ -131,7 +131,7 @@ describe('ordering a server in Chromium', () => {
         problems.push(text.slice(0, 200));
     });
     await createAccount(page, fixture.messages, 'server-buyer@example.com');
-    await page.goto('/orgs');
+    await page.goto('/orgs/new');
     await page.locator('#organization-name').fill('Atelier Nord');
     await page.locator('#organization-slug').fill('atelier-nord');
     await fillPrivate(page.locator('#organization-password'), FIXTURE_PASSWORD);

@@ -46,7 +46,7 @@ async function created(page: Page, button: string, path: string): Promise<string
 }
 
 async function createOrganization(page: Page, name: string, slug: string): Promise<string> {
-  await page.goto('/orgs');
+  await page.goto('/orgs/new');
   await page.locator('#organization-name').fill(name);
   await page.locator('#organization-slug').fill(slug);
   await fillPrivate(page.locator('#organization-password'), FIXTURE_PASSWORD);
@@ -58,7 +58,7 @@ async function createOrganization(page: Page, name: string, slug: string): Promi
 
 async function createProject(page: Page, organizationId: string): Promise<string> {
   await page.goto(`/orgs/${organizationId}/projects`);
-  await page.getByRole('button', { name: 'New project', exact: true }).click();
+  await page.getByRole('link', { name: 'New project', exact: true }).click();
   await page.locator('#project-name').fill('Billing');
   await page.locator('#project-slug').fill('billing');
   return created(page, 'Create project', `${API}/${organizationId}/projects`);
@@ -70,6 +70,7 @@ async function createEnvironment(
   projectId: string,
 ): Promise<string> {
   await page.goto(`/orgs/${organizationId}/projects/${projectId}`);
+  await page.getByRole('link', { name: 'New environment', exact: true }).click();
   await page.locator('#environment-name').fill('production');
   return created(
     page,
@@ -276,7 +277,7 @@ describe('organizations and roles in Chromium', () => {
 
     // Membership: reads the organization, but no project without a role.
     await owner.goto(`/orgs/${organizationId}/members`);
-    await owner.getByRole('button', { name: 'Invite', exact: true }).click();
+    await owner.getByRole('link', { name: 'Add a member', exact: true }).click();
     await owner.locator('#member-add-email').fill(outsiderEmail);
     await fillPrivate(owner.locator('#member-add-password'), FIXTURE_PASSWORD);
     await submit(owner, 'Add member', `${organization}/members`, 201);
@@ -405,19 +406,24 @@ describe('organizations and roles in Chromium', () => {
     const project = `/orgs/${organizationId}/projects/${projectId}`;
     for (const [path, heading] of [
       ['/orgs', 'Organizations'],
+      ['/orgs/new', 'New organization'],
       [`/orgs/${organizationId}`, 'Overview'],
       [`/orgs/${organizationId}/applications`, 'Applications'],
       [`/orgs/${organizationId}/members`, 'Members & access'],
+      [`/orgs/${organizationId}/members/new`, 'Add a member'],
       [`/orgs/${organizationId}/audit`, 'Audit log'],
       [`/orgs/${organizationId}/servers`, 'Servers'],
       [`/orgs/${organizationId}/servers/new`, 'Add a server'],
       [`/orgs/${organizationId}/projects`, 'Projects'],
+      [`/orgs/${organizationId}/projects/new`, 'New project'],
+      [`/orgs/${organizationId}/databases?tab=deleted`, 'Databases'],
       [`/orgs/${organizationId}/organization`, 'Acme'],
       [`/orgs/${organizationId}/new`, 'New resource'],
-      [`/orgs/${organizationId}/observability`, 'Observability'],
       [`/orgs/${organizationId}/profile`, 'tenant-owner'],
       [project, 'Billing'],
+      [`${project}/environments/new`, 'New environment'],
       [`${project}/environments/${environmentId}`, 'production'],
+      [`${project}/environments/${environmentId}?tab=cli`, 'production'],
       ['/account/security', 'tenant-owner'],
     ] as const) {
       await owner.goto(path);

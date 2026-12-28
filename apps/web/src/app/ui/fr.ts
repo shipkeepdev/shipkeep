@@ -214,7 +214,6 @@ export const FR: Readonly<Record<string, string>> = {
   'Backups of {name} · 14 days': 'Sauvegardes de {name} · 14 jours',
   '{n} kept': '{n} gardées',
   'no schedule': 'sans planification',
-  'Every backup': 'Toutes les sauvegardes',
   'Set a schedule': 'Planifier',
   'The backups could not be read.': "Les sauvegardes n'ont pas pu être lues.",
   'No backup yet.': 'Aucune sauvegarde pour le moment.',
@@ -532,22 +531,6 @@ export const FR: Readonly<Record<string, string>> = {
   'None for applications yet': 'Aucun pour les applications pour le moment',
   'Applications need a server of their own.': 'Les applications ont besoin de leur propre serveur.',
   '{n} not live': '{n} pas en ligne',
-  'The logs and the metrics of every application and database in one place, with alerts.':
-    'Les journaux et les métriques de toutes les applications et bases au même endroit, avec des alertes.',
-  'Until then, each application and each database shows its own on its page.':
-    'En attendant, chaque application et chaque base montre les siens sur sa page.',
-  'A temporary copy of an application for each pull request, removed once it is merged.':
-    "Une copie temporaire d'une application pour chaque pull request, supprimée une fois fusionnée.",
-  'Until then, an application in a staging environment can follow a branch of its own.':
-    'En attendant, une application dans un environnement de préproduction peut suivre sa propre branche.',
-  'Variables and secrets kept once, and used by several applications.':
-    'Des variables et des secrets gardés une seule fois, et utilisés par plusieurs applications.',
-  'Until then, each environment keeps its own secrets.':
-    'En attendant, chaque environnement garde ses propres secrets.',
-  'A message when a deployment fails, a server stops answering or a backup is late.':
-    'Un message quand un déploiement échoue, quand un serveur ne répond plus ou quand une sauvegarde est en retard.',
-  'Until then, the Overview lists them under Open alerts.':
-    "En attendant, la vue d'ensemble les liste dans les alertes ouvertes.",
   'GitLab and Gitea repositories, Docker Compose, one-click services and the import from Coolify.':
     "Les dépôts GitLab et Gitea, Docker Compose, les services en un clic et l'import depuis Coolify.",
   'The apps could not be read': "Les applications n'ont pas pu être lues",
@@ -791,8 +774,6 @@ export const FR: Readonly<Record<string, string>> = {
   'Checking two-factor authentication…': 'Vérification de la double authentification…',
   'Checking your session…': 'Vérification de votre session…',
   Choose: 'Choisir',
-  'Choose a backup. Restoring to a new database is safe; restoring in place requires confirmation.':
-    'Choisissez une sauvegarde. Une restauration vers une nouvelle base est sans risque ; une restauration en place demande une confirmation.',
   'Choose a name that identifies the tool using this token.':
     "Choisissez un nom qui identifie l'outil qui utilise ce jeton.",
   'Choose at least one permission for this token.':
@@ -838,7 +819,6 @@ export const FR: Readonly<Record<string, string>> = {
   'Create account': 'Créer le compte',
   'Create an API token': "Créer un jeton d'API",
   'Create an account': 'Créer un compte',
-  'Create an organization': 'Créer une organisation',
   'Create application': "Créer l'application",
   'Create and deploy': 'Créer et déployer',
   'Back to the resources': 'Retour aux ressources',
@@ -908,8 +888,6 @@ export const FR: Readonly<Record<string, string>> = {
     "Quelqu'un d'autre a modifié ce nom entre-temps. Rechargez la page pour le voir.",
   'Edit the public addresses of {name}': 'Modifier les adresses publiques de {name}',
   Email: 'E-mail',
-  'Email invitations are not built yet. For now, add people who already have an account, under Members & access.':
-    "Les invitations par e-mail ne sont pas encore construites. Pour l'instant, ajoutez des personnes qui ont déjà un compte, dans Membres et accès.",
   'Empty: the image default': "Vide : celle de l'image",
   Enable: 'Activer',
   'Enable two-factor authentication': 'Activer la double authentification',
@@ -1336,8 +1314,6 @@ export const FR: Readonly<Record<string, string>> = {
   Integrations: 'Intégrations',
   'Internal URL': 'URL interne',
   Interval: 'Intervalle',
-  Invitations: 'Invitations',
-  Invite: 'Inviter',
   Issuer: 'Émetteur',
   'It is stopped. Starting it deploys again the version it ran before the stop.':
     "Elle est arrêtée. La démarrer redéploie la version qu'elle exécutait avant l'arrêt.",
@@ -1412,7 +1388,6 @@ export const FR: Readonly<Record<string, string>> = {
   'Last used:': 'Dernier usage :',
   'Latest version loaded. Your draft is unchanged; review it against the latest version.':
     'Dernière version chargée. Votre brouillon est inchangé ; vérifiez-le par rapport à cette version.',
-  Lease: 'Bail',
   Limits: 'Limites',
   'Linked apps': 'Apps liées',
   'Linked apps will lose their connection.': 'Les apps liées perdront leur connexion.',
@@ -1475,7 +1450,6 @@ export const FR: Readonly<Record<string, string>> = {
   'No API tokens yet. Create one when a script or tool needs access.':
     "Aucun jeton d'API. Créez-en un quand un script ou un outil a besoin d'un accès.",
   'No account yet?': 'Pas encore de compte ?',
-  'No active token.': 'Aucun jeton actif.',
   'No agent action yet. They appear here once a deployment runs.':
     "Aucune action de l'agent pour l'instant. Elles apparaissent ici dès qu'un déploiement s'exécute.",
   'No application yet': 'Aucune application',
@@ -1522,7 +1496,6 @@ export const FR: Readonly<Record<string, string>> = {
   'Nothing received?': 'Rien reçu ?',
   'Nothing was undone: its data, its address and its server are kept. Starting it tries again from there.':
     "Rien n'a été défait : ses données, son adresse et son serveur sont conservés. La démarrer reprend à partir de là.",
-  Observability: 'Observabilité',
   Oct: 'oct.',
   'Oct {day}': '{day} oct.',
   'Only admins see the audit log.': "Seuls les admins voient le journal d'audit.",
@@ -1531,11 +1504,9 @@ export const FR: Readonly<Record<string, string>> = {
   'Only my account profile': 'Seulement le profil de mon compte',
   'Only organization owners and administrators have access for now.':
     "Pour l'instant, seuls les propriétaires et administrateurs de l'organisation y ont accès.",
-  'Open Members & access': 'Ouvrir Membres et accès',
   'Open a pull request': 'Ouvrir une pull request',
   'Open alerts': 'Alertes ouvertes',
   'Open menu': 'Ouvrir le menu',
-  'Open the audit log': "Ouvrir le journal d'audit",
   Operations: 'Opérations',
   Organization: 'Organisation',
   Organizations: 'Organisations',
@@ -1730,7 +1701,6 @@ export const FR: Readonly<Record<string, string>> = {
   'Set up your authenticator': "Configurez votre application d'authentification",
   Settings: 'Réglages',
   'Settings saved.': 'Réglages enregistrés.',
-  'Shared variables': 'Variables partagées',
   'Shipkeep agent': 'Agent shipkeep',
   'Shipkeep home': 'Accueil Shipkeep',
   'Show changes': 'Afficher les changements',
@@ -1799,8 +1769,6 @@ export const FR: Readonly<Record<string, string>> = {
     "La configuration de cette application. L'enregistrement la vérifie contre le schéma et contre les changements faits entre-temps.",
   'The export holds the most recent 10,000 events. Narrow the period to export older ones.':
     "L'export contient les 10 000 événements les plus récents. Réduisez la période pour exporter les plus anciens.",
-  'The full journal is on the Audit log screen.':
-    "Le journal complet est dans l'écran Journal d'audit.",
   'The lease expires: the server is down.': 'Le bail expire : le serveur est hors service.',
   'The lease expires: the server is down. Stateless instances are rescheduled onto healthy servers.':
     'Le bail expire : le serveur est down. Les instances sans état sont replacées sur les serveurs sains.',
@@ -2021,7 +1989,6 @@ export const FR: Readonly<Record<string, string>> = {
   'You are not a member of any organization yet.':
     "Vous n'êtes membre d'aucune organisation pour l'instant.",
   'Your API token has been created.': "Votre jeton d'API a été créé.",
-  'Your API tokens': "Vos jetons d'API",
   'Your account will rely on its password alone.':
     'Votre compte ne sera protégé que par son mot de passe.',
   'Your credentials could not be verified.': "Vos identifiants n'ont pas pu être vérifiés.",
@@ -2153,10 +2120,8 @@ export const FR: Readonly<Record<string, string>> = {
   draining: 'drainage',
   encrypted: 'chiffré',
   enrolling: 'inscription',
-  'epoch {n}': 'époque {n}',
   'exit code {code}': 'code de sortie {code}',
   expired: 'expiré',
-  'expires {date}': 'expire le {date}',
   degraded: 'dégradée',
   failed: 'échec',
   'health check': 'health check',
@@ -2179,7 +2144,6 @@ export const FR: Readonly<Record<string, string>> = {
   member: 'membre',
   never: 'jamais',
   'never deployed': 'jamais déployée',
-  'never used': 'jamais utilisé',
   'no environment yet': 'aucun environnement',
   'no record': 'aucun enregistrement',
   'no server running it': "aucun serveur qui l'exécute",
@@ -2302,7 +2266,6 @@ export const FR: Readonly<Record<string, string>> = {
   undone: 'défait',
   unhealthy: 'défaillant',
   'unknown error': 'erreur inconnue',
-  'used {date}': 'utilisé le {date}',
   user: 'utilisateur',
   'version {n}': 'version {n}',
   viewer: 'lecture',
@@ -2342,10 +2305,6 @@ export const FR: Readonly<Record<string, string>> = {
   '{n} failing': '{n} en échec',
   '{n} member': '{n} membre',
   '{n} members': '{n} membres',
-  '{n} member. Add people, change roles and see project roles under Members & access.':
-    '{n} membre. Ajoutez des personnes, changez les rôles et voyez les rôles par projet dans Membres et accès.',
-  '{n} members. Add people, change roles and see project roles under Members & access.':
-    '{n} membres. Ajoutez des personnes, changez les rôles et voyez les rôles par projet dans Membres et accès.',
   '{n} recovery code remaining. Each code can be used once.':
     "{n} code de récupération restant. Chaque code ne sert qu'une fois.",
   '{n} recovery codes remaining. Each code can be used once.':
@@ -3480,6 +3439,18 @@ export const FR: Readonly<Record<string, string>> = {
   'Nothing is bought yet: once connected, you see today’s price and what is left, then you confirm.':
     'Rien n’est encore acheté : une fois relié, vous voyez le prix du jour et ce qui reste, puis vous confirmez.',
   'Back to the servers': 'Revenir aux serveurs',
+  'It owns its servers, projects and members. To join one that exists, ask one of its administrators to add your account.':
+    'Elle possède ses serveurs, ses projets et ses membres. Pour en rejoindre une qui existe, demandez à l’un de ses administrateurs d’ajouter votre compte.',
+  CLI: 'CLI',
+  'In service': 'En service',
+  Deleted: 'Supprimées',
+  'Nothing here. When a database or a volume is deleted, the backups that it leaves in your bucket show here until you delete them.':
+    'Rien ici. Quand une base de données ou un volume est supprimé, les sauvegardes qu’il laisse dans votre bucket s’affichent ici jusqu’à ce que vous les supprimiez.',
+  'This removes {email} from the organization and from every project and environment. An organization always keeps one owner.':
+    'Ceci retire {email} de l’organisation, de chaque projet et de chaque environnement. Une organisation garde toujours un propriétaire.',
+  'Sign in to create an organization.': 'Connectez-vous pour créer une organisation.',
+  'Each environment has its own resources, variables and rights.':
+    'Chaque environnement a ses propres ressources, variables et droits.',
   'One that you already have, or one that you create at a provider.':
     'Un serveur que vous avez déjà, ou que vous créez chez un hébergeur.',
   'Server ordered at Hetzner': 'Serveur commandé chez Hetzner',

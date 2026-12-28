@@ -14,7 +14,7 @@ The person first needs an account, with a verified email address. Shipkeep sends
 
 Then, as an owner or an administrator:
 
-1. Open **Members & access**, then **Invite**.
+1. Open **Members & access**, then **Add a member**.
 2. Give their **Email**, and choose their **Role**: `Owner`, `Admin` or `Member`.
 3. Confirm with your password, and your two-factor code if you have one. Then **Add member**.
 

@@ -6,7 +6,7 @@ import { IdentityApi, IdentityRequestError } from '../identity/identity-api';
 import { NO_LEGAL_DOCUMENTS } from '../identity/legal-gate';
 import { ShellContext } from '../shell/shell-context';
 
-import { OrganizationsPage } from './organizations-page';
+import { OrganizationCreatePage } from './organization-create-page';
 import { WorkspaceApi } from './workspace-api';
 
 const dpa = { document: 'dpa', url: 'https://legal.example.com/dpa/1', version: '1' } as const;
@@ -16,13 +16,13 @@ const ORG = '0190f5a8-7b1c-7e2d-8f3a-0000000000aa';
 /** ADR 0037, section 9 (#711): the creator of an organization accepts the DPA for it. */
 describe('creating an organization', () => {
   const workspace = {
-    organizations: vi.fn<WorkspaceApi['organizations']>(),
+    organizationAllowance: vi.fn<WorkspaceApi['organizationAllowance']>(),
     createOrganization: vi.fn<WorkspaceApi['createOrganization']>(),
   };
   const identity = { options: vi.fn<IdentityApi['options']>() };
 
   async function render() {
-    const fixture = TestBed.createComponent(OrganizationsPage);
+    const fixture = TestBed.createComponent(OrganizationCreatePage);
     await fixture.whenStable();
     const element = fixture.nativeElement as HTMLElement;
     const type = (selector: string, value: string) => {
@@ -42,7 +42,7 @@ describe('creating an organization', () => {
 
   beforeEach(() => {
     vi.resetAllMocks();
-    workspace.organizations.mockResolvedValue([]);
+    workspace.organizationAllowance.mockRejectedValue(new Error('unread'));
     workspace.createOrganization.mockResolvedValue({
       organization: { id: ORG, name: 'Acme', slug: 'acme', suspensionReason: null, ...stamp },
       session: {

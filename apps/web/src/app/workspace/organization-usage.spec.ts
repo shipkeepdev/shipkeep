@@ -135,12 +135,12 @@ describe('the usage of an organization and the allowance of an account', () => {
   });
 
   it('says how many organizations the account may still create, and stops it at its limit', async () => {
-    await harness.navigateByUrl('/orgs');
+    await harness.navigateByUrl('/orgs/new');
     await settle();
     expect(text()).toContain('You may create 2 more organizations on this installation.');
     allowance = json({ owned: 3, limit: 3, remaining: 0 });
     await harness.navigateByUrl('/account');
-    await harness.navigateByUrl('/orgs');
+    await harness.navigateByUrl('/orgs/new');
     await settle();
     expect(text()).toContain('Your account owns as many organizations as it may');
     const submit = [...element().querySelectorAll<HTMLButtonElement>('button')].find(
@@ -150,7 +150,7 @@ describe('the usage of an organization and the allowance of an account', () => {
     // Without a limit, nothing is said.
     allowance = json({ owned: 3, limit: null, remaining: null });
     await harness.navigateByUrl('/account');
-    await harness.navigateByUrl('/orgs');
+    await harness.navigateByUrl('/orgs/new');
     await settle();
     expect(text()).not.toContain('more organization');
     expect(text()).not.toContain('as many organizations');

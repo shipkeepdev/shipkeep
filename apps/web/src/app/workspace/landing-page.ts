@@ -5,7 +5,7 @@ import { IdentityRequestError } from '../identity/identity-api';
 
 import { WorkspaceApi } from './workspace-api';
 
-/** Where signing in leads: straight to the organization when there is only one. */
+/** Where signing in leads: straight to the organization when there is only one, or to the first. */
 @Component({
   selector: 'sk-landing-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -25,6 +25,7 @@ export class LandingPage {
       const organizations = await this.api.organizations();
       const only = organizations.length === 1 ? organizations.at(0) : undefined;
       if (only) target = ['/orgs', only.id];
+      if (!organizations.length) target = ['/orgs', 'new'];
     } catch (error: unknown) {
       if (error instanceof IdentityRequestError && error.status === 401) target = ['/auth/login'];
     }

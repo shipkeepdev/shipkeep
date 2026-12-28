@@ -1,5 +1,10 @@
 import { TestBed } from '@angular/core/testing';
-import { provideRouter, withComponentInputBinding, withRouterConfig } from '@angular/router';
+import {
+  provideRouter,
+  Router,
+  withComponentInputBinding,
+  withRouterConfig,
+} from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 
 import { appRoutes } from '../app.routes';
@@ -137,14 +142,25 @@ describe('access screens', () => {
   async function members(): Promise<void> {
     await harness.navigateByUrl(`/orgs/${ORG}/members`);
     await settle();
-    // Adding someone starts from the Invite button, as in the design.
-    await click(element(), 'Invite');
+  }
+  async function addMember(): Promise<void> {
+    await harness.navigateByUrl(`/orgs/${ORG}/members/new`);
+    await settle();
   }
 
   it('adds a member with a fresh password and forgets it afterwards', async () => {
     routes[`POST ${ORG_PATH}/members`] = () => json({ membership: member(M2, 'x') }, 201);
     await members();
     expect(row('owner@example.com').textContent).toContain('owner');
+    expect(element().querySelector('form')).toBeNull();
+    // The account's own tokens are on its profile, not among the members of the organization.
+    expect(element().textContent).not.toContain('Your API tokens');
+    [...element().querySelectorAll('a')]
+      .find((link) => link.textContent.includes('Add a member'))
+      ?.click();
+    await settle();
+    expect(TestBed.inject(Router).url).toBe(`/orgs/${ORG}/members/new`);
+    expect(element().textContent).not.toContain('owner@example.com');
     expect(submitButton('Add member').disabled).toBe(true);
     fill('member-add-email', 'new@example.com');
     await choose('member-add-role', 'admin');
@@ -157,20 +173,26 @@ describe('access screens', () => {
         key: expect.any(String) as string,
       },
     ]);
+    // Back to the list, which says it once.
+    expect(TestBed.inject(Router).url).toBe(`/orgs/${ORG}/members`);
+    expect(element().querySelector('[role="status"]')?.textContent).toContain('Member added.');
+    await addMember();
     expect(control('member-add-password').value).toBe('');
     expect(control('member-add-email').value).toBe('');
-    expect(element().querySelector('[role="status"]')?.textContent).toContain('Member added.');
+    await members();
+    expect(element().textContent).not.toContain('Member added.');
   });
 
   it('sends an authenticator code and a recovery code in their own fields', async () => {
     routes[`POST ${ORG_PATH}/members`] = () => json({ membership: member(M2, 'x') }, 201);
-    await members();
+    await addMember();
     fill('member-add-email', 'a@example.com');
     fill('member-add-password', PASSWORD);
     fill('member-add-code', '123456');
     await submit('Add member');
     expect(posts.at(-1)?.body).toMatchObject({ totp: '123456' });
     expect(posts.at(-1)?.body).not.toHaveProperty('recovery');
+    await addMember();
     fill('member-add-email', 'b@example.com');
     fill('member-add-password', PASSWORD);
     fill('member-add-code', 'a'.repeat(32));
@@ -180,7 +202,7 @@ describe('access screens', () => {
   });
 
   it('refuses malformed input before sending anything', async () => {
-    await members();
+    await addMember();
     fill('member-add-email', 'a@example.com');
     fill('member-add-password', PASSWORD);
     expect(submitButton('Add member').disabled).toBe(false);
@@ -286,35 +308,6 @@ describe('access screens', () => {
       expect(element().textContent).not.toContain('API tokens of this project');
       expect(element().querySelector('#binding-add-password')).toBeNull();
       expect(element().querySelector('[role="alert"]')).toBeNull();
-    });
-
-    it('names what each token of the account may do, once per permission', async () => {
-      routes[`GET /api/v1/api-tokens`] = () =>
-        page([
-          {
-            id: M1,
-            name: 'laptop',
-            status: 'active',
-            scopes: [
-              { permission: 'profile.read' },
-              { permission: 'deploy.run', organizationId: ORG, projectId: PROJECT },
-              { permission: 'deploy.run', organizationId: ORG },
-            ],
-            project: null,
-            createdAt: stamp.createdAt,
-            expiresAt: '2026-12-07T12:00:00Z',
-            revokedAt: null,
-            lastUsedAt: null,
-          },
-        ]);
-      await harness.navigateByUrl(`/orgs/${ORG}/members`);
-      await settle();
-      const text = element().textContent.replace(/\s+/g, ' ');
-      expect(text).toContain('laptop');
-      expect(text).not.toContain('[object');
-      expect(text).toContain(
-        'Read account profile, Change applications and deploy them · expires 2026-12-07',
-      );
     });
 
     it('lists project tokens and revokes an active one', async () => {

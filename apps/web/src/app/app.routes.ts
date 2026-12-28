@@ -1,6 +1,5 @@
 import { type Route } from '@angular/router';
 
-import { type ComingSoon } from './dashboard/coming-soon-page';
 import { AUTH_MODES } from './identity/auth-form-store';
 import { authOptions } from './identity/auth-options';
 
@@ -14,15 +13,6 @@ const titles = {
   mfa: 'Two-factor authentication',
   recovery: 'Recovery code',
 };
-
-/** A page of what is planned, in words: it shows no example, since nothing of it exists. */
-const soon = (path: string, what: ComingSoon): Route => ({
-  path,
-  title: `${what.title} · Shipkeep`,
-  data: { crumbs: [what.title], soon: what },
-  loadComponent: () =>
-    import('./dashboard/coming-soon-page').then((module) => module.ComingSoonPage),
-});
 
 const ENVIRONMENT = 'projects/:projectId/environments/:environmentId';
 
@@ -100,6 +90,12 @@ const dashboard: Route[] = [
     loadComponent: () => import('./access/members-page').then((module) => module.MembersPage),
   },
   {
+    path: 'members/new',
+    title: 'Add a member · Shipkeep',
+    data: { crumbs: ['Members & access', 'Add a member'] },
+    loadComponent: () => import('./access/member-add-page').then((module) => module.MemberAddPage),
+  },
+  {
     path: 'integrations',
     title: 'Integrations · Shipkeep',
     data: { crumbs: ['Integrations'] },
@@ -121,10 +117,24 @@ const dashboard: Route[] = [
     loadComponent: () => import('./dashboard/projects-page').then((module) => module.ProjectsPage),
   },
   {
+    path: 'projects/new',
+    title: 'New project · Shipkeep',
+    data: { crumbs: ['Projects', 'New project'] },
+    loadComponent: () =>
+      import('./workspace/project-create-page').then((module) => module.ProjectCreatePage),
+  },
+  {
     path: 'projects/:projectId',
     title: 'Project · Shipkeep',
     data: { crumbs: ['Projects'] },
     loadComponent: () => import('./workspace/project-page').then((module) => module.ProjectPage),
+  },
+  {
+    path: 'projects/:projectId/environments/new',
+    title: 'New environment · Shipkeep',
+    data: { crumbs: ['Projects', 'New environment'] },
+    loadComponent: () =>
+      import('./workspace/environment-create-page').then((module) => module.EnvironmentCreatePage),
   },
   {
     path: ENVIRONMENT,
@@ -173,30 +183,6 @@ const dashboard: Route[] = [
     data: { crumbs: ['Profile'] },
     loadComponent: () => import('./identity/account-page').then((module) => module.AccountPage),
   },
-  soon('observability', {
-    title: 'Observability',
-    icon: 'activity',
-    will: 'The logs and the metrics of every application and database in one place, with alerts.',
-    today: 'Until then, each application and each database shows its own on its page.',
-  }),
-  soon('previews', {
-    title: 'Previews',
-    icon: 'git-pull-request',
-    will: 'A temporary copy of an application for each pull request, removed once it is merged.',
-    today: 'Until then, an application in a staging environment can follow a branch of its own.',
-  }),
-  soon('shared-variables', {
-    title: 'Shared variables',
-    icon: 'variable',
-    will: 'Variables and secrets kept once, and used by several applications.',
-    today: 'Until then, each environment keeps its own secrets.',
-  }),
-  soon('notifications', {
-    title: 'Notifications',
-    icon: 'bell',
-    will: 'A message when a deployment fails, a server stops answering or a backup is late.',
-    today: 'Until then, the Overview lists them under Open alerts.',
-  }),
   // An address of an earlier release, or one that was never a page.
   { path: '**', redirectTo: '' },
 ];
@@ -230,6 +216,15 @@ export const appRoutes: Route[] = [
         title: 'Organizations · Shipkeep',
         loadComponent: () =>
           import('./workspace/organizations-page').then((module) => module.OrganizationsPage),
+      },
+      {
+        path: 'orgs/new',
+        pathMatch: 'full',
+        title: 'New organization · Shipkeep',
+        loadComponent: () =>
+          import('./workspace/organization-create-page').then(
+            (module) => module.OrganizationCreatePage,
+          ),
       },
       {
         path: 'account',

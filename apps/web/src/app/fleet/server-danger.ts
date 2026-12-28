@@ -11,7 +11,6 @@ import {
 import { Router } from '@angular/router';
 
 import { MutationRunner } from '../identity/mutation-runner';
-import { ShellContext } from '../shell/shell-context';
 import { T } from '../ui/i18n';
 
 import { type FleetNode, runsControlPlane } from './fleet-api';
@@ -65,7 +64,6 @@ import { ServerRemoval } from './server-removal';
 })
 export class ServerDanger {
   private readonly router = inject(Router);
-  private readonly shell = inject(ShellContext);
   protected readonly runner = inject(MutationRunner);
   readonly organizationId = input.required<string>();
   readonly node = input.required<FleetNode>();
@@ -99,7 +97,5 @@ export class ServerDanger {
     await (order
       ? this.router.navigate([...servers, 'new'], { queryParams: { order: order.id } })
       : this.router.navigate(servers));
-    // The frame counts the connected agents too.
-    await this.shell.refresh();
   }
 }

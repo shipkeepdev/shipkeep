@@ -1,20 +1,9 @@
-import {
-  ChangeDetectionStrategy,
-  Component,
-  effect,
-  type ElementRef,
-  inject,
-  input,
-  signal,
-  viewChild,
-} from '@angular/core';
-import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
+import { ChangeDetectionStrategy, Component, effect, inject, input, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
 import { BindingsPanel } from '../access/bindings-panel';
 import { ProjectTokensPanel } from '../access/project-tokens-panel';
 import { IdentityRequestError } from '../identity/identity-api';
-import { MutationRunner } from '../identity/mutation-runner';
 import { Icon } from '../shell/icon';
 import { ShellContext } from '../shell/shell-context';
 import { Count, T } from '../ui/i18n';
@@ -22,26 +11,13 @@ import { PageCrumbs } from '../dashboard/page-crumbs';
 import { type Tab, Tabs } from '../shell/tabs';
 
 import { Collection } from './collection';
-import { recoverOnEdit } from './form-recovery';
 import { ProjectSettings } from './project-settings';
-import { required } from './validators';
 import { type Environment, type Project, WorkspaceApi } from './workspace-api';
 
-/** One project: its environments, and creating one (protected by default, SPEC 7). */
+/** One project: its environments, who may use them, its tokens and its settings. */
 @Component({
   selector: 'sk-project-page',
-  imports: [
-    BindingsPanel,
-    Count,
-    Icon,
-    ProjectSettings,
-    ProjectTokensPanel,
-    ReactiveFormsModule,
-    RouterLink,
-    T,
-    Tabs,
-  ],
-  providers: [MutationRunner],
+  imports: [BindingsPanel, Count, Icon, ProjectSettings, ProjectTokensPanel, RouterLink, T, Tabs],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="page gap-[18px]">
@@ -60,14 +36,9 @@ import { type Environment, type Project, WorkspaceApi } from './workspace-api';
             }}
           </div>
         </div>
-        <div class="flex flex-wrap gap-2.5">
-          <button type="button" class="btn" (click)="open('settings')">
-            <sk-icon name="settings" />{{ 'Settings' | t }}
-          </button>
-          <button type="button" class="btn btn-primary" (click)="newEnvironment()">
-            <sk-icon name="plus" />{{ 'New environment' | t }}
-          </button>
-        </div>
+        <a class="btn btn-primary" [routerLink]="['environments', 'new']"
+          ><sk-icon name="plus" />{{ 'New environment' | t }}</a
+        >
       </div>
       @if (missing()) {
         <div class="alert" role="alert">{{ missing() | t }}</div>
@@ -141,49 +112,6 @@ import { type Environment, type Project, WorkspaceApi } from './workspace-api';
               </div>
             }
           }
-          <section
-            #createSection
-            class="card flex max-w-[640px] flex-col gap-3 p-5"
-            aria-labelledby="create-environment-title"
-          >
-            <h2 id="create-environment-title" class="text-[15px] font-medium">
-              {{ 'New environment' | t }}
-            </h2>
-            @if (runner.problem(); as problem) {
-              <div class="alert" role="alert">{{ problem | t }}</div>
-            }
-            <form [formGroup]="form" (ngSubmit)="create()" class="flex flex-col gap-3">
-              <div class="flex flex-col gap-1.5">
-                <label for="environment-name" class="text-[12px] text-fg3">{{ 'Name' | t }}</label>
-                <input
-                  id="environment-name"
-                  class="input font-mono"
-                  formControlName="name"
-                  maxlength="40"
-                  autocomplete="off"
-                  placeholder="production"
-                />
-              </div>
-              <label class="check-label flex items-start gap-2.5" for="environment-protected">
-                <input
-                  id="environment-protected"
-                  type="checkbox"
-                  class="check"
-                  formControlName="protected"
-                />
-                {{ 'Protected: only administrators deploy and set secrets' | t }}
-              </label>
-              <div>
-                <button
-                  class="btn btn-primary"
-                  type="submit"
-                  [disabled]="runner.busy() || !!runner.cooldown() || form.invalid"
-                >
-                  {{ (runner.busy() ? 'Creating…' : 'Create environment') | t }}
-                </button>
-              </div>
-            </form>
-          </section>
         </div>
         @if (project(); as current) {
           <div
@@ -225,7 +153,6 @@ import { type Environment, type Project, WorkspaceApi } from './workspace-api';
 })
 export class ProjectPage {
   private readonly api = inject(WorkspaceApi);
-  protected readonly runner = inject(MutationRunner);
   protected readonly shell = inject(ShellContext);
   protected readonly tab = signal('environments');
   protected readonly tabs: readonly Tab[] = [
@@ -241,16 +168,10 @@ export class ProjectPage {
   protected readonly environments = new Collection<Environment>(() =>
     this.api.environments(this.organizationId(), this.projectId()),
   );
-  protected readonly form = new FormGroup({
-    name: new FormControl('', { nonNullable: true, validators: [required] }),
-    protected: new FormControl(true, { nonNullable: true }),
-  });
 
   private readonly crumbs = inject(PageCrumbs);
-  private readonly createSection = viewChild<ElementRef<HTMLElement>>('createSection');
 
   constructor() {
-    recoverOnEdit(this.form, this.runner);
     effect(() => {
       const name = this.project()?.name;
       if (name)
@@ -261,18 +182,6 @@ export class ProjectPage {
     });
     effect(() => {
       void this.load(this.organizationId(), this.projectId());
-    });
-  }
-
-  protected open(tab: string): void {
-    this.tab.set(tab);
-  }
-
-  protected newEnvironment(): void {
-    this.tab.set('environments');
-    setTimeout(() => {
-      this.createSection()?.nativeElement.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      this.createSection()?.nativeElement.querySelector('input')?.focus();
     });
   }
 
@@ -287,21 +196,5 @@ export class ProjectPage {
         error instanceof IdentityRequestError ? error.message : 'This project could not be loaded.',
       );
     }
-  }
-
-  protected async create(): Promise<void> {
-    const value = this.form.getRawValue();
-    const body = {
-      name: value.name.trim(),
-      protected: value.protected,
-      kind: 'standard' as const,
-      failoverPolicy: 'none' as const,
-    };
-    const outcome = await this.runner.run(body, (key) =>
-      this.api.createEnvironment(this.organizationId(), this.projectId(), body, key),
-    );
-    if (!outcome.ok) return;
-    this.form.reset();
-    await this.environments.refresh();
   }
 }
