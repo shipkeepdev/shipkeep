@@ -8,7 +8,7 @@
       </div>
     </div>
     <div class="flex flex-wrap gap-2.5">
-      <a class="btn" [routerLink]="['/orgs', id, 'servers']"
+      <a class="btn" [routerLink]="['/orgs', id, 'servers', 'new']"
         ><sk-icon name="server-2" />{{ 'Add a server' | t }}</a
       >
       <a class="btn btn-primary" [routerLink]="['/orgs', id, 'new']"
@@ -102,7 +102,7 @@
               <div class="text-[12px] leading-[1.5] text-fg3">
                 {{ 'Applications need a server of their own.' | t }}
               </div>
-              <a class="btn btn-sm" [routerLink]="['/orgs', id, 'servers']"
+              <a class="btn btn-sm" [routerLink]="['/orgs', id, 'servers', 'new']"
                 ><sk-icon name="server-2" />{{ 'Add a server' | t }}</a
               >
             </div>
@@ -122,7 +122,7 @@
               ) | t
             }}
           </div>
-          <a class="btn btn-sm" [routerLink]="['/orgs', id, 'servers']"
+          <a class="btn btn-sm" [routerLink]="['/orgs', id, 'servers', 'new']"
             ><sk-icon name="server-2" />{{ 'Add a server' | t }}</a
           >
         </div>

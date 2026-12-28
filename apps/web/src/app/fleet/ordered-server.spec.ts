@@ -108,7 +108,7 @@ describe('following a server that was ordered', () => {
   it('offers another model only where this one is sold out', async () => {
     order = { ...ORDER, state: 'refused', refusal: 'provider_sold_out' };
     await show();
-    expect(screen.buttons()).toEqual(['', 'Choose another model', 'Try again']);
+    expect(screen.buttons()).toEqual(['Choose another model', 'Try again']);
     await screen.press('Choose another model');
     await screen.press('Try again');
     expect(events).toEqual([
@@ -119,7 +119,7 @@ describe('following a server that was ordered', () => {
     TestBed.resetTestingModule();
     order = { ...ORDER, state: 'refused', refusal: 'provider_limit_reached' };
     await show();
-    expect(screen.buttons()).toEqual(['', 'Try again', 'Open the Hetzner console']);
+    expect(screen.buttons()).toEqual(['Try again', 'Open the Hetzner console']);
     expect(screen.button('Open the Hetzner console')?.getAttribute('rel')).toBe(
       'noopener noreferrer',
     );
@@ -153,12 +153,12 @@ describe('following a server that was ordered', () => {
     await show();
     expect(screen.words()).toContain('It did not present itself within the hour');
     expect(screen.words()).toContain('It exists at Hetzner, which bills it.');
-    expect(screen.buttons()).toEqual(['', 'Connect it by hand', 'Delete it at Hetzner']);
+    expect(screen.buttons()).toEqual(['Connect it by hand', 'Delete it at Hetzner']);
     fixture.destroy();
     TestBed.resetTestingModule();
     role = 'admin';
     await show();
-    expect(screen.buttons()).toEqual(['', 'Connect it by hand']);
+    expect(screen.buttons()).toEqual(['Connect it by hand']);
     expect(screen.words()).toContain('Only an owner of the organization can delete it at Hetzner.');
   });
 
@@ -216,7 +216,7 @@ describe('following a server that was ordered', () => {
       };
       await screen.press('Delete the server');
       expect(title()).toBe('web-1 was not deleted');
-      expect(screen.buttons()).toEqual(['', 'Try again', 'Open the Hetzner console']);
+      expect(screen.buttons()).toEqual(['Try again', 'Open the Hetzner console']);
       await screen.press('Try again');
       expect(screen.element.querySelector('#confirm-name')).not.toBeNull();
     });

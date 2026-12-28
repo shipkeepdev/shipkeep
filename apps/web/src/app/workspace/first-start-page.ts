@@ -43,7 +43,6 @@ export interface FirstStartStep {
     readonly label: string;
     readonly link: readonly string[];
     readonly section?: string;
-    readonly state?: Readonly<Record<string, true>>;
   };
 }
 
@@ -85,7 +84,7 @@ export function firstStartSteps(organizationId: string, facts: FirstStartFacts):
       done: facts.servers === null ? null : facts.servers > 0,
       cta: facts.servers
         ? { label: 'Servers', link: [...org, 'servers'] }
-        : { label: 'Add a server', link: [...org, 'servers'], state: { add: true } },
+        : { label: 'Add a server', link: [...org, 'servers', 'new'] },
     },
     {
       title: 'Choose where applications come from',
@@ -202,7 +201,6 @@ export function firstStartSteps(organizationId: string, facts: FirstStartFacts):
                 [class.btn-primary]="active"
                 [routerLink]="cta.link"
                 [queryParams]="cta.section ? { section: cta.section } : null"
-                [state]="cta.state"
                 >{{ cta.label | t }}</a
               >
             }

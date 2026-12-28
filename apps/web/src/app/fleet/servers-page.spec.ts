@@ -18,7 +18,6 @@ import { IDENTITY_FETCH } from '../identity/identity-api';
 import { PRIVATE_CLIPBOARD } from '../identity/private-clipboard';
 import { ShellContext } from '../shell/shell-context';
 import { I18n } from '../ui/i18n';
-import { choose } from '../ui/select-testing';
 
 const ORG = '0190f5a8-7b1c-7e2d-8f3a-0000000000aa';
 const NODE = '0190f5a8-7b1c-7e2d-8f3a-0000000000bb';
@@ -63,7 +62,7 @@ const metrics = (n: number) => {
   });
 };
 
-describe('servers page', () => {
+describe('the servers: their list, adding one, and the page of each', () => {
   let harness: RouterTestingHarness;
   let requests: { method: string; path: string; body: unknown }[];
   let nodes: unknown[];
@@ -71,14 +70,11 @@ describe('servers page', () => {
   let routes: Partial<Record<string, () => Response | Promise<Response>>>;
   let volumes: () => Response;
   let removal: () => Response;
-  /** While set, address saves wait for it, as a slow network would. */
-  let held: Promise<void> | undefined;
 
   beforeEach(async () => {
     requests = [];
     nodes = [node, other];
     upgrades = { version: '0.2.0', pending: [], rollout: null };
-    held = undefined;
     volumes = () => json({ items: [], truncated: false });
     removal = () => {
       nodes = [];
@@ -86,6 +82,10 @@ describe('servers page', () => {
     };
     routes = {
       [`GET ${BASE}/nodes`]: () => json({ items: nodes, nextCursor: null }),
+      [`GET ${BASE}/nodes/${NODE}`]: () => json(nodes[0] ?? {}, nodes.length ? 200 : 404),
+      [`GET ${BASE}/nodes/${other.id}`]: () => json(other),
+      [`GET ${BASE}/nodes/${NODE}/replicas`]: () => json({ items: [], truncated: false }),
+      [`GET ${BASE}/nodes/${other.id}/replicas`]: () => json({ items: [], truncated: false }),
       [`GET ${BASE}/agent-upgrades`]: () => json(upgrades),
       [`GET ${BASE}/node-readoptions`]: () => json({ items: [] }),
       [`GET ${BASE}/server-orders`]: () => json({ items: [] }),
@@ -117,9 +117,8 @@ describe('servers page', () => {
         ),
       [`POST ${BASE}/confirmations`]: () =>
         json({ id: 'c1', token: 'confirmation-fixture', expiresAt: '2026-11-06T09:05:00Z' }, 201),
-      [`POST ${BASE}/nodes/${NODE}/public-addresses`]: async () => {
+      [`POST ${BASE}/nodes/${NODE}/public-addresses`]: () => {
         const sent = (requests.at(-1)?.body as { publicAddresses: string[] }).publicAddresses;
-        await held;
         if (sent.includes('10.0.0.5'))
           return json(
             {
@@ -216,12 +215,15 @@ describe('servers page', () => {
     await settle();
   }
 
-  async function addWithToken(): Promise<void> {
-    [...element().querySelectorAll('button')]
-      .find((button) => button.textContent.trim() === 'Add a server')
-      ?.click();
+  async function open(path: string, organization = ORG): Promise<void> {
+    await harness.navigateByUrl(`/orgs/${organization}/servers${path}`);
     await settle();
   }
+  const url = () => TestBed.inject(Router).url;
+  const button = (label: string) =>
+    [...element().querySelectorAll('button')].find((one) => one.textContent.trim() === label);
+  // Without the command of a pairing, the page offers a token at once.
+  const addWithToken = () => open('/new');
 
   it('lists servers with their status and capacity', () => {
     const table =
@@ -229,6 +231,23 @@ describe('servers page', () => {
     expect(table).toContain('edge-1');
     expect(table).toContain('ready');
     expect(table).toContain('4 CPU · 8 GiB');
+  });
+
+  it('only lists them: what is done to one, and its charts, are on its page', () => {
+    const page = element().querySelector('sk-servers-page');
+    expect(page?.querySelectorAll('button')).toHaveLength(0);
+    expect(page?.querySelector('sk-metric-chart')).toBeNull();
+    expect(
+      [...(page?.querySelectorAll('a') ?? [])].map((link) => link.getAttribute('href')),
+    ).toEqual(['new', NODE, other.id].map((path) => `/orgs/${ORG}/servers/${path}`));
+  });
+
+  it('adds a server on a page that shows no other one', async () => {
+    await open('/new');
+    const page = element().querySelector('sk-server-add-page');
+    expect(page?.querySelector('h1')?.textContent).toBe('Add a server');
+    expect(page?.textContent).not.toContain('edge-1');
+    expect(requests.some(({ path }) => path.endsWith('/metrics'))).toBe(false);
   });
 
   it('upgrades the agents on an older release, naming the servers in turn (ADR 0028)', async () => {
@@ -293,8 +312,7 @@ describe('servers page', () => {
     await submit('#join-password');
     expect(element().querySelector('#join-token')).not.toBeNull();
     // Same page instance, another organization: the command would enroll into the first one.
-    await harness.navigateByUrl('/orgs/0190f5a8-7b1c-7e2d-8f3a-0000000000dd/servers');
-    await settle();
+    await open('/new', '0190f5a8-7b1c-7e2d-8f3a-0000000000dd');
     expect(element().querySelector('#join-token')).toBeNull();
     expect(element().querySelector('pre[aria-label="Install command"]')).toBeNull();
     expect(element().textContent).not.toContain(TOKEN);
@@ -366,26 +384,20 @@ describe('servers page', () => {
 
   it('offers no removal of the server that runs the control plane, whose agent upgrades it', async () => {
     nodes = [{ ...node, facts: { ...node.facts, role: 'control-plane-only' } }, other];
-    // Read again: another organization's page, then this one's.
-    await harness.navigateByUrl('/orgs/0190f5a8-7b1c-7e2d-8f3a-0000000000dd/servers');
-    await settle();
-    await harness.navigateByUrl(`/orgs/${ORG}/servers`);
-    await settle();
-    const table = element().querySelector('[role="region"][aria-label="Servers"]');
-    expect(table?.textContent).toContain('Runs the control plane, no application');
-    expect(table?.querySelector('button[aria-label="Remove edge-1"]')).toBeNull();
-    expect(table?.querySelector('button[aria-label="Remove edge-2"]')).not.toBeNull();
+    await open(`/${NODE}?section=danger`);
+    expect(button('Remove')?.disabled).toBe(true);
+    expect(element().textContent).toContain('It runs the control plane, which its agent upgrades');
+    await open(`/${other.id}?section=danger`);
+    expect(button('Remove')?.disabled).toBe(false);
     // Silent past its lease, as a machine lost and restored elsewhere: it can go.
     nodes = [{ ...node, status: 'down', facts: { ...node.facts, role: 'control-plane-only' } }];
-    await harness.navigateByUrl('/orgs/0190f5a8-7b1c-7e2d-8f3a-0000000000dd/servers');
-    await settle();
-    await harness.navigateByUrl(`/orgs/${ORG}/servers`);
-    await settle();
-    expect(element().querySelector('button[aria-label="Remove edge-1"]')).not.toBeNull();
+    await open(`/${NODE}?section=danger`);
+    expect(button('Remove')?.disabled).toBe(false);
   });
 
   it('removes a server only after its exact name is typed, with a confirmation token', async () => {
-    element().querySelector<HTMLButtonElement>('button[aria-label="Remove edge-1"]')?.click();
+    await open(`/${NODE}?section=danger`);
+    button('Remove')?.click();
     await settle();
     const confirm = () =>
       Array.from(element().querySelectorAll<HTMLButtonElement>('button')).find((b) =>
@@ -398,7 +410,7 @@ describe('servers page', () => {
     const frame = vi.spyOn(TestBed.inject(ShellContext), 'refresh');
     await submit('#confirm-name');
     // The frame counts the connected agents too.
-    expect(frame).toHaveBeenCalledOnce();
+    expect(frame).toHaveBeenCalled();
     expect(requests.filter((r) => r.method === 'POST')).toEqual([
       {
         method: 'POST',
@@ -411,6 +423,7 @@ describe('servers page', () => {
         body: { confirmation: 'confirmation-fixture', volumes: [] },
       },
     ]);
+    expect(url()).toBe(`/orgs/${ORG}/servers`);
     expect(element().textContent).toContain('No server yet.');
   });
 
@@ -444,8 +457,9 @@ describe('servers page', () => {
     afterEach(() => {
       localStorage.removeItem('shipkeep-lang');
     });
-    const ask = async () => {
-      element().querySelector<HTMLButtonElement>('button[aria-label="Remove edge-1"]')?.click();
+    const ask = async (id = NODE) => {
+      await open(`/${id}?section=danger`);
+      element().querySelector<HTMLButtonElement>('sk-server-danger .btn-danger')?.click();
       await settle();
     };
 
@@ -575,8 +589,7 @@ describe('servers page', () => {
       TestBed.inject(I18n).use('fr');
       await settle();
       volumes = () => json({ items: [volume], truncated: true });
-      element().querySelector<HTMLButtonElement>('button[aria-label="Retirer edge-1"]')?.click();
-      await settle();
+      await ask();
       fill('confirm-name', 'edge-1');
       expect(words()).toContain("plus de volumes qu'il n'est possible");
       expect(action()?.disabled).toBe(true);
@@ -587,8 +600,11 @@ describe('servers page', () => {
       await ask();
       fill('confirm-name', 'edge-1');
       await submit('#confirm-name');
-      element().querySelector<HTMLButtonElement>('button[aria-label="Remove edge-2"]')?.click();
-      await settle();
+      expect(element().querySelector('sk-server-danger > .alert')).not.toBeNull();
+      await open(`/${other.id}?section=danger`);
+      expect(dialog()).toBeNull();
+      expect(element().querySelector('sk-server-danger > .alert')).toBeNull();
+      await ask(other.id);
       expect(words()).toContain('edge-2');
       fill('confirm-name', 'edge-2');
       await submit('#confirm-name');
@@ -620,7 +636,7 @@ describe('servers page', () => {
           `${BASE}/confirmations`,
           `${BASE}/nodes/${NODE}/remove`,
         ]);
-        expect(TestBed.inject(Router).url).toBe(`/orgs/${ORG}/servers`);
+        expect(url()).toBe(`/orgs/${ORG}/servers`);
       });
 
       it('deletes it there once it left Shipkeep, with a confirmation of its own', async () => {
@@ -643,7 +659,7 @@ describe('servers page', () => {
           ],
           [DELETE, { confirmation: 'confirmation-fixture' }],
         ]);
-        expect(TestBed.inject(Router).url).toBe(`/orgs/${ORG}/servers?order=${ORDER.id}`);
+        expect(url()).toBe(`/orgs/${ORG}/servers/new?order=${ORDER.id}`);
         expect(element().textContent).toContain('edge-1 is deleted');
       });
 
@@ -702,25 +718,25 @@ describe('servers page', () => {
     await harness.navigateByUrl('/orgs/0190f5a8-7b1c-7e2d-8f3a-0000000000dd/servers');
     await harness.navigateByUrl(`/orgs/${ORG}/servers`);
     await settle();
-    const open = () =>
+    const orders = () =>
       element()
         .querySelector('section[aria-labelledby="open-orders-title"]')
         ?.textContent.replace(/\s+/g, ' ');
-    expect(open()).toContain('web-1');
-    expect(open()).toContain('Created, and not connected yet · €8.99 a month');
-    expect(open()).not.toContain('edge-1');
-    element().querySelector<HTMLButtonElement>('button[aria-label="Follow web-1"]')?.click();
+    expect(orders()).toContain('web-1');
+    expect(orders()).toContain('Created, and not connected yet · €8.99 a month');
+    expect(orders()).not.toContain('edge-1');
+    element().querySelector<HTMLAnchorElement>('a[aria-label="Follow web-1"]')?.click();
     await settle();
-    expect(TestBed.inject(Router).url).toBe(`/orgs/${ORG}/servers?order=${ORDER.id}`);
+    expect(url()).toBe(`/orgs/${ORG}/servers/new?order=${ORDER.id}`);
+    expect(element().querySelector('h1')?.textContent).toBe('Server ordered at Hetzner');
     expect(element().textContent).toContain('It did not present itself within the hour');
-    // Followed above: it is not said twice.
-    expect(open()).toBeUndefined();
   });
 
   it('edits the public addresses of a server, with field messages for refused values', async () => {
     const table = () =>
       element().querySelector('[role="region"][aria-label="Servers"]')?.textContent ?? '';
     expect(table()).toContain('not set');
+    await open(`/${NODE}`);
     element()
       .querySelector<HTMLButtonElement>('button[aria-label="Edit the public addresses of edge-1"]')
       ?.click();
@@ -735,7 +751,10 @@ describe('servers page', () => {
     await submit('#public-addresses');
     expect(error()).toBe('Address 2 is not an IP address.');
     expect(field()?.getAttribute('aria-invalid')).toBe('true');
-    expect(requests.filter((r) => r.method === 'POST')).toEqual([]);
+    // The page itself asks for a check from the Internet: only the addresses are counted here.
+    const sent = () =>
+      requests.filter((r) => r.method === 'POST' && r.path.endsWith('/public-addresses'));
+    expect(sent()).toEqual([]);
 
     // The API decides what is public, and the message names the position it refused.
     fill('public-addresses', '8.8.8.8\n10.0.0.5');
@@ -745,62 +764,24 @@ describe('servers page', () => {
     fill('public-addresses', ' 8.8.8.8\n\n2606:4700:4700::1111 ');
     expect(error()).toBe('');
     await submit('#public-addresses');
-    expect(requests.filter((r) => r.method === 'POST').map((r) => r.body)).toEqual([
+    expect(sent().map((r) => r.body)).toEqual([
       { publicAddresses: ['8.8.8.8', '10.0.0.5'] },
       { publicAddresses: ['8.8.8.8', '2606:4700:4700::1111'] },
     ]);
     expect(field()).toBeNull();
+    await open('');
     expect(table()).toContain('8.8.8.8');
     expect(table()).toContain('+1 more');
   });
 
-  it('holds row actions while a save is pending, then edits another server cleanly', async () => {
-    const open = (name: string) => {
-      element()
-        .querySelector<HTMLButtonElement>(
-          `button[aria-label="Edit the public addresses of ${name}"]`,
-        )
-        ?.click();
-      harness.fixture.detectChanges();
-    };
-    let release: (() => void) | undefined;
-    held = new Promise((resolve) => {
-      release = resolve;
-    });
-    open('edge-1');
-    fill('public-addresses', '10.0.0.5');
-    element()
-      .querySelector('#public-addresses')
-      ?.closest('form')
-      ?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    harness.fixture.detectChanges();
-    expect(requests.filter((r) => r.method === 'POST').map((r) => r.body)).toEqual([
-      { publicAddresses: ['10.0.0.5'] },
-    ]);
-    // Row actions wait for the save: neither another server nor a removal can start meanwhile.
-    const button = (label: string) =>
-      element().querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
-    expect(button('Edit the public addresses of edge-2')?.disabled).toBe(true);
-    expect(button('Remove edge-1')?.disabled).toBe(true);
-    release?.();
-    await settle();
-    expect(element().querySelector('#addresses-error')?.textContent.trim()).toBe(
-      'Address 1 is private or reserved. Enter the address visitors reach.',
-    );
-    open('edge-2');
-    await settle();
-    expect(element().querySelector('#addresses-title')?.textContent).toContain('edge-2');
-    expect(element().querySelector('#addresses-error')?.textContent.trim()).toBe('');
-    expect(element().querySelector('#public-addresses')?.getAttribute('aria-invalid')).toBeNull();
-  });
-
-  it('charts the server chosen against what it has, and follows another choice', async () => {
+  it('charts a server against what it has, in a section of its own', async () => {
+    await open(`/${NODE}`);
+    expect(element().querySelector('#node-metrics-title')).toBeNull();
+    await open(`/${NODE}?section=metrics`);
     const panel = () =>
       (
         element().querySelector('section[aria-labelledby="node-metrics-title"]')?.textContent ?? ''
       ).replace(/\s+/g, ' ');
-    expect(requests.some((r) => r.path === `${BASE}/nodes/${NODE}/metrics`)).toBe(true);
     expect(panel()).toContain('0.50 CPU');
     expect(panel()).toContain('of 4 CPU');
     expect(panel()).toContain('1.0 GiB');
@@ -808,9 +789,7 @@ describe('servers page', () => {
     expect(panel()).toContain('10 GiB');
     expect(panel()).toContain('1.5 KiB/s');
     expect(panel()).toContain('out 512 B/s');
-    await choose('node-metrics-server', { value: other.id });
-    await settle();
-    expect(requests.at(-1)?.path).toBe(`${BASE}/nodes/${other.id}/metrics`);
+    await open(`/${other.id}?section=metrics`);
     expect(panel()).toContain('1.00 CPU');
   });
 });

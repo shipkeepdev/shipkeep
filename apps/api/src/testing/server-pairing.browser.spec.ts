@@ -184,7 +184,7 @@ describe('adding a server in Chromium', () => {
     expect(await installer(page, 'answer', { secret: mine.secret })).toMatchObject({
       state: 'refused',
     });
-    await page.getByRole('button', { name: 'Close' }).click();
+    await page.getByRole('link', { name: 'Back to the servers' }).click();
     await page.getByText('No server yet.', { exact: false }).waitFor();
     expect(new URL(page.url()).search).toBe('');
     expect(problems).toEqual([]);
@@ -201,9 +201,9 @@ describe('adding a server in Chromium', () => {
     await page.getByRole('heading', { name: 'Overview', exact: true, level: 1 }).waitFor();
     const organizationId = /\/orgs\/([0-9a-f-]{36})/.exec(page.url())?.[1] ?? '';
     await page.goto(`/orgs/${organizationId}/servers`);
-    await page.getByRole('button', { name: 'Add a server', exact: true }).waitFor();
+    await page.getByRole('link', { name: 'Add a server', exact: true }).waitFor();
     await page.route(MANIFEST, (route) => route.fulfill({ status: 404 }));
-    await page.getByRole('button', { name: 'Add a server', exact: true }).click();
+    await page.getByRole('link', { name: 'Add a server', exact: true }).click();
     await page.getByRole('heading', { name: 'Add a server with a token' }).waitFor();
     await readable(page);
     await fillPrivate(page.locator('#join-password'), FIXTURE_PASSWORD);

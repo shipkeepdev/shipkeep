@@ -48,7 +48,7 @@ describe('the card that follows an order', () => {
     expect([soldOut.stage, soldOut.soldOut, soldOut.title]).toEqual([
       'refused',
       true,
-      'Add a server',
+      'web-1 was not ordered',
     ]);
     expect(soldOut.rows).toEqual([
       'stopped | Hetzner did not create the server | It has no CX33 left in Nuremberg for now. Nothing was ordered, nor billed.',

@@ -410,6 +410,7 @@ describe('organizations and roles in Chromium', () => {
       [`/orgs/${organizationId}/members`, 'Members & access'],
       [`/orgs/${organizationId}/audit`, 'Audit log'],
       [`/orgs/${organizationId}/servers`, 'Servers'],
+      [`/orgs/${organizationId}/servers/new`, 'Add a server'],
       [`/orgs/${organizationId}/projects`, 'Projects'],
       [`/orgs/${organizationId}/organization`, 'Acme'],
       [`/orgs/${organizationId}/new`, 'New resource'],
@@ -636,13 +637,14 @@ describe('organizations and roles in Chromium', () => {
   // Last, so the pages above leave the account's API budget (300 requests a minute) to the others.
   it('shows a server, its agent and what runs on it, under the production CSP (#264)', async () => {
     const server = `/orgs/${organizationId}/servers/${nodeId}`;
-    for (const section of ['general', 'agent', 'resources']) {
+    for (const section of ['general', 'agent', 'resources', 'metrics', 'danger']) {
       await owner.goto(`${server}?section=${section}`);
       await owner.getByRole('heading', { name: 'edge-browser', exact: true, level: 1 }).waitFor();
       await owner.waitForLoadState('networkidle');
       await accessible(owner);
+      if (section === 'resources')
+        await owner.getByText('No replica runs on this server.').waitFor();
     }
-    expect(await owner.locator('main').innerText()).toContain('No replica runs on this server.');
     await owner.goto(`/orgs/${organizationId}/servers`);
     await owner.getByRole('link', { name: 'edge-browser', exact: true }).click();
     await owner.getByRole('heading', { name: 'edge-browser', exact: true, level: 1 }).waitFor();
@@ -755,7 +757,7 @@ describe('organizations and roles in Chromium', () => {
         }),
       );
     await volume('uploads');
-    await owner.goto(`/orgs/${organizationId}/servers`);
+    await owner.goto(`/orgs/${organizationId}/servers/${stored}?section=danger`);
     await owner.getByRole('button', { name: 'Remove edge-stored', exact: true }).focus();
     await owner.keyboard.press('Enter');
     const dialog = owner.getByRole('alertdialog');

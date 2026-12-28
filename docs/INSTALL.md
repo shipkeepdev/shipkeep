@@ -487,7 +487,7 @@ Point the domain to the new machine: the servers reconnect on their own, with th
 sudo ./shipkeep-control-plane/install.sh --rejoin <organization id>
 ```
 
-It changes the agent's settings and credentials, and nothing else. Once the lost machine shows as `down` on **Servers**, remove it there by typing its name: from then on, the control plane is upgraded from the interface through the agent of the new machine.
+It changes the agent's settings and credentials, and nothing else. Once the lost machine shows as `down` on **Servers**, open it there and remove it in its **Danger zone**, by typing its name: from then on, the control plane is upgraded from the interface through the agent of the new machine.
 
 The restore brings back the installation as it was when the backup was made. A password changed since then is the previous one again, an API token revoked since is valid again, and a member removed since is back. After a compromise, change those passwords, revoke those tokens and remove those members again. A backup from a newer version is refused. Sessions come back with the database, ended: everyone signs in again. Deployments made after the backup are unknown to it, but their containers keep running on the servers: each of them makes one deployment of that application fail, in turn, saying that another container already has its name, and each of those containers keeps running. A server's page lists them under _Untracked containers_, and an administrator removes each one there, by typing its name. Its volumes stay ([#501](https://github.com/shipkeepdev/shipkeep/issues/501)). Metrics, Caddy's certificate and the `.env` settings do not: the SMTP settings are typed again.
 

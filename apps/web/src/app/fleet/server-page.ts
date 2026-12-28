@@ -33,13 +33,14 @@ import {
 import { NodeMetricsPanel } from './node-metrics';
 import { PublicAddressesEditor } from './public-addresses-editor';
 import { ServerNameRow } from './server-name-row';
+import { ServerDanger } from './server-danger';
 import { ServerReach } from './server-reach';
 import { ServerVolumes } from './server-volumes';
 import { UntrackedContainers } from './untracked-containers';
 import { serverView, type Text } from './server-view';
 
 interface ServerSection {
-  readonly k: 'general' | 'agent' | 'resources';
+  readonly k: 'general' | 'agent' | 'resources' | 'metrics' | 'danger';
   readonly label: string;
   readonly icon: IconName;
   readonly head?: string;
@@ -50,6 +51,8 @@ const SECTIONS: readonly ServerSection[] = [
   { k: 'general', label: 'General', icon: 'adjustments', head: 'Server' },
   { k: 'agent', label: 'Agent', icon: 'plug-connected', ours: true },
   { k: 'resources', label: 'Resources', icon: 'box' },
+  { k: 'metrics', label: 'Metrics', icon: 'chart-bar' },
+  { k: 'danger', label: 'Danger zone', icon: 'alert-triangle', head: 'Operations' },
 ];
 
 /** How often the page reads the server again, as the servers list and the charts do. */
@@ -71,6 +74,7 @@ const COLUMNS =
     NodeMetricsPanel,
     PublicAddressesEditor,
     ServerNameRow,
+    ServerDanger,
     ServerReach,
     RouterLink,
     ServerVolumes,
@@ -155,6 +159,7 @@ const COLUMNS =
                     }
                     <a
                       class="sidenav-item max-md:whitespace-nowrap"
+                      [class.danger]="x.k === 'danger'"
                       [routerLink]="[]"
                       [queryParams]="{ section: x.k }"
                       [attr.aria-current]="x.k === current() ? 'page' : null"
@@ -190,6 +195,22 @@ const COLUMNS =
                           | t
                       }}</span>
                     </div>
+                    <section
+                      class="card flex min-w-0 flex-col gap-3 p-5"
+                      aria-labelledby="failover-title"
+                    >
+                      <h3 id="failover-title" class="text-[14px] font-medium">
+                        {{ 'If a server fails' | t }}
+                      </h3>
+                      @for (f of failover; track f.t) {
+                        <div
+                          class="grid grid-cols-[52px_minmax(0,1fr)] gap-3 text-[12.5px] leading-normal"
+                        >
+                          <span class="font-mono text-fg">{{ f.t | t }}</span
+                          ><span class="text-pretty text-fg3">{{ f.d | t }}</span>
+                        </div>
+                      }
+                    </section>
                   }
                   @case ('resources') {
                     <div>
@@ -274,6 +295,17 @@ const COLUMNS =
                       [organizationId]="organizationId()"
                       [nodeId]="nodeId()"
                     />
+                  }
+                  @case ('metrics') {
+                    @if (node(); as n) {
+                      <sk-node-metrics [organizationId]="organizationId()" [node]="n" />
+                    }
+                  }
+                  @case ('danger') {
+                    <h2 class="sec-title">{{ 'Danger zone' | t }}</h2>
+                    @if (node(); as n) {
+                      <sk-server-danger [organizationId]="organizationId()" [node]="n" />
+                    }
                   }
                   @default {
                     <h2 class="sec-title">{{ 'General' | t }}</h2>
@@ -368,7 +400,6 @@ const COLUMNS =
                         (saving)="addressesSaving.set($event)"
                       />
                     }
-                    <sk-node-metrics [organizationId]="organizationId()" [nodes]="nodes()" />
                   }
                 }
               </div>
@@ -412,6 +443,14 @@ export class ServerPage {
   protected readonly notice = inject(Notice);
   protected readonly sections = SECTIONS;
   protected readonly columns = COLUMNS;
+  protected readonly failover = [
+    { t: '15 s', d: 'Without a heartbeat, the server becomes suspect.' },
+    { t: '60 s', d: 'The lease expires: the server is down.' },
+    {
+      t: '—',
+      d: 'Coming soon: its replicas without volumes move to healthy servers by themselves.',
+    },
+  ];
   private readonly section = toSignal(
     inject(ActivatedRoute).queryParamMap.pipe(map((params) => params.get('section'))),
   );
@@ -429,10 +468,6 @@ export class ServerPage {
   protected readonly volumes = signal<ServerVolumeList | null>(null);
   protected readonly state = signal<'loading' | 'ready' | 'missing' | 'failed'>('loading');
   private readonly now = signal(Date.now());
-  protected readonly nodes = computed(() => {
-    const node = this.node();
-    return node ? [node] : [];
-  });
   /** This server, when the control plane runs on it. */
   protected readonly controlPlane = computed(() => {
     const node = this.node();

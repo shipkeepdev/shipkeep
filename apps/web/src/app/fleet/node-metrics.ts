@@ -11,41 +11,22 @@ import {
 import type { MetricsRange } from '../delivery/delivery-api';
 import { formatMetric, MetricChart, type MetricPoint } from '../delivery/metric-chart';
 import { I18n, T } from '../ui/i18n';
-import { SELECT_PARTS } from '../ui/select';
 
 import { FleetApi, type FleetNode, type NodeMetrics } from './fleet-api';
 
 /**
- * Charts of one server of the list (ADR 0024): CPU, memory and disk against what the server has,
+ * Charts of one server (ADR 0024): CPU, memory and disk against what the server has,
  * and network traffic in and out. They load while the page is open, and again every 30 seconds,
  * as the agents sample.
  */
 @Component({
   selector: 'sk-node-metrics',
-  imports: [MetricChart, T, ...SELECT_PARTS],
+  imports: [MetricChart, T],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section class="flex flex-col gap-3" aria-labelledby="node-metrics-title">
       <div class="flex flex-wrap items-center justify-between gap-3">
-        <div class="flex flex-wrap items-center gap-3">
-          <h2 id="node-metrics-title" class="text-[15px] font-medium">{{ 'Metrics' | t }}</h2>
-          @if (nodes().length > 1) {
-            <label class="sr-only" for="node-metrics-server">{{ 'Server' | t }}</label>
-            <sk-select
-              id="node-metrics-server"
-              compact
-              mono
-              [value]="current()?.id ?? ''"
-              (valueChange)="pick($event)"
-            >
-              @for (n of nodes(); track n.id) {
-                <sk-option [value]="n.id" [label]="n.name" />
-              }
-            </sk-select>
-          } @else if (current(); as n) {
-            <span class="font-mono text-[12.5px] text-fg3">{{ n.name }}</span>
-          }
-        </div>
+        <h2 id="node-metrics-title" class="sec-title">{{ 'Metrics' | t }}</h2>
         <div class="seg" role="group" [attr.aria-label]="'Period' | t">
           @for (r of ranges; track r) {
             <button
@@ -112,7 +93,7 @@ import { FleetApi, type FleetNode, type NodeMetrics } from './fleet-api';
             />
           </div>
         }
-      } @else if (current()) {
+      } @else {
         <p class="text-[12.5px] text-mute" role="status">{{ 'Loading…' | t }}</p>
       }
     </section>
@@ -120,24 +101,19 @@ import { FleetApi, type FleetNode, type NodeMetrics } from './fleet-api';
 })
 export class NodeMetricsPanel {
   readonly organizationId = input.required<string>();
-  readonly nodes = input.required<readonly FleetNode[]>();
+  readonly node = input.required<FleetNode>();
 
   private readonly api = inject(FleetApi);
   protected readonly i18n = inject(I18n);
   protected readonly ranges: readonly MetricsRange[] = ['1h', '24h', '7d'];
   protected readonly range = signal<MetricsRange>('1h');
-  private readonly picked = signal<string | null>(null);
-  /** The server picked, or the first one while none is (or it was removed). */
-  protected readonly current = computed(() => {
-    const nodes = this.nodes();
-    return nodes.find((node) => node.id === this.picked()) ?? nodes.at(0) ?? null;
-  });
+  /** The server as it is read again every 30 seconds stays the same one. */
+  private readonly nodeId = computed(() => this.node().id);
   protected readonly metrics = signal<NodeMetrics | null>(null);
   protected readonly failed = signal(false);
   /** Cores the server reported when it enrolled, as the top of the CPU scale. */
   protected readonly cores = computed(() => {
-    const facts = this.current()?.facts;
-    const count = facts?.['cpu_count'];
+    const count = this.node().facts['cpu_count'];
     return typeof count === 'number' && count > 0 ? count : null;
   });
 
@@ -149,11 +125,10 @@ export class NodeMetricsPanel {
   constructor() {
     effect((onCleanup) => {
       const organizationId = this.organizationId();
-      const nodeId = this.current()?.id;
+      const nodeId = this.nodeId();
       const range = this.range();
       this.metrics.set(null);
       this.failed.set(false);
-      if (!nodeId) return;
       let stale = false;
       // Only the latest request may answer: a slow older one never replaces a newer answer.
       let latest = 0;
@@ -177,10 +152,6 @@ export class NodeMetricsPanel {
         clearInterval(every);
       });
     });
-  }
-
-  protected pick(nodeId: unknown): void {
-    this.picked.set(String(nodeId));
   }
 
   protected first(

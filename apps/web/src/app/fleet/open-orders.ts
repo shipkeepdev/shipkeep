@@ -5,10 +5,10 @@ import {
   effect,
   inject,
   input,
-  output,
   signal,
   untracked,
 } from '@angular/core';
+import { RouterLink } from '@angular/router';
 
 import { I18n, T } from '../ui/i18n';
 
@@ -22,7 +22,7 @@ import { billed, type ServerOrder, ServerOrdersApi } from './server-orders-api';
  */
 @Component({
   selector: 'sk-open-orders',
-  imports: [T],
+  imports: [RouterLink, T],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'empty:hidden' },
   template: `
@@ -45,14 +45,13 @@ import { billed, type ServerOrder, ServerOrdersApi } from './server-orders-api';
                   }
                 </span>
               </div>
-              <button
-                type="button"
+              <a
                 class="btn btn-sm shrink-0"
                 [attr.aria-label]="'Follow {name}' | t: { name: row.name }"
-                (click)="followed.emit(row.id)"
+                [routerLink]="['/orgs', organizationId(), 'servers', 'new']"
+                [queryParams]="{ order: row.id }"
+                >{{ 'Follow' | t }}</a
               >
-                {{ 'Follow' | t }}
-              </button>
             </li>
           }
         </ul>
@@ -66,16 +65,13 @@ export class OpenOrders {
   readonly organizationId = input.required<string>();
   /** The servers in the list, or null until they are read. Read again, the orders are too. */
   readonly nodes = input.required<readonly FleetNode[] | null>();
-  /** The one that the page follows already. */
-  readonly shown = input<string>();
-  readonly followed = output<string>();
 
   private readonly orders = signal<readonly ServerOrder[]>([]);
   protected readonly rows = computed(() => {
     const nodes = this.nodes();
     if (!nodes) return [];
     return this.orders().flatMap((order) => {
-      const state = order.id === this.shown() ? null : openOrder(order, nodes, Date.now());
+      const state = openOrder(order, nodes, Date.now());
       if (!state) return [];
       const price = billed(order) ? this.i18n.money(order.monthly.net, order.currency) : null;
       return [{ id: order.id, name: order.name, state, price }];
@@ -87,7 +83,6 @@ export class OpenOrders {
     effect(() => {
       const organizationId = this.organizationId();
       const read = this.nodes() !== null;
-      this.shown();
       if (!read) return;
       untracked(() => void this.load(organizationId));
     });

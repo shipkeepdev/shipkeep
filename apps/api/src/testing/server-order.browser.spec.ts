@@ -139,12 +139,12 @@ describe('ordering a server in Chromium', () => {
     await page.getByRole('heading', { name: 'Overview', exact: true, level: 1 }).waitFor();
     const organizationId = /\/orgs\/([0-9a-f-]{36})/.exec(page.url())?.[1] ?? '';
     await page.goto(`/orgs/${organizationId}/servers`);
-    await page.getByRole('button', { name: 'Add a server', exact: true }).waitFor();
+    await page.getByRole('link', { name: 'Add a server', exact: true }).waitFor();
     // The build of the checks carries no installer. Answered while no page loads (#748).
     await page.route(MANIFEST, (route) =>
       route.fulfill({ json: { ...pins, installer: `0123456789ab${'c'.repeat(52)}` } }),
     );
-    await page.getByRole('button', { name: 'Add a server', exact: true }).click();
+    await page.getByRole('link', { name: 'Add a server', exact: true }).click();
     await page.getByRole('button', { name: 'Create a server' }).click();
     // Every logo shows, and the keyboard alone goes from one provider to the next.
     await page.getByRole('button', { name: 'Connect Hetzner to order it' }).waitFor();
@@ -242,10 +242,10 @@ describe('ordering a server in Chromium', () => {
     await readable(page);
 
     // The list of servers does not show it: the page says so until somebody settles it.
-    await page.getByRole('button', { name: 'Close', exact: true }).click();
+    await page.getByRole('link', { name: 'Back to the servers', exact: true }).click();
     await page.getByText('Created, and not connected yet', { exact: false }).waitFor();
     await readable(page);
-    await page.getByRole('button', { name: 'Follow web-1' }).click();
+    await page.getByRole('link', { name: 'Follow web-1' }).click();
     await page.getByRole('button', { name: 'Delete it at Hetzner' }).click();
     await page.getByLabel('Server name').fill('web-1');
     await readable(page);
@@ -281,7 +281,7 @@ describe('ordering a server in Chromium', () => {
         data: { nodeId },
       }),
     );
-    await page.goto(`/orgs/${organizationId}/servers`);
+    await page.goto(`/orgs/${organizationId}/servers/${nodeId}?section=danger`);
     await page.getByRole('button', { name: 'Remove web-9' }).click();
     const box = page.getByRole('checkbox', { name: 'Delete it at Hetzner too' });
     await box.waitFor();

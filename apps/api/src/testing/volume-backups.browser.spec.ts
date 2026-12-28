@@ -401,6 +401,8 @@ describe('backups of volumes in Chromium', () => {
       await readable(page);
 
       await page.goto(`/orgs/${organizationId}/servers`);
+      await page.getByRole('link', { name: 'edge-1', exact: true }).click();
+      await page.getByRole('link', { name: 'Danger zone' }).click();
       await enter('Remove edge-1');
       const dialog = page.getByRole('alertdialog');
       await dialog.getByText('Last good backup: 3 d ago.', { exact: true }).waitFor();

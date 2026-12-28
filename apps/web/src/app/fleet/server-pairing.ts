@@ -66,15 +66,25 @@ const isGone = (error: unknown): boolean =>
   template: `
     <section class="card flex min-w-0 flex-col" aria-labelledby="pairing-title">
       <div
-        class="flex flex-wrap items-center justify-between gap-x-5 gap-y-3 border-b border-line2 px-5 py-4 max-sm:px-4"
+        [class]="
+          titled() || at() !== null
+            ? 'flex flex-wrap items-center justify-between gap-x-5 gap-y-3 border-b border-line2 px-5 py-4 max-sm:px-4'
+            : 'contents'
+        "
       >
-        <h2 id="pairing-title" #title tabindex="-1" class="text-[15px] font-medium outline-none">
+        <h2
+          id="pairing-title"
+          #title
+          tabindex="-1"
+          class="text-[15px] font-medium outline-none"
+          [class.sr-only]="!titled()"
+        >
           {{ heading() | said }}
         </h2>
         <div class="flex items-center gap-4 max-sm:contents">
           @if (at() !== null) {
             <ol
-              class="m-0 flex list-none items-center gap-2 p-0 text-[12px] max-sm:order-1 max-sm:w-full"
+              class="m-0 flex list-none items-center gap-2 p-0 text-[12px] max-sm:w-full"
               [attr.aria-label]="'Steps' | t"
             >
               @for (name of stages(); track name; let i = $index; let last = $last) {
@@ -107,14 +117,6 @@ const isGone = (error: unknown): boolean =>
               }
             </ol>
           }
-          <button
-            type="button"
-            class="-mr-1.5 grid size-7 cursor-pointer place-items-center rounded-md text-[16px] text-mute hover:text-fg"
-            [attr.aria-label]="'Close' | t"
-            (click)="closed.emit()"
-          >
-            <sk-icon name="x" />
-          </button>
         </div>
       </div>
       <div class="p-5 max-sm:p-4">
@@ -344,6 +346,7 @@ export class ServerPairing {
   /** The pairing to show, from the address of the page; without one, a command is made. */
   readonly pairingId = input<string>();
   readonly opened = output<string>();
+  /** There is nothing left to follow. */
   readonly closed = output();
   readonly joined = output();
   /** A server was ordered: its order is followed from now on, not this pairing. */
@@ -450,6 +453,8 @@ export class ServerPairing {
       ? { t: '{name} is ready, but closed to visitors', values: { name: accepted?.name ?? '' } }
       : title;
   });
+  /** Until a server presents itself, the title of the page says it all. */
+  protected readonly titled = computed(() => !this.choosing());
   protected readonly reason = computed((): Text => {
     const pairing = this.pairing();
     return pairing ? overReason(pairing) : { t: '' };

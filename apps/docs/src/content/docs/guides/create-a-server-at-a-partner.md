@@ -68,4 +68,4 @@ The first password of a server was made by someone else, and servers on the inte
 
 ## Stop paying for it
 
-Removing a server from Shipkeep leaves it at the provider, which goes on billing it. Move or delete its applications, remove it in **Servers**, then cancel it in your account at the provider.
+Removing a server from Shipkeep leaves it at the provider, which goes on billing it. Move or delete its applications, remove it in the **Danger zone** of its page in **Servers**, then cancel it in your account at the provider.

@@ -63,7 +63,7 @@ describe('palette index (#271)', () => {
         'Demo · production',
         '/orgs/org-1/projects/p1/environments/e1/applications/a1',
       ],
-      ['node16', null, '/orgs/org-1/servers'],
+      ['node16', null, '/orgs/org-1/servers/n1'],
       ['ada@example.com', null, '/orgs/org-1/members'],
     ]);
     expect(entries.every((e) => e.raw)).toBe(true);

@@ -57,6 +57,12 @@ const dashboard: Route[] = [
     loadComponent: () => import('./fleet/servers-page').then((module) => module.ServersPage),
   },
   {
+    path: 'servers/new',
+    title: 'Add a server · Shipkeep',
+    data: { crumbs: ['Servers', 'Add a server'] },
+    loadComponent: () => import('./fleet/server-add-page').then((module) => module.ServerAddPage),
+  },
+  {
     path: 'servers/:nodeId',
     title: 'Server · Shipkeep',
     data: { crumbs: ['Servers'] },

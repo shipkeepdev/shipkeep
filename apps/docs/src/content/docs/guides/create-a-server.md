@@ -48,7 +48,7 @@ Then continue with your [first deployment](/start/first-deployment/).
 
 Removing a server from Shipkeep leaves it at Hetzner, where it goes on costing. To stop paying for a server that you ordered here:
 
-1. In **Servers**, select **Remove** on its line. The page names the volumes that it stores.
+1. In **Servers**, open the server, then **Danger zone**, and select **Remove**. The page names the volumes that it stores.
 2. Tick **Delete it at Hetzner too**, and type the server's name.
 
 Its disk is erased with everything on it. Shipkeep asks again until Hetzner answers, and says **Deleted at Hetzner** only then. If the server is protected in the Hetzner console, Hetzner refuses: remove the protection there, and try again.

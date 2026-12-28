@@ -14,7 +14,6 @@ import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 
 import { MutationRunner } from '../identity/mutation-runner';
 import { PrivateClipboard } from '../identity/private-clipboard';
-import { Icon } from '../shell/icon';
 import { ShellContext } from '../shell/shell-context';
 import { T } from '../ui/i18n';
 import { Reveal } from '../ui/reveal';
@@ -41,24 +40,14 @@ export function agentConfig(token: JoinToken): string {
  */
 @Component({
   selector: 'sk-join-token',
-  imports: [Icon, ReactiveFormsModule, Reveal, T],
+  imports: [ReactiveFormsModule, Reveal, T],
   providers: [MutationRunner, PrivateClipboard],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section class="card flex min-w-0 flex-col gap-3.5 p-5 max-sm:p-4" aria-labelledby="add-title">
-      <div class="flex items-center justify-between gap-4">
-        <h2 id="add-title" class="text-[15px] font-medium">
-          {{ 'Add a server with a token' | t }}
-        </h2>
-        <button
-          type="button"
-          class="-mr-1.5 grid size-7 cursor-pointer place-items-center rounded-md text-[16px] text-mute hover:text-fg"
-          [attr.aria-label]="'Close' | t"
-          (click)="closed.emit()"
-        >
-          <sk-icon name="x" />
-        </button>
-      </div>
+      <h2 id="add-title" class="text-[15px] font-medium">
+        {{ 'Add a server with a token' | t }}
+      </h2>
       @if (issued(); as token) {
         <div class="flex flex-col gap-3">
           <div class="text-[13px] leading-[1.55] text-fg3">

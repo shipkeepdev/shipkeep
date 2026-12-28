@@ -49,7 +49,7 @@ describe('first start steps (#269)', () => {
 
   it('links each step to where it is done', () => {
     const [, server, source, deploy] = firstStartSteps(ORG, empty);
-    expect(server.cta?.link).toEqual(['/orgs', ORG, 'servers']);
+    expect(server.cta?.link).toEqual(['/orgs', ORG, 'servers', 'new']);
     expect(source.cta).toEqual({ label: 'Connect GitHub', link: ['/orgs', ORG, 'integrations'] });
     expect(deploy.cta?.link).toEqual(['/orgs', ORG, 'new']);
     expect(firstStartSteps(ORG, { ...empty, registries: 1 }).at(2)?.cta).toMatchObject({

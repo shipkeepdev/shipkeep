@@ -3480,6 +3480,13 @@ export const FR: Readonly<Record<string, string>> = {
   'Nothing is bought yet: once connected, you see today’s price and what is left, then you confirm.':
     'Rien n’est encore acheté : une fois relié, vous voyez le prix du jour et ce qui reste, puis vous confirmez.',
   'Back to the servers': 'Revenir aux serveurs',
+  'One that you already have, or one that you create at a provider.':
+    'Un serveur que vous avez déjà, ou que vous créez chez un hébergeur.',
+  'Server ordered at Hetzner': 'Serveur commandé chez Hetzner',
+  '{name} was not ordered': '{name} n’a pas été commandé',
+  'Remove this server': 'Retirer ce serveur',
+  'It runs the control plane, which its agent upgrades: it can be removed only once its agent no longer answers.':
+    'Il fait tourner le plan de contrôle, que son agent met à jour : on ne peut le retirer qu’une fois que son agent ne répond plus.',
   'Choose another server': 'Choisir un autre serveur',
   'Open their page again': 'Rouvrir leur page',
   'Open a terminal on it.': 'Ouvrez un terminal dessus.',

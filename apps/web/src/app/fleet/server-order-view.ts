@@ -134,7 +134,7 @@ export function orderView(
       ...view,
       stage: 'refused',
       soldOut: order.refusal === 'provider_sold_out',
-      title: { t: 'Add a server' },
+      title: { t: '{name} was not ordered', values: { name } },
       rows: [
         {
           state: 'stopped',

@@ -13,7 +13,6 @@ import {
 } from '@angular/core';
 
 import { IdentityRequestError } from '../identity/identity-api';
-import { Icon } from '../shell/icon';
 import { ShellContext } from '../shell/shell-context';
 import { I18n, T } from '../ui/i18n';
 
@@ -47,26 +46,19 @@ const DELETABLE: ReadonlySet<OrderStage> = new Set(['stopped', 'late', 'apart', 
  */
 @Component({
   selector: 'sk-ordered-server',
-  imports: [Icon, Said, ServerDeletion, ServerReady, ServerSteps, T],
+  imports: [Said, ServerDeletion, ServerReady, ServerSteps, T],
   providers: [ReachCheck],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section class="card flex min-w-0 flex-col" aria-labelledby="ordered-title">
-      <div
-        class="flex items-center justify-between gap-5 border-b border-line2 px-5 py-4 max-sm:px-4"
+      <h2
+        id="ordered-title"
+        #title
+        tabindex="-1"
+        class="border-b border-line2 px-5 py-4 text-[15px] font-medium outline-none max-sm:px-4"
       >
-        <h2 id="ordered-title" #title tabindex="-1" class="text-[15px] font-medium outline-none">
-          {{ view()?.title ?? { t: 'Add a server' } | said }}
-        </h2>
-        <button
-          type="button"
-          class="-mr-1.5 grid size-7 cursor-pointer place-items-center rounded-md text-[16px] text-mute hover:text-fg"
-          [attr.aria-label]="'Close' | t"
-          (click)="closed.emit()"
-        >
-          <sk-icon name="x" />
-        </button>
-      </div>
+        {{ view()?.title ?? { t: '…' } | said }}
+      </h2>
       <div class="flex max-w-[640px] flex-col gap-4 p-5 max-sm:p-4">
         @if (view(); as shown) {
           <sk-server-steps [rows]="shown.rows" />
@@ -186,6 +178,7 @@ export class OrderedServer {
   readonly organizationId = input.required<string>();
   /** From the address of the page. */
   readonly orderId = input.required<string>();
+  /** There is nothing left to follow. */
   readonly closed = output();
   readonly joined = output();
   /** To order again: from what was chosen, or from nothing. */

@@ -82,7 +82,7 @@ export class PaletteIndex {
           label: node.name,
           raw: true,
           icon: 'server-2',
-          link: [...org, 'servers'],
+          link: [...org, 'servers', node.id],
         })),
       ...members.map((member): PaletteEntry => ({
         label: member.email,
