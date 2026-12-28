@@ -135,8 +135,13 @@ describe('GitHub in Chromium', () => {
     repositories: [501],
   };
   let installed: { id: number; event: StandInDelivery } | undefined;
-  const githubCom = async (page: Page) => {
-    await page.route('https://github.com/**', async (route) => {
+  /**
+   * Answers for github.com until it is told to stop. Only while a journey goes there: a page of ours
+   * that loads while requests are intercepted may come without its style (#748).
+   */
+  const githubCom = async (page: Page): Promise<() => Promise<void>> => {
+    const pages = 'https://github.com/**';
+    await page.route(pages, async (route) => {
       const request = route.request();
       const url = new URL(request.url());
       visits.push(`${request.method()} ${url.pathname}`);
@@ -153,6 +158,7 @@ describe('GitHub in Chromium', () => {
       }
       await route.fulfill({ status: 302, headers: { location } });
     });
+    return () => page.unroute(pages);
   };
 
   beforeAll(async () => {
@@ -176,19 +182,21 @@ describe('GitHub in Chromium', () => {
         problems.push(text.slice(0, 200));
     });
     await createAccount(owner, fixture.messages, 'github-owner@example.com');
-    await owner.goto('/orgs');
+    await owner.goto('/orgs/new');
     await owner.locator('#organization-name').fill('Acme');
     await owner.locator('#organization-slug').fill('acme');
     await fillPrivate(owner.locator('#organization-password'), FIXTURE_PASSWORD);
     const organizationId = await created(owner, 'Create organization', API);
     await owner.getByRole('heading', { name: 'Overview', exact: true, level: 1 }).waitFor();
 
-    await githubCom(owner);
     integrations = `/orgs/${organizationId}/integrations`;
     // Left while it still reads, the page before takes the connections the next one was to use.
     await owner.waitForLoadState('networkidle');
     await owner.goto(integrations);
-    await owner.getByRole('button', { name: 'Create the GitHub App', exact: true }).click();
+    const create = owner.getByRole('button', { name: 'Create the GitHub App', exact: true });
+    await create.waitFor();
+    const left = await githubCom(owner);
+    await create.click();
     await owner.waitForURL(`**${integrations}?app=*`);
     expect(new URL(owner.url()).searchParams.get('app')).toBe(String(standIn.app().id));
     expect(visits).toEqual(['POST /settings/apps/new']);
@@ -216,6 +224,8 @@ describe('GitHub in Chromium', () => {
       });
     expect(delivered.status()).toBe(204);
 
+    await left();
+
     // The page a member of a GitHub organization comes back to once they asked its owners.
     await owner.goto(`${integrations}/github?setup_action=request`);
     await owner.getByText('Your request went to the owners', { exact: false }).waitFor();
@@ -223,11 +233,11 @@ describe('GitHub in Chromium', () => {
 
     // An application whose configuration is that repository's shipkeep.yml.
     await owner.goto(`/orgs/${organizationId}/projects`);
-    await owner.getByRole('button', { name: 'New project', exact: true }).click();
+    await owner.getByRole('link', { name: 'New project', exact: true }).click();
     await owner.locator('#project-name').fill('Billing');
     await owner.locator('#project-slug').fill('billing');
     const projectId = await created(owner, 'Create project', `${API}/${organizationId}/projects`);
-    await owner.goto(`/orgs/${organizationId}/projects/${projectId}`);
+    await owner.getByRole('link', { name: 'New environment', exact: true }).click();
     await owner.locator('#environment-name').fill('production');
     const environmentId = await created(
       owner,
@@ -342,6 +352,7 @@ describe('GitHub in Chromium', () => {
     const old = standIn.app();
     await owner.goto(integrations);
     await owner.getByRole('button', { name: 'Replace', exact: true }).click();
+    const left = await githubCom(owner);
     await owner.getByText('connect them again here: billing', { exact: false }).waitFor();
     await accessible(owner);
     await owner.locator('#confirm-name').fill(old.name);
@@ -362,6 +373,7 @@ describe('GitHub in Chromium', () => {
       .getByRole('link', { name: 'Install the new App on repositories', exact: true })
       .click();
     await owner.getByText('Applications to connect again', { exact: true }).waitFor();
+    await left();
     await owner.getByRole('button', { name: 'Connect billing again', exact: true }).click();
     await owner.getByText('Connected again', { exact: true }).waitFor();
     await accessible(owner);
@@ -386,6 +398,7 @@ describe('GitHub in Chromium', () => {
       .click();
     await owner.getByText('An account that belongs to someone else?', { exact: false }).waitFor();
     await accessible(owner);
+    const left = await githubCom(owner);
     await owner.getByRole('button', { name: 'Create the GitHub App', exact: true }).click();
     const second = owner.getByRole('group', { name: 'octocat', exact: true });
     await second.getByRole('link', { name: 'Install on repositories', exact: true }).click();
@@ -400,6 +413,7 @@ describe('GitHub in Chromium', () => {
     await second.getByText('octocat/blog', { exact: true }).waitFor();
     await accessible(owner);
 
+    await left();
     // Both accounts are offered when a repository is chosen.
     await owner.goto(integrations.replace('integrations', 'new/repository'));
     await owner.getByRole('link', { name: 'octocat/blog', exact: true }).waitFor();
