@@ -74,8 +74,10 @@ takes_less_than() {
     sleep 1
   done
 }
-takes_less_than 200 || die "the new builds filesystem takes $(image_mib) MiB of the disk"
-echo "The new builds filesystem takes $(image_mib) MiB of the disk, of $(($(stat -c %s "$build_disk_image") / 1048576))."
+# New, it holds its journal and little else: 64 MiB for 10 GiB, 512 for 100 GiB.
+size_mib=$(($(stat -c %s "$build_disk_image") / 1048576))
+takes_less_than $((size_mib / 16)) || die "the new builds filesystem takes $(image_mib) MiB of the disk, of $size_mib"
+echo "The new builds filesystem takes $(image_mib) MiB of the disk, of $size_mib."
 
 image=$(sed -n 's/^ *image: \(registry:[^ ]*\)$/\1/p' deploy/control-plane/compose.yml)
 [[ -n $image ]] || die 'compose.yml names no registry'

@@ -67,8 +67,9 @@ func (g Guard) Build(ctx context.Context, request buildkit.Request, line func(st
 		return digest, err
 	}
 	line("The build was stopped: this server's disk was running out, and its applications and databases come first. Free some space on it, then deploy again.")
-	// What the build wrote goes now, not at the next build: the applications need the room.
-	_ = g.clear(ctx)
+	// What the build wrote goes now, not at the next build: the applications need the room, and
+	// stopping the build may have taken what was left of its time.
+	_ = g.clear(context.WithoutCancel(ctx))
 	return "", ErrNoRoom
 }
 

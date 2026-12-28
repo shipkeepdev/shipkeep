@@ -30,6 +30,8 @@ type server struct {
 	gives    time.Duration
 	pruneErr error
 	buildErr error
+	// stopped is called while a build that is told to stop does so.
+	stopped func()
 }
 
 func (s *server) measure() (Use, error) {
@@ -46,6 +48,9 @@ func (s *server) Build(ctx context.Context, _ buildkit.Request, line func(string
 	for range s.lasts / time.Second {
 		select {
 		case <-ctx.Done():
+			if s.stopped != nil {
+				s.stopped()
+			}
 			return "", fmt.Errorf("solve: %w", ctx.Err())
 		case <-time.After(time.Second):
 		}
@@ -60,6 +65,9 @@ func (s *server) Build(ctx context.Context, _ buildkit.Request, line func(string
 func (s *server) Prune(ctx context.Context) error {
 	if _, bounded := ctx.Deadline(); !bounded {
 		return errors.New("the removal of the cache has no limit")
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -129,6 +137,23 @@ func TestABuildThatFillsTheDiskIsStopped(t *testing.T) {
 		digest, output, err := s.build(t.Context())
 		if !errors.Is(err, ErrNoRoom) || digest != "" || s.prunes != 1 || !strings.Contains(output, "The build was stopped") {
 			t.Fatalf("%q, %v, %d prunes:\n%s", digest, err, s.prunes, output)
+		}
+		time.Sleep(time.Second)
+		synctest.Wait()
+		if use, _ := s.measure(); use.Free != 5*gib {
+			t.Fatalf("%d bytes free after the build", use.Free)
+		}
+	})
+}
+
+// Stopping a build may take what was left of its time: what it wrote goes all the same.
+func TestWhatAStoppedBuildWroteGoesAfterItsTime(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		s := &server{use: Use{Size: 10 * gib, Total: 40 * gib, Free: 5 * gib}, lasts: time.Hour, writes: gib / 2, frees: 10 * gib, stopped: cancel}
+		if _, _, err := s.build(ctx); !errors.Is(err, ErrNoRoom) || s.prunes != 1 {
+			t.Fatalf("%v, %d prunes", err, s.prunes)
 		}
 		time.Sleep(time.Second)
 		synctest.Wait()

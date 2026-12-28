@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -301,6 +302,23 @@ func TestABuildStartsFromAnEmptyWorkDirectory(t *testing.T) {
 	// A missing directory is an empty one: the build goes on and Railpack's step makes it.
 	if _, err := (Client{Address: "unix:///nonexistent/buildkitd.sock", WorkDir: filepath.Join(root, "missing"), CacheSecret: []byte(strings.Repeat("k", 32))}).Build(ctx, testRequest(Dockerfile), func(string) {}); err == nil || strings.Contains(err.Error(), "build directory") {
 		t.Fatalf("a missing work directory: %v", err)
+	}
+}
+
+// The copy a cut Railpack build left takes the builds' disk too, and only the next build that starts
+// would remove it: a disk too full to start one would stay so.
+func TestPruneRemovesWhatACutBuildLeft(t *testing.T) {
+	work := filepath.Join(t.TempDir(), "builds")
+	if err := os.MkdirAll(filepath.Join(work, "railpack-123", "src"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	if err := (Client{Address: "unix:///nonexistent/buildkitd.sock", WorkDir: work}).Prune(ctx); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("without a daemon: %v", err)
+	}
+	if entries, err := os.ReadDir(work); err != nil || len(entries) != 0 {
+		t.Fatalf("left in the work directory: %v, %v", entries, err)
 	}
 }
 

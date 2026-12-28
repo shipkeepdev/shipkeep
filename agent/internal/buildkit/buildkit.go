@@ -157,9 +157,15 @@ func (c Client) Build(ctx context.Context, request Request, line func(string)) (
 	return digest, nil
 }
 
-// Prune removes everything the daemon keeps between builds: layers, sources and cache mounts. What a
-// running build uses stays.
+// Prune removes everything the daemon keeps between builds: layers, sources and cache mounts, and
+// first what a cut build left in WorkDir. Between two builds only: it would take the files of one
+// that runs.
 func (c Client) Prune(ctx context.Context) error {
+	if c.WorkDir != "" {
+		if err := emptyDir(c.WorkDir); err != nil {
+			return fmt.Errorf("clear the build directory: %w", err)
+		}
+	}
 	daemon, err := client.New(ctx, c.Address)
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrUnavailable, err)
