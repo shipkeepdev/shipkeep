@@ -32,7 +32,7 @@ import { type OrganizationAllowance, WorkspaceApi } from './workspace-api';
       <div class="page-head">
         <div class="min-w-0">
           <h1 class="page-title">{{ 'New organization' | t }}</h1>
-          <div class="page-sub">
+          <div class="page-sub max-w-[560px]">
             {{
               'It owns its servers, projects and members. To join one that exists, ask one of its administrators to add your account.'
                 | t

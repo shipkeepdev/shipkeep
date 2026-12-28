@@ -18,6 +18,7 @@ import { PageCrumbs } from '../dashboard/page-crumbs';
 import { IdentityRequestError } from '../identity/identity-api';
 import { Icon } from '../shell/icon';
 import { type IconName } from '../shell/icons';
+import { CurrentInSight } from '../ui/current-in-sight';
 import { I18n, LocalDate, T } from '../ui/i18n';
 import { Notice } from '../ui/notice';
 
@@ -68,6 +69,7 @@ const COLUMNS =
   imports: [
     ApplicationDomainEditor,
     ControlPlaneUpgrades,
+    CurrentInSight,
     Icon,
     LocalDate,
     NgTemplateOutlet,
@@ -150,6 +152,7 @@ const COLUMNS =
             <div class="grid items-start gap-7 md:grid-cols-[210px_minmax(0,1fr)]">
               <nav
                 class="flex flex-col gap-0.5 max-md:flex-row max-md:overflow-x-auto md:sticky md:top-3"
+                [skCurrentInSight]="current()"
                 [attr.aria-label]="'Server' | t"
               >
                 @for (x of sections; track x.k) {

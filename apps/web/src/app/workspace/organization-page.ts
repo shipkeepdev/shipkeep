@@ -1,10 +1,8 @@
 import {
-  afterRenderEffect,
   ChangeDetectionStrategy,
   Component,
   computed,
   effect,
-  ElementRef,
   inject,
   input,
   signal,
@@ -18,6 +16,7 @@ import { organizationSuspendedText } from '../identity/suspension';
 import { Icon } from '../shell/icon';
 import { type IconName } from '../shell/icons';
 import { ShellContext } from '../shell/shell-context';
+import { CurrentInSight } from '../ui/current-in-sight';
 import { I18n, T } from '../ui/i18n';
 import { OrganizationDanger } from './organization-danger';
 import { OrganizationSettings } from './organization-settings';
@@ -40,6 +39,7 @@ const SECTIONS: readonly OrgSection[] = [
 @Component({
   selector: 'sk-organization-page',
   imports: [
+    CurrentInSight,
     Icon,
     OrganizationDanger,
     OrganizationSettings,
@@ -71,6 +71,7 @@ const SECTIONS: readonly OrgSection[] = [
       <div class="grid items-start gap-7 md:grid-cols-[210px_minmax(0,1fr)]">
         <nav
           class="flex flex-col gap-0.5 max-md:flex-row max-md:overflow-x-auto md:sticky md:top-3"
+          [skCurrentInSight]="section()"
           [attr.aria-label]="'Organization' | t"
         >
           @for (x of sections; track x.k) {
@@ -112,7 +113,6 @@ const SECTIONS: readonly OrgSection[] = [
 })
 export class OrganizationPage {
   private readonly api = inject(WorkspaceApi);
-  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   protected readonly shell = inject(ShellContext);
   private readonly i18n = inject(I18n);
   /** "Organization · 1 member · 3 projects", each count with the form its language gives it. */
@@ -145,16 +145,6 @@ export class OrganizationPage {
   constructor() {
     effect(() => {
       void this.load(this.organizationId());
-    });
-    // On a phone the sections scroll sideways: the current one must not stay cut off.
-    afterRenderEffect(() => {
-      this.section();
-      const current = this.host.nativeElement.querySelector<HTMLElement>(
-        'nav [aria-current="page"]',
-      );
-      // Not every environment that renders this page can scroll (the unit tests cannot).
-      if (typeof current?.scrollIntoView === 'function')
-        current.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     });
   }
 

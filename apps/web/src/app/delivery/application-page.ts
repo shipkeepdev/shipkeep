@@ -25,6 +25,7 @@ import {
 import { PageCrumbs } from '../dashboard/page-crumbs';
 import { Icon } from '../shell/icon';
 import { Brand } from '../ui/brand';
+import { CurrentInSight } from '../ui/current-in-sight';
 import { Count, I18n, T } from '../ui/i18n';
 import { WorkspaceApi, type Environment } from '../workspace/workspace-api';
 
@@ -126,6 +127,7 @@ const IDLE_POLL_MS = 60_000;
     ConfigForms,
     ConfigurationEditor,
     Count,
+    CurrentInSight,
     Icon,
     MetricChart,
     PendingConfig,
@@ -304,6 +306,7 @@ const IDLE_POLL_MS = 60_000;
         >
           <nav
             class="flex flex-col gap-0.5 max-md:flex-row max-md:overflow-x-auto md:sticky md:top-3"
+            [skCurrentInSight]="section()"
             [attr.aria-label]="'Configuration' | t"
           >
             @for (x of menu; track x.k) {

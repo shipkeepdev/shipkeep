@@ -1719,7 +1719,6 @@ export const FR: Readonly<Record<string, string>> = {
   'Signing out…': 'Déconnexion…',
   Size: 'Taille',
   'Skip to content': 'Aller au contenu',
-  Slug: 'Slug',
   Source: 'Source',
   Spread: 'Répartition',
   'stale lease epoch': 'le serveur a changé de bail entre-temps',

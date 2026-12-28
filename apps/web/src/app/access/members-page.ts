@@ -70,7 +70,8 @@ function arrivedWith(router: Router): string | null {
         <div class="alert" role="alert">{{ problem | t }}</div>
       }
 
-      <div class="card overflow-x-auto">
+      <!-- "relative" keeps the hidden labels of its buttons inside it: they made a phone's page scroll sideways. -->
+      <div class="card relative overflow-x-auto">
         <div class="min-w-[720px]">
           <div
             [class]="
@@ -107,12 +108,18 @@ function arrivedWith(router: Router): string | null {
                   </div>
                   <span class="text-[12.5px] text-fg2">{{ roleLabel(member.orgRole) | t }}</span>
                   <div class="flex flex-wrap gap-1.5">
-                    @for (p of projectsOf(member); track p) {
+                    @if (member.orgRole === 'member') {
+                      @for (p of projectsOf(member); track p) {
+                        <span class="rounded-md bg-chip px-2 py-[3px] text-[11px] text-fg3">{{
+                          p
+                        }}</span>
+                      } @empty {
+                        <span class="text-[12px] text-dim">—</span>
+                      }
+                    } @else {
                       <span class="rounded-md bg-chip px-2 py-[3px] text-[11px] text-fg3">{{
-                        p
+                        'All projects' | t
                       }}</span>
-                    } @empty {
-                      <span class="text-[12px] text-dim">—</span>
                     }
                   </div>
                   <span
@@ -344,7 +351,6 @@ export class MembersPage {
   }
 
   protected projectsOf(member: Member): readonly string[] {
-    if (member.orgRole !== 'member') return ['All projects'];
     return this.shell
       .projects()
       .filter((project) =>

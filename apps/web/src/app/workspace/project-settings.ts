@@ -39,7 +39,7 @@ const settingsForm = () =>
           <input id="project-settings-name" formControlName="name" maxlength="80" />
         </div>
         <div>
-          <label for="project-settings-slug">{{ 'Slug' | t }}</label>
+          <label for="project-settings-slug">{{ 'Identifier' | t }}</label>
           <input
             id="project-settings-slug"
             formControlName="slug"

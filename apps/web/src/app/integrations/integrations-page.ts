@@ -4,6 +4,7 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 
 import { Icon } from '../shell/icon';
 import { type IconName } from '../shell/icons';
+import { CurrentInSight } from '../ui/current-in-sight';
 import { T } from '../ui/i18n';
 
 import { BackupTargets } from './backup-targets';
@@ -22,7 +23,7 @@ const SECTIONS: readonly { readonly k: string; readonly label: string; readonly 
  */
 @Component({
   selector: 'sk-integrations-page',
-  imports: [BackupTargets, GithubSection, Icon, RouterLink, T],
+  imports: [BackupTargets, CurrentInSight, GithubSection, Icon, RouterLink, T],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="flex flex-col gap-[18px]">
@@ -37,6 +38,7 @@ const SECTIONS: readonly { readonly k: string; readonly label: string; readonly 
       <div class="grid items-start gap-7 md:grid-cols-[210px_minmax(0,1fr)]">
         <nav
           class="flex flex-col gap-0.5 max-md:flex-row max-md:overflow-x-auto md:sticky md:top-3"
+          [skCurrentInSight]="section()"
           [attr.aria-label]="'Integrations' | t"
         >
           @for (x of sections; track x.k) {
