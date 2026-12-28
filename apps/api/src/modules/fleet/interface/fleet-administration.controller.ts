@@ -49,6 +49,7 @@ import {
   nodeReadoptionDto,
   ReadoptNodeDto,
   RemoveNodeDto,
+  RenameNodeDto,
   SetNodePublicAddressesDto,
   StartAgentUpgradeDto,
   StartControlPlaneUpgradeDto,
@@ -245,6 +246,34 @@ export class FleetAdministrationController {
       path.nodeId,
       new Secret(body.confirmation),
       body.volumes,
+    );
+  }
+
+  /** Gives the node another name. Nothing on the server changes. */
+  @Post(':organizationId/nodes/:nodeId/name')
+  @HttpCode(200)
+  @RequireTenant('node.manage', 'organization')
+  @AllowApiToken('node.manage')
+  @IdentityAttemptLimit('api')
+  @ApiHeader({ name: 'Origin', required: false, description: 'Required for session requests.' })
+  @ApiHeader({
+    name: 'X-Shipkeep-CSRF',
+    required: false,
+    description: 'Required for session requests.',
+  })
+  @ApiOkResponse({ type: NodeDto })
+  async renameNode(
+    @Req() request: IdentityRequest,
+    @Param() path: NodePathDto,
+    @Body() body: RenameNodeDto,
+  ): Promise<NodeDto> {
+    return nodeDto(
+      await this.fleet.renameNode(
+        resourceContext(request),
+        path.organizationId,
+        path.nodeId,
+        body.name,
+      ),
     );
   }
 

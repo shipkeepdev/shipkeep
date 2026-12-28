@@ -901,6 +901,11 @@ export const FR: Readonly<Record<string, string>> = {
   'Each server lists its own under Resources': 'Chaque serveur liste les siens dans Ressources',
   Edit: 'Modifiez',
   'Edit shipkeep.yml': 'Modifier shipkeep.yml',
+  'Change the name of {name}': 'Modifier le nom de {name}',
+  'The name shown in Shipkeep. Nothing changes on the server: its applications keep running.':
+    'Le nom affiché dans Shipkeep. Rien ne change sur le serveur : ses applications continuent de tourner.',
+  'Someone else changed this name meanwhile. Reload the page to see it.':
+    "Quelqu'un d'autre a modifié ce nom entre-temps. Rechargez la page pour le voir.",
   'Edit the public addresses of {name}': 'Modifier les adresses publiques de {name}',
   Email: 'E-mail',
   'Email invitations are not built yet. For now, add people who already have an account, under Members & access.':
@@ -3530,7 +3535,8 @@ export const FR: Readonly<Record<string, string>> = {
   'Six letters. It proves that this server is yours.':
     'Six lettres. Il prouve que ce serveur est le vôtre.',
   'Name in Shipkeep': 'Nom dans Shipkeep',
-  'Lowercase letters, digits and hyphens.': 'Minuscules, chiffres et tirets.',
+  'Lowercase letters, digits and hyphens. You can change it later.':
+    'Minuscules, chiffres et tirets. Vous pourrez le changer plus tard.',
   'The one your visitors reach.': 'Celle que vos visiteurs atteignent.',
   'This server will receive your applications and their secrets.':
     'Ce serveur recevra vos applications et leurs secrets.',

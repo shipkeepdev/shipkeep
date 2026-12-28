@@ -2072,6 +2072,82 @@
         ]
       }
     },
+    "/api/v1/organizations/{organizationId}/nodes/{nodeId}/name": {
+      "post": {
+        "operationId": "renameNode",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "nodeId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Shipkeep-CSRF",
+            "in": "header",
+            "description": "Required for session requests.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "description": "Required for session requests.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenameNodeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NodeDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
     "/api/v1/organizations/{organizationId}/nodes/{nodeId}/public-addresses": {
       "post": {
         "operationId": "setNodePublicAddresses",
@@ -13820,20 +13896,19 @@
           "confirmation"
         ]
       },
-      "SetNodePublicAddressesDto": {
+      "RenameNodeDto": {
         "type": "object",
         "properties": {
-          "publicAddresses": {
-            "maxItems": 8,
-            "description": "The public IPv4 and IPv6 addresses of the node, replacing the current list. Each must be a bare, globally routable address; duplicates are merged and values stored canonical. An empty list clears them.",
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
+          "name": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 40,
+            "example": "web-1",
+            "description": "Lowercase letters, digits and hyphens, a letter first and no hyphen last. No other server of the organization has it."
           }
         },
         "required": [
-          "publicAddresses"
+          "name"
         ]
       },
       "NodeDto": {
@@ -13908,6 +13983,22 @@
           "leaseEpoch",
           "createdAt",
           "lastHeartbeatAt"
+        ]
+      },
+      "SetNodePublicAddressesDto": {
+        "type": "object",
+        "properties": {
+          "publicAddresses": {
+            "maxItems": 8,
+            "description": "The public IPv4 and IPv6 addresses of the node, replacing the current list. Each must be a bare, globally routable address; duplicates are merged and values stored canonical. An empty list clears them.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "publicAddresses"
         ]
       },
       "SuggestedAddressesDto": {

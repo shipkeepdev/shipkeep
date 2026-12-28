@@ -232,6 +232,15 @@ export class FleetApi extends WorkspaceApi {
       }),
     );
   }
+  /** Gives a server another name: nothing on it changes. */
+  renameNode(organizationId: string, nodeId: string, name: string): Promise<FleetNode> {
+    return this.required(() =>
+      this.client.POST('/api/v1/organizations/{organizationId}/nodes/{nodeId}/name', {
+        body: { name },
+        params: { path: { organizationId, nodeId }, header: this.browser() },
+      }),
+    );
+  }
   /** Replaces the addresses the domain check compares DNS answers with (PLAN M3.6b1). */
   setPublicAddresses(
     organizationId: string,

@@ -70,6 +70,19 @@ export class RemoveNodeDto {
   @Matches(UUID, { each: true })
   volumes?: string[];
 }
+export class RenameNodeDto {
+  @ApiProperty({
+    minLength: 3,
+    maxLength: 40,
+    example: 'web-1',
+    description:
+      'Lowercase letters, digits and hyphens, a letter first and no hyphen last. No other server ' +
+      'of the organization has it.',
+  })
+  @IsString()
+  @MaxLength(40)
+  name!: string;
+}
 export class SetNodePublicAddressesDto {
   @ApiProperty({
     type: [String],

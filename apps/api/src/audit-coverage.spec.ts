@@ -94,6 +94,7 @@ const AUDITED: Readonly<Record<string, readonly string[]>> = {
   'POST /organizations/:organizationId/nodes/:nodeId/application-domain': [
     'fleet.node.application_domain_changed',
   ],
+  'POST /organizations/:organizationId/nodes/:nodeId/name': ['fleet.node.renamed'],
   'POST /organizations/:organizationId/nodes/:nodeId/public-addresses': [
     'fleet.node.public_addresses_changed',
   ],

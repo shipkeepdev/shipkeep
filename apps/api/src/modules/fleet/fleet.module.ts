@@ -17,6 +17,7 @@ import { PrismaExecSessionClosingLock } from './infrastructure/prisma-exec-sessi
 import { FleetAdministration } from './application/fleet-administration';
 import { NodeConnections } from './application/node-connections';
 import { NodeDomains } from './application/node-domains';
+import { NodeNames } from './application/node-names';
 import { WEB_PORT_PROBE, WebReach } from './application/web-reach';
 import { NodeConfirmationTarget } from './application/node-confirmation-target';
 import { FleetAdministrationController } from './interface/fleet-administration.controller';
@@ -136,6 +137,7 @@ import { LegalModule } from '../legal/legal.module';
     { provide: INSTALLER_SOURCE, useClass: BuiltInstaller },
     NodeConnections,
     NodeDomains,
+    NodeNames,
     WebReach,
     { provide: WEB_PORT_PROBE, useClass: TcpWebPortProbe },
     { provide: DOMAIN_RESOLVER, useClass: DnsDomainResolver },

@@ -330,6 +330,29 @@ describe('deploying a repository in Chromium', () => {
     expect(problems).toEqual([]);
   });
 
+  it('gives a server another name from its page', async () => {
+    const rename = async (from: string, to: string) => {
+      await owner.getByRole('button', { name: `Change the name of ${from}`, exact: true }).click();
+      await owner.locator('#server-name:focus').fill(to);
+      await owner.keyboard.press('Enter');
+    };
+    await owner.goto(`/orgs/${organizationId}/servers/${nodeId}`);
+    await rename('edge-1', 'Prod 1');
+    await owner.getByText('Name it with 3 to 40 lowercase letters', { exact: false }).waitFor();
+    await fits();
+    await accessible(owner);
+    await owner.locator('#server-name').fill('prod-1');
+    await owner.getByRole('button', { name: 'Save', exact: true }).click();
+    await owner.getByRole('heading', { level: 1, name: 'prod-1', exact: true }).waitFor();
+    await owner.goto(`/orgs/${organizationId}/servers`);
+    await owner.getByText('prod-1', { exact: true }).first().waitFor();
+    // Its name is free again: it takes it back, for what follows.
+    await owner.goto(`/orgs/${organizationId}/servers/${nodeId}`);
+    await rename('prod-1', 'edge-1');
+    await owner.getByRole('heading', { level: 1, name: 'edge-1', exact: true }).waitFor();
+    expect(problems).toEqual([]);
+  });
+
   it('gives a server a domain for its applications, once its record is checked', async () => {
     await owner.goto(`/orgs/${organizationId}/servers/${nodeId}`);
     await owner

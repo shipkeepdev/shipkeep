@@ -311,6 +311,25 @@ export class MemoryNodeStore implements NodeStore {
     await this.updateFacts(organizationId, id, { ...node.facts, ...facts });
     return true;
   }
+  rename(
+    organizationId: string,
+    id: string,
+    expected: string,
+    name: string,
+  ): Promise<NodeRecord | undefined> {
+    const index = this.nodes.findIndex(
+      (node) =>
+        node.organizationId === organizationId &&
+        node.id === id &&
+        node.status !== 'removed' &&
+        node.name === expected,
+    );
+    const node = this.nodes.at(index);
+    if (index < 0 || !node) return Promise.resolve(undefined);
+    const updated = { ...node, name };
+    this.nodes[index] = updated;
+    return Promise.resolve(updated);
+  }
   setPublicAddresses(
     organizationId: string,
     id: string,

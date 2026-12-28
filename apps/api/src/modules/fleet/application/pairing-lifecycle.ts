@@ -20,13 +20,12 @@ import {
   type ServerPairing,
 } from '../domain/server-pairing';
 
+import { NodeNames } from './node-names';
 import {
   CERTIFICATE_AUTHORITY,
   type CertificateAuthority,
   JOIN_TOKEN_STORE,
   type JoinTokenStore,
-  NODE_STORE,
-  type NodeStore,
   SERVER_PAIRING_STORE,
   type ServerPairingStore,
 } from './ports';
@@ -53,7 +52,7 @@ export interface AcceptedServer {
 export class PairingLifecycle {
   constructor(
     @Inject(SERVER_PAIRING_STORE) private readonly pairings: ServerPairingStore,
-    @Inject(NODE_STORE) private readonly nodes: NodeStore,
+    private readonly names: NodeNames,
     @Inject(JOIN_TOKEN_STORE) private readonly tokens: JoinTokenStore,
     @Inject(CERTIFICATE_AUTHORITY) private readonly ca: CertificateAuthority,
     private readonly quotas: OrganizationQuotas,
@@ -77,7 +76,7 @@ export class PairingLifecycle {
     // One accepted at the last minute still enrolls with the name it was given: its token
     // outlives its hour.
     await this.pairings.deleteOver(organizationId, new Date(now.getTime() - JOIN_TOKEN_TTL_MS));
-    if (orderedName !== null) await this.holdName(organizationId, orderedName, id, now);
+    if (orderedName !== null) await this.names.hold(organizationId, orderedName, now, id);
     await this.pairings.insert({
       id,
       organizationId,
@@ -105,7 +104,7 @@ export class PairingLifecycle {
   ): Promise<AcceptedServer> {
     const { organizationId, pairingId, sourceAddress, facts } = waiting;
     await this.quotas.assertServer(organizationId, false);
-    await this.holdName(organizationId, name, pairingId, now);
+    await this.names.hold(organizationId, name, now, pairingId);
     const expiresAt = new Date(now.getTime() + PAIRING_TTL_MS);
     await this.pairings.confirm({ ...waiting, name, publicAddress }, expiresAt);
     await this.events.publish([
@@ -167,20 +166,5 @@ export class PairingLifecycle {
     if (pairing.state === 'ended' || pairing.expiresAt.getTime() <= now.getTime()) return;
     await this.pairings.end(organizationId, pairingId);
     await this.events.publish([serverPairingEnded({ organizationId, pairingId, reason, actor })]);
-  }
-
-  /** Of two requests at once for one name, one gets it: the names are held until the end. */
-  private async holdName(
-    organizationId: string,
-    name: string,
-    pairingId: string,
-    now: Date,
-  ): Promise<void> {
-    await this.pairings.lockNames(organizationId);
-    if (
-      (await this.nodes.findByName(organizationId, name)) ||
-      (await this.pairings.nameAwaited(organizationId, name, now, pairingId))
-    )
-      throw new ConflictError('node_name_taken', `a node named ${name} already exists`, { name });
   }
 }

@@ -123,6 +123,79 @@ describe('server page (#264)', () => {
     expect(table).not.toContain('Only the first 200 replicas are counted.');
   });
 
+  /** Opens the field of the name, and types into it. */
+  async function typeName(value: string): Promise<HTMLInputElement> {
+    element()
+      .querySelector<HTMLButtonElement>('button[aria-label="Change the name of edge-1"]')
+      ?.click();
+    await harness.fixture.whenStable();
+    const field = element().querySelector<HTMLInputElement>('#server-name');
+    if (!field) throw new Error('no field for the name');
+    expect(field.value).toBe('edge-1');
+    expect(document.activeElement).toBe(field);
+    field.value = value;
+    field.dispatchEvent(new Event('input'));
+    return field;
+  }
+  async function submitName(): Promise<void> {
+    element()
+      .querySelector('sk-server-name-row form')
+      ?.dispatchEvent(new Event('submit', { cancelable: true }));
+    for (let i = 0; i < 4; i++) {
+      await harness.fixture.whenStable();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+  }
+
+  it('gives the server another name, in the place of the one it has', async () => {
+    let sent = 0;
+    routes[`POST ${BASE}/nodes/${NODE}/name`] = () => {
+      sent++;
+      return json({ ...node, name: 'prod-1' });
+    };
+    await open(`/orgs/${ORG}/servers/${NODE}`);
+    await typeName('Prod 1');
+    await submitName();
+    expect(element().textContent).toContain('Name it with 3 to 40 lowercase letters');
+    expect(sent).toBe(0);
+    // The name it has already is nothing to save.
+    element().querySelector<HTMLButtonElement>('sk-server-name-row button[type="button"]')?.click();
+    await harness.fixture.whenStable();
+    await typeName('edge-1');
+    await submitName();
+    expect(sent).toBe(0);
+    await typeName(' prod-1 ');
+    await submitName();
+    expect(sent).toBe(1);
+    expect(element().querySelector('h1')?.textContent).toBe('prod-1');
+    expect(element().querySelector('#server-name')).toBeNull();
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Change the name of prod-1');
+  });
+
+  it('says why a name is refused, and takes another one', async () => {
+    let answer = () => json({ code: 'node_name_taken', status: 409 }, 409);
+    routes[`POST ${BASE}/nodes/${NODE}/name`] = () => answer();
+    await open(`/orgs/${ORG}/servers/${NODE}`);
+    const field = await typeName('web-1');
+    await submitName();
+    expect(element().querySelector('#server-name-error')?.textContent.trim()).toBe(
+      'Another server has this name.',
+    );
+    expect(field.getAttribute('aria-invalid')).toBe('true');
+    answer = () => json({ ...node, name: 'web-2' });
+    field.value = 'web-2';
+    field.dispatchEvent(new Event('input'));
+    await submitName();
+    expect(element().querySelector('h1')?.textContent).toBe('web-2');
+  });
+
+  it('keeps the name of a server that was removed', async () => {
+    routes[`GET ${BASE}/nodes/${NODE}`] = () => json({ ...node, status: 'removed' });
+    await open(`/orgs/${ORG}/servers/${NODE}`);
+    expect(element().querySelector('sk-server-name-row')?.textContent).toContain('edge-1');
+    expect(element().querySelector('sk-server-name-row button')).toBeNull();
+  });
+
   it('sets its public addresses from its own page, not only from the list', async () => {
     routes[`POST ${BASE}/nodes/${NODE}/public-addresses`] = () =>
       json({ ...node, publicAddresses: ['203.0.113.10'] });

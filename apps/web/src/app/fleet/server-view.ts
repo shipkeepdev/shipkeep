@@ -179,7 +179,6 @@ export function serverView(
       },
     ],
     machine: [
-      { label: 'Name', value: node.name, mono: true },
       { label: 'Hostname', value: text('hostname'), mono: true },
       { label: 'Operating system', value: os || null },
       { label: 'Kernel', value: text('kernel_version'), mono: true },

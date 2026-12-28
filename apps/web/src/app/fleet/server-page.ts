@@ -32,6 +32,7 @@ import {
 } from './fleet-api';
 import { NodeMetricsPanel } from './node-metrics';
 import { PublicAddressesEditor } from './public-addresses-editor';
+import { ServerNameRow } from './server-name-row';
 import { ServerReach } from './server-reach';
 import { ServerVolumes } from './server-volumes';
 import { UntrackedContainers } from './untracked-containers';
@@ -69,6 +70,7 @@ const COLUMNS =
     NgTemplateOutlet,
     NodeMetricsPanel,
     PublicAddressesEditor,
+    ServerNameRow,
     ServerReach,
     RouterLink,
     ServerVolumes,
@@ -285,6 +287,13 @@ const COLUMNS =
                       *ngTemplateOutlet="stats; context: { $implicit: v.stats }"
                     ></ng-container>
                     <div class="card px-5 py-1.5">
+                      @if (node(); as n) {
+                        <sk-server-name-row
+                          [organizationId]="organizationId()"
+                          [node]="n"
+                          (saved)="shown($event)"
+                        />
+                      }
                       @for (f of v.machine; track f.label) {
                         <div class="field-row">
                           <div class="field-label">{{ f.label | t }}</div>

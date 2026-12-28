@@ -12,13 +12,14 @@ import {
 } from '../../identity/application/resource-security-context';
 import { TenantAccess } from '../../organizations/application/tenant-access';
 import { runsControlPlane } from '../domain/control-plane-upgrade';
-import { nodePublicAddressesChanged, nodeRemoved } from '../domain/events';
-import { type NodeRecord, observedStatus } from '../domain/node';
+import { nodePublicAddressesChanged, nodeRemoved, nodeRenamed } from '../domain/events';
+import { assertNodeName, type NodeRecord, observedStatus } from '../domain/node';
 import { nodePublicAddresses, samePublicAddresses } from '../domain/node-address';
 import type { ReadoptionRequest } from '../domain/node-readoption';
 import { namesEveryVolume, type NodeVolume, nodeHoldsVolumes } from '../domain/node-volumes';
 
 import { IssueJoinToken, type IssueJoinTokenResult } from './issue-join-token';
+import { NodeNames } from './node-names';
 import { FLEET_TRANSACTION, type FleetTransaction, NODE_STORE, type NodeStore } from './ports';
 import { NodeReadoptions } from './readopt-node';
 
@@ -38,6 +39,7 @@ export class FleetAdministration {
     private readonly confirmations: ConfirmationVerifier,
     private readonly events: DomainEventBus,
     private readonly readoptions: NodeReadoptions,
+    private readonly names: NodeNames,
   ) {}
 
   /**
@@ -138,6 +140,54 @@ export class FleetAdministration {
       );
       return removed;
     });
+  }
+
+  /**
+   * Gives a node another name: needs `node.manage`. Only the control plane knows it, so nothing on
+   * the server changes. The name of a server on its way in is refused as a taken one is. Saving the
+   * same name records nothing.
+   */
+  renameNode(
+    context: SecurityContext,
+    organizationId: string,
+    nodeId: string,
+    name: string,
+    now = new Date(),
+  ): Promise<NodeRecord> {
+    assertNodeName(name);
+    const target = { organizationId };
+    return this.accounts.run(
+      context,
+      async () => {
+        await this.access.require(context.userId, 'node.manage', target);
+        return this.transaction.runTenant(organizationId, async () => {
+          const node = await this.nodes.findById(organizationId, nodeId);
+          if (!node || node.status === 'removed') throw new NotFoundError('resource');
+          if (node.name === name) return node;
+          await this.names.hold(organizationId, name, now);
+          const updated = await this.nodes.rename(organizationId, nodeId, node.name, name);
+          if (!updated) {
+            const current = await this.nodes.findById(organizationId, nodeId);
+            if (!current || current.status === 'removed') throw new NotFoundError('resource');
+            throw new ConflictError(
+              'node_name_changed',
+              'The name of this server changed meanwhile; reload it and retry.',
+            );
+          }
+          await this.events.publish([
+            nodeRenamed({
+              organizationId,
+              nodeId,
+              name,
+              previous: node.name,
+              actor: resourceActor(context),
+            }),
+          ]);
+          return updated;
+        });
+      },
+      { permission: 'node.manage', target },
+    );
   }
 
   /**

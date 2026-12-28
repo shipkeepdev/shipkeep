@@ -218,6 +218,17 @@ export interface NodeStore {
    */
   mergeFacts(organizationId: string, id: string, facts: NodeFacts): Promise<boolean>;
   /**
+   * Run under `runTenant(organizationId)`: compare-and-swap of the name of a node that is not
+   * removed. Returns the updated node, or undefined when the node is gone or its name is no longer
+   * `expected`. Throws `node_name_taken` when another node of the organization has it.
+   */
+  rename(
+    organizationId: string,
+    id: string,
+    expected: string,
+    name: string,
+  ): Promise<NodeRecord | undefined>;
+  /**
    * Run under `runTenant(organizationId)`: compare-and-swap of the declared public addresses of a
    * node that is not removed. Returns the updated node, or undefined when the node is gone or its
    * addresses are no longer `expected`, so concurrent edits never audit a stale previous list.

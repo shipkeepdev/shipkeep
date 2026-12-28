@@ -58,9 +58,7 @@ export class PrismaNodeStore implements NodeStore {
     } catch (error: unknown) {
       // Two enrollments racing for the same name: report the domain conflict, not a 500.
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002')
-        throw new ConflictError('node_name_taken', `a node named ${node.name} already exists`, {
-          name: node.name,
-        });
+        throw nameTaken(node.name);
       throw error;
     }
   }
@@ -297,6 +295,26 @@ export class PrismaNodeStore implements NodeStore {
     return result.count === 1;
   }
 
+  async rename(
+    organizationId: string,
+    id: string,
+    expected: string,
+    name: string,
+  ): Promise<NodeRecord | undefined> {
+    try {
+      const result = await this.database.client.node.updateMany({
+        where: { organizationId, id, status: { not: 'removed' }, name: expected },
+        data: { name },
+      });
+      return result.count === 1 ? await this.findById(organizationId, id) : undefined;
+    } catch (error: unknown) {
+      // An enrollment that took the name meanwhile: it does not hold the names of the organization.
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002')
+        throw nameTaken(name);
+      throw error;
+    }
+  }
+
   async setPublicAddresses(
     organizationId: string,
     id: string,
@@ -369,6 +387,10 @@ export class PrismaNodeStore implements NodeStore {
   async insertCertificate(certificate: NodeCertificateRecord): Promise<void> {
     await this.database.client.nodeCertificate.create({ data: certificate });
   }
+}
+
+function nameTaken(name: string): ConflictError {
+  return new ConflictError('node_name_taken', `a node named ${name} already exists`, { name });
 }
 
 function nodeRecord(row: Node): NodeRecord {

@@ -25,6 +25,7 @@ import { OpenPairings } from './open-pairings';
 import { proofControls, proofErrors, ProofFields, proofOf } from './proof-fields';
 import { Said } from './said';
 import { type BillLine, ServerBill } from './server-bill';
+import { NAME_RULE, nameProblem, SERVER_NAME } from './server-name';
 import {
   freeName,
   modelName,
@@ -118,7 +119,7 @@ const OUTDATED: ReadonlySet<string> = new Set(['provider_sold_out', 'server_pric
               [attr.aria-invalid]="errors().name ? 'true' : null"
             />
             <span id="order-name-hint" class="field-hint mt-0">{{
-              'Lowercase letters, digits and hyphens.' | t
+              'Lowercase letters, digits and hyphens. You can change it later.' | t
             }}</span>
             <p id="order-name-error" class="field-error mt-0" role="alert">
               @if (errors().name; as error) {
@@ -245,7 +246,7 @@ export class ServerChoice {
     type: new FormControl('', { nonNullable: true }),
     name: new FormControl('', {
       nonNullable: true,
-      validators: [required, Validators.pattern(/^[a-z][a-z0-9-]{1,38}[a-z0-9]$/)],
+      validators: [required, Validators.pattern(SERVER_NAME)],
     }),
     key: new FormControl<KeyChoice>(null),
     ...proofControls(),
@@ -407,13 +408,7 @@ export class ServerChoice {
   private complete(): boolean {
     const { name, key } = this.form.controls;
     const errors: Partial<Record<Field, Text>> = {
-      ...(name.invalid
-        ? {
-            name: {
-              t: 'Name it with 3 to 40 lowercase letters, digits and hyphens, a letter first.',
-            },
-          }
-        : {}),
+      ...(name.invalid ? { name: NAME_RULE } : {}),
       ...(key.value === null ? { key: { t: 'Choose the key that opens the server to you.' } } : {}),
       ...proofErrors(this.form.controls, this.shell.mfa()),
     };
@@ -448,9 +443,10 @@ export class ServerChoice {
     // A one-time password serves once, whatever became of the request.
     this.form.controls.totp.reset('', { emitEvent: false });
     const code = this.runner.problemCode() ?? '';
-    if (code === 'node_name_taken') {
+    const named = nameProblem(code);
+    if (named) {
       this.runner.reset();
-      this.errors.set({ name: { t: 'Another server has this name.' } });
+      this.errors.set({ name: named });
       return;
     }
     const refused = refusedText(code, { model: this.model(), place: this.city(), name });

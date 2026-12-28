@@ -369,6 +369,23 @@ export function nodeRemoved(input: {
   });
 }
 
+/** An administrator gave a node another name. */
+export function nodeRenamed(input: {
+  organizationId: string;
+  nodeId: string;
+  name: string;
+  previous: string;
+  actor: Actor;
+}): DomainEvent {
+  return createEvent({
+    type: 'fleet.node.renamed',
+    organizationId: input.organizationId,
+    actor: input.actor,
+    target: { type: 'node', id: input.nodeId },
+    payload: { name: input.name, previous: input.previous },
+  });
+}
+
 /** An administrator replaced a node's declared public addresses (PLAN M3.6b1). */
 export function nodePublicAddressesChanged(input: {
   organizationId: string;

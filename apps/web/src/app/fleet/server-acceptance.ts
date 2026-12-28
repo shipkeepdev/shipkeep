@@ -22,6 +22,7 @@ import { required } from '../workspace/validators';
 
 import { FleetApi, type PairingServer } from './fleet-api';
 import { OpenPairings } from './open-pairings';
+import { NAME_RULE, nameProblem, SERVER_NAME } from './server-name';
 import type { Text } from './server-view';
 
 type Field = 'code' | 'name' | 'address' | 'password' | 'totp';
@@ -30,7 +31,7 @@ type Errors = Partial<Record<Field, Text>>;
 /** What the browser can say of the form before sending it. The API decides on the rest. */
 const INVALID: Readonly<Record<Field, Text>> = {
   code: { t: 'Type the six letters that your terminal shows.' },
-  name: { t: 'Name it with 3 to 40 lowercase letters, digits and hyphens, a letter first.' },
+  name: NAME_RULE,
   address: { t: 'This is not an IP address.' },
   password: { t: 'Type your password.' },
   totp: { t: 'Type the code your app shows.' },
@@ -39,8 +40,8 @@ const INVALID: Readonly<Record<Field, Text>> = {
 /** A refusal that one field explains; undefined for the others. */
 function refusedField(code: string): Errors | undefined {
   if (code === 'pairing_code_invalid') return { code: INVALID.code };
-  if (code === 'node_name_taken') return { name: { t: 'Another server has this name.' } };
-  if (code === 'node_name_invalid') return { name: INVALID.name };
+  const name = nameProblem(code);
+  if (name) return { name };
   if (code.startsWith('node_public_address'))
     return {
       address: {
@@ -141,7 +142,7 @@ function refusedField(code: string): Errors | undefined {
                 [attr.aria-invalid]="errors().name ? 'true' : null"
               />
               <span id="pairing-name-hint" class="field-hint mt-0">{{
-                'Lowercase letters, digits and hyphens.' | t
+                'Lowercase letters, digits and hyphens. You can change it later.' | t
               }}</span>
               <p id="pairing-name-error" class="field-error mt-0" role="alert">
                 @if (errors().name; as error) {
@@ -288,7 +289,7 @@ export class ServerAcceptance {
     }),
     name: new FormControl('', {
       nonNullable: true,
-      validators: [required, Validators.pattern(/^[a-z][a-z0-9-]{1,38}[a-z0-9]$/)],
+      validators: [required, Validators.pattern(SERVER_NAME)],
     }),
     address: new FormControl('', {
       nonNullable: true,
