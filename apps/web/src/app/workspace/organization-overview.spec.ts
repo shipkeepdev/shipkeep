@@ -130,9 +130,8 @@ describe('organization overview', () => {
     expect(section('activity-title')).toContain('deployment.failed');
   });
 
-  it('has a menu that leads to what works, or says in words what is coming', async () => {
-    await open();
-    const pages = [
+  const menu = () =>
+    [
       ...document.querySelectorAll<HTMLAnchorElement>(
         '#dashboard-menu nav:not([aria-label=Projects]) a',
       ),
@@ -140,6 +139,10 @@ describe('organization overview', () => {
       (link) =>
         [link.textContent.replace(/\d+/g, '').trim(), link.getAttribute('href') ?? ''] as const,
     );
+
+  it('has a menu that leads only to what works', async () => {
+    await open();
+    const pages = menu();
     // No server yet: First start comes first, for someone who arrives.
     expect(pages.map(([label]) => label)).toEqual([
       'First start',
@@ -152,26 +155,18 @@ describe('organization overview', () => {
       'Projects',
       'Organization',
       'Integrations',
-      'Observability',
-      'Previews',
-      'Shared variables',
-      'Notifications',
     ]);
-    for (const [label, href] of [...pages, ['New resource', `/orgs/${ORG}/new`]] as const) {
+    for (const [label, href] of pages) {
       await harness.navigateByUrl(href);
       await harness.fixture.whenStable();
       harness.fixture.detectChanges();
       expect(element().querySelector('h1'), label).not.toBeNull();
-      // What is planned is told in words: no number, no table, no chart that nothing measured.
-      const page = element().querySelector('sk-coming-soon-page');
-      expect(!!page, label).toBe(
-        ['Observability', 'Previews', 'Shared variables', 'Notifications'].includes(label),
-      );
-      if (!page) continue;
-      expect(page.textContent, label).toContain('Coming soon');
-      expect(page.textContent, label).not.toMatch(/\d/);
-      expect(page.querySelector('button, table, svg.chart, a'), label).toBeNull();
     }
+    // Once a server and a project are there, what comes first is no longer the first start.
+    routes[`GET ${O}/nodes`] = () => page([node('edge-1', 'ready')]);
+    await harness.navigateByUrl(`/orgs/${ORG}/servers`);
+    await open();
+    expect(menu().map(([label]) => label)).not.toContain('First start');
   });
 
   it('never says that every application runs while one is not live', async () => {
@@ -281,7 +276,7 @@ describe('organization overview', () => {
     await open();
     expect(element().querySelector('.next-step')?.textContent).toContain('No server connected');
     expect(element().querySelector('.next-step a')?.getAttribute('href')).toBe(
-      `/orgs/${ORG}/servers`,
+      `/orgs/${ORG}/servers/new`,
     );
 
     routes[`GET ${O}/nodes`] = () => page([node('edge-1', 'ready'), node('edge-2', 'down')]);
@@ -302,7 +297,7 @@ describe('organization overview', () => {
     expect(servers).toContain('Runs the control plane, no application');
     expect(servers).toContain('Applications need a server of their own.');
     expect(element().querySelector('.next-step a')?.getAttribute('href')).toBe(
-      `/orgs/${ORG}/servers`,
+      `/orgs/${ORG}/servers/new`,
     );
     // Nor is the first server added yet.
     await harness.navigateByUrl(`/orgs/${ORG}/onboarding`);

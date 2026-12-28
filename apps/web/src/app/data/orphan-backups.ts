@@ -37,17 +37,16 @@ const nameOf = ({ databaseName, applicationName, volumeName }: AnyBackup): strin
 
 /**
  * Backups outlive what they copied (ADR 0038, section 8): those of deleted databases, and of deleted
- * volumes of applications, stay listed here until someone deletes them. Nothing shows while there is
- * none.
+ * volumes of applications, stay listed here until someone deletes them.
  */
 @Component({
   selector: 'sk-orphan-backups',
   imports: [BackupHistory, Icon, RestorePanel, T],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { class: 'flex flex-col gap-3 empty:hidden' },
+  host: { class: 'flex flex-col gap-3' },
   template: `
     @if (rows().length || unread()) {
-      <section class="mt-2 flex flex-col gap-3" aria-labelledby="orphans-title">
+      <section class="flex flex-col gap-3" aria-labelledby="orphans-title">
         <div>
           <h2 id="orphans-title" class="sec-title">
             {{
@@ -130,6 +129,17 @@ const nameOf = ({ databaseName, applicationName, volumeName }: AnyBackup): strin
           </div>
         }
       </section>
+    } @else if (reading()) {
+      <p role="status" class="text-[13px] text-mute2">{{ 'Loading…' | t }}</p>
+    } @else {
+      <p
+        class="rounded-2xl border border-dashed border-ctl px-5 py-6 text-[13px] text-pretty text-mute2"
+      >
+        {{
+          'Nothing here. When a database or a volume is deleted, the backups that it leaves in your bucket show here until you delete them.'
+            | t
+        }}
+      </p>
     }
   `,
 })
@@ -141,6 +151,7 @@ export class OrphanBackups {
   readonly organizationId = input.required<string>();
   private readonly left = signal<readonly Left[]>([]);
   protected readonly unread = signal(false);
+  protected readonly reading = signal(true);
   /** The environments that have more of them than one answer lists. */
   protected readonly cut = signal<readonly string[]>([]);
   protected readonly open = signal<string | null>(null);
@@ -173,6 +184,7 @@ export class OrphanBackups {
         this.left.set([]);
         this.cut.set([]);
         this.open.set(null);
+        this.reading.set(true);
         void this.load();
       });
     });
@@ -224,6 +236,8 @@ export class OrphanBackups {
     } catch {
       // A backup left behind must not vanish from view.
       if (load === this.#loads) this.unread.set(true);
+    } finally {
+      if (load === this.#loads) this.reading.set(false);
     }
   }
 }

@@ -15,7 +15,7 @@ type CopyTarget = 'organization' | 'project' | 'environment' | 'export';
   providers: [PrivateClipboard],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <section aria-labelledby="environment-cli-title" class="card mt-2 grid gap-4 p-5">
+    <section aria-labelledby="environment-cli-title" class="card grid gap-4 p-5">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <h2 id="environment-cli-title" class="text-[15px] font-semibold">
           {{ 'Use from the CLI' | t }}

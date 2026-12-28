@@ -21,6 +21,9 @@ import { type AnyBackup, type Backup } from './database-api';
 import { testedState } from './restore-test-view';
 import { isRestorable } from './restore-view';
 
+/** The latest ones are listed; the bars count every backup. */
+const LINES = 100;
+
 /**
  * The backups of a database, as designed: one bar a day for 14 days, then the latest ones
  * (ADR 0038, section 6). One is restored from the end of its line (section 7).
@@ -133,15 +136,13 @@ import { isRestorable } from './restore-view';
                 />
               }
             }
-            @if (restorePanel(); as panel) {
-              @if (restoring() === r.backup.id) {
-                <div class="col-span-full my-1.5 min-w-0">
-                  <ng-container
-                    [ngTemplateOutlet]="panel"
-                    [ngTemplateOutletContext]="{ $implicit: r.backup, close }"
-                  />
-                </div>
-              }
+            @if (restoring() === r.backup.id) {
+              <div class="col-span-full my-1.5 min-w-0">
+                <ng-container
+                  [ngTemplateOutlet]="restorePanel()"
+                  [ngTemplateOutletContext]="{ $implicit: r.backup, close }"
+                />
+              </div>
             }
           </li>
         }
@@ -152,16 +153,13 @@ import { isRestorable } from './restore-view';
 export class BackupHistory<B extends AnyBackup = Backup> {
   protected readonly i18n = inject(I18n);
   readonly backups = input.required<readonly B[]>();
-  /** The lines shown, the latest ones; the bars count every backup. */
-  readonly limit = input<number>(100);
   readonly cancellable = input(false);
   /** Where they are, for someone who may delete them; null for the others. */
   readonly removableIn = input<EnvironmentRef | null>(null);
-  /** What restores one, opened under its line; null when whoever gave the list shows the `chosen`. */
-  readonly restorePanel = input<TemplateRef<{ $implicit: B; close: () => void }> | null>(null);
+  /** What restores one, opened under its line. */
+  readonly restorePanel = input.required<TemplateRef<{ $implicit: B; close: () => void }>>();
   /** No line offers to restore: nothing here could take what it holds. */
   readonly restores = input(true);
-  readonly chosen = output<B>();
   readonly chart = input(true);
   readonly busy = input(false);
   readonly cancelled = output<B>();
@@ -188,7 +186,7 @@ export class BackupHistory<B extends AnyBackup = Backup> {
   });
   protected readonly rows = computed(() =>
     this.backups()
-      .slice(0, this.limit())
+      .slice(0, LINES)
       .map((backup) => {
         // A test says more of a stored backup than its archive does: that it comes back, or not.
         const tested = testedState(backup);
@@ -215,7 +213,6 @@ export class BackupHistory<B extends AnyBackup = Backup> {
   protected restore(backup: B): void {
     this.deleting.set(null);
     this.restoring.set(backup.id);
-    this.chosen.emit(backup);
   }
   protected remove(backup: B): void {
     this.restoring.set(null);

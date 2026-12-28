@@ -85,7 +85,7 @@ shipkeep backup list --database orders-db
 shipkeep backup restore BACKUP_ID --as orders-test
 ```
 
-The backups of a deleted database are at the bottom of the **Databases** page.
+The backups of a deleted database are on the **Databases** page, in the **Deleted** tab.
 
 ## Restore in place
 

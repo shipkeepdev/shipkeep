@@ -147,7 +147,7 @@ If an application cannot be deployed again, the old password stays valid, and th
 
 First remove the database from the `shipkeep.yml` of the applications that use it, and deploy them. Shipkeep refuses to delete a database in use.
 
-Then open **Danger zone** and select **Delete**. The dialog proposes a last backup, then asks for the name of the database. Its data is deleted from the server, and nothing brings it back. Its backups stay in your storage, and you can restore them from the bottom of the **Databases** page.
+Then open **Danger zone** and select **Delete**. The dialog proposes a last backup, then asks for the name of the database. Its data is deleted from the server, and nothing brings it back. Its backups stay in your storage, and you can restore them from the **Deleted** tab of the **Databases** page.
 
 With the CLI: `shipkeep db delete orders-db --confirm orders-db`.
 

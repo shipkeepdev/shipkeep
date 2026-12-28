@@ -51,7 +51,7 @@ describe('backups of volumes in Chromium', () => {
 
   /** An organization with two servers, a backup storage and an application that runs on the first. */
   async function application(page: Page, slug = 'atelier-volumes') {
-    await page.goto('/orgs');
+    await page.goto('/orgs/new');
     await page.locator('#organization-name').fill('Atelier Nord');
     await page.locator('#organization-slug').fill(slug);
     await fillPrivate(page.locator('#organization-password'), FIXTURE_PASSWORD);
@@ -311,7 +311,7 @@ describe('backups of volumes in Chromium', () => {
       await database().runTenant(organizationId, () =>
         database().client.backup.updateMany({ data: { volumeId: null, applicationId: null } }),
       );
-      await page.goto(`/orgs/${organizationId}/databases`);
+      await page.goto(`/orgs/${organizationId}/databases?tab=deleted`);
       await page
         .getByRole('heading', { name: 'Backups of deleted databases and volumes' })
         .waitFor();

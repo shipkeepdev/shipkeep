@@ -72,9 +72,6 @@ import { type Environment, WorkspaceApi } from './workspace-api';
           >
             <sk-icon name="copy" />{{ 'Clone' | t }}
           </button>
-          <button type="button" class="btn" (click)="tab.set('secrets')">
-            <sk-icon name="key" />{{ 'Variables' | t }}
-          </button>
           <a
             class="btn btn-primary"
             [routerLink]="['/orgs', organizationId(), 'new']"
@@ -129,7 +126,9 @@ import { type Environment, WorkspaceApi } from './workspace-api';
         >
           <sk-environment-settings [current]="current" (updated)="environment.set($event)" />
         </div>
-        <sk-environment-cli [environment]="ref()" />
+        <div id="panel-cli" role="tabpanel" aria-labelledby="tab-cli" [hidden]="tab() !== 'cli'">
+          <sk-environment-cli [environment]="ref()" />
+        </div>
       }
     </div>
   `,
@@ -149,6 +148,7 @@ export class EnvironmentPage {
     { id: 'applications', label: 'Resources', icon: 'apps' },
     { id: 'secrets', label: 'Variables and secrets', icon: 'key' },
     { id: 'access', label: 'Members', icon: 'users' },
+    { id: 'cli', label: 'CLI', icon: 'terminal-2' },
     { id: 'settings', label: 'Settings', icon: 'settings' },
   ];
   protected readonly projectName = computed(

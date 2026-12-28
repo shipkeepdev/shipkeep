@@ -69,7 +69,7 @@
           }
           <a
             role="menuitem"
-            routerLink="/orgs"
+            routerLink="/orgs/new"
             class="flex items-center gap-2 rounded-md border-t border-line px-2 py-1.5 text-[12.5px] text-mute hover:bg-hover"
           >
             <sk-icon name="plus" class="text-[14px]" />{{ 'New organization' | t }}
@@ -91,8 +91,7 @@
     @for (
       group of [
         { title: 'Platform', entries: platformEntries() },
-        { title: 'Manage', entries: manageEntries() },
-        { title: 'Coming soon', entries: soon },
+        { title: 'Manage', entries: manage },
       ];
       track group.title
     ) {

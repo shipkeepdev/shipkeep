@@ -738,43 +738,31 @@ describe('the Databases pages (ADR 0038)', () => {
       routes[`GET ${B}`] = () => json({ items: backups });
     });
 
-    it('shows the age of the last one in the list, and those of the database chosen', async () => {
+    it('shows the age of the last one in the list, which leads to those of that database alone', async () => {
       const other = { ...database, id: DATABASE.id.replace(/1$/, '2'), name: 'zz-archives' };
       routes[`GET ${O}/databases`] = () =>
         json({
           items: [placed(database), placed({ ...other, backup: DATABASE.backup })],
           truncated: true,
         });
-      routes[`GET ${E}/databases/${other.id}/backups`] = () => json({ items: [] });
       await open(`/orgs/${ORG}/databases`);
       const cards = [...element().querySelectorAll('ul[aria-label="Databases"] li')];
       expect(cards[0]?.textContent).toMatch(/Last backup\s*8 h ago/);
       expect(cards[1]?.textContent).toMatch(/Last backup\s*not backed up/);
-      expect(text()).toContain('Backups of pg-factures · 14 days');
-      expect(text()).toContain('every day at 02:00 UTC · 14 kept');
-      expect(element().querySelectorAll('ul[aria-label="Backups"] li')).toHaveLength(1);
-      element()
-        .querySelector<HTMLButtonElement>('button[aria-label="Backups of zz-archives"]')
-        ?.click();
-      await settle();
-      expect(text()).toContain('Backups of zz-archives · 14 days');
       expect(text()).toContain('Only the first 200 databases are listed, by name.');
-      expect(text()).toContain('no schedule');
+      // The list reads no database's backups: they are on its page.
       expect(element().querySelector('ul[aria-label="Backups"]')).toBeNull();
+      expect(asked.filter((path) => path.includes('/backups'))).toEqual([]);
+      expect(
+        element().querySelector('a[aria-label="Backups of pg-factures"]')?.getAttribute('href'),
+      ).toBe(`${detail}?section=backups`);
     });
 
-    it('restores the one chosen in the list, in the panel beside it', async () => {
+    it('offers to restore only what can be, and starts over once it was given up', async () => {
       const failed = { ...good, id: 'b4', state: 'failed', sizeBytes: null } as const;
       const gone = { ...good, id: 'b5', destination: { ...good.destination, targetId: null } };
-      const other = { ...database, id: DATABASE.id.replace(/1$/, '2'), name: 'zz-archives' };
       backups = [good, failed, gone];
-      routes[`GET ${O}/databases`] = () =>
-        json({ items: [placed(database), placed(other)], truncated: false });
-      routes[`GET ${E}/databases/${other.id}/backups`] = () => json({ items: [] });
-      await open(`/orgs/${ORG}/databases`);
-      const panel = () =>
-        element().querySelector('[aria-labelledby^=restore-title]')?.textContent ?? '';
-      expect(panel()).toContain('Choose a backup');
+      await open(`${detail}?section=backups`);
       // One that failed holds nothing, and nobody can read a storage that was removed.
       const lines = [...element().querySelectorAll('ul[aria-label="Backups"] li')];
       expect(lines.map((line) => line.textContent.includes('Restore'))).toEqual([
@@ -783,18 +771,14 @@ describe('the Databases pages (ADR 0038)', () => {
         false,
       ]);
       await press('Restore');
-      expect(panel()).toContain('Backup of');
-      expect(button('Create pg-factures-restore')).toBeDefined();
+      expect(element().querySelector('[aria-labelledby^=restore-title]')?.textContent).toContain(
+        'Backup of',
+      );
       // Given up and chosen again at once, before the page is drawn in between.
       button('Cancel')?.click();
       button('Restore')?.click();
       await settle();
       expect(button('Create pg-factures-restore')).toBeDefined();
-      element()
-        .querySelector<HTMLButtonElement>('button[aria-label="Backups of zz-archives"]')
-        ?.click();
-      await settle();
-      expect(panel()).toContain('Choose a backup');
     });
 
     it('restores one under its line, and opens the new database while it is filled', async () => {
@@ -1081,10 +1065,15 @@ describe('the Databases pages (ADR 0038)', () => {
           truncated: true,
         });
       await open(`/orgs/${ORG}/databases`);
+      const section = () => element().querySelector('[aria-labelledby=orphans-title]');
+      // Not among the databases in service: in a tab of their own, read once it is opened.
+      expect(section()).toBeNull();
+      expect(asked).not.toContain(`${E}/backups?deleted=true`);
+      element().querySelector<HTMLButtonElement>('#tab-deleted')?.click();
+      await settle();
       // Asked for apart: those of live databases would fill the list (the API's own test).
       expect(asked).toContain(`${E}/backups?deleted=true`);
       expect(asked).toContain(`${E}/backups?deleted=true&subject=volume`);
-      const section = () => element().querySelector('[aria-labelledby=orphans-title]');
       const rows = [...(section()?.querySelectorAll('li') ?? [])].map((row) =>
         row.textContent.replace(/\s+/g, ' '),
       );
@@ -1110,8 +1099,13 @@ describe('the Databases pages (ADR 0038)', () => {
       expect(button('Create pg-ancienne-restore')).toBeDefined();
       routes[`GET ${E}/backups`] = () => json({}, 503);
       await open(`/orgs/${ORG}/servers`);
-      await open(`/orgs/${ORG}/databases`);
+      await open(`/orgs/${ORG}/databases?tab=deleted`);
       expect(section()?.querySelector('[role=alert]')?.textContent).toContain('could not be read');
+      routes[`GET ${E}/backups`] = () => json({ items: [], truncated: false });
+      await open(`/orgs/${ORG}/servers`);
+      await open(`/orgs/${ORG}/databases?tab=deleted`);
+      expect(section()).toBeNull();
+      expect(element().querySelector('#panel-deleted')?.textContent).toContain('Nothing here.');
     });
 
     it('proposes a backup before a database is deleted, with what outlives it', async () => {
@@ -1190,8 +1184,6 @@ describe('the Databases pages (ADR 0038)', () => {
       expect(text()).toContain('every week, the last test passed just now');
       expect(text()).toContain('encrypted, verified');
       expect(element().querySelector('[role=alert]')).toBeNull();
-      await open(`/orgs/${ORG}/databases`);
-      expect(text()).toContain('encrypted, verified');
     });
 
     it('say in red, in French, that one would not, and why, in the words of the page', async () => {

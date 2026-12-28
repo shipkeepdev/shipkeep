@@ -45,7 +45,7 @@ describe('managed databases in Chromium', () => {
 
   /** An organization with one server, and an environment. Returns where it is. */
   async function organization(page: Page, slug: string) {
-    await page.goto('/orgs');
+    await page.goto('/orgs/new');
     await page.locator('#organization-name').fill('Atelier Nord');
     await page.locator('#organization-slug').fill(slug);
     await fillPrivate(page.locator('#organization-password'), FIXTURE_PASSWORD);
@@ -534,10 +534,14 @@ describe('managed databases in Chromium', () => {
         .click();
       await page.getByRole('button', { name: 'Set a schedule', exact: true }).waitFor();
 
+      // The list leads straight to them.
       await page.goto(`/orgs/${organizationId}/databases`);
-      await page.getByRole('heading', { name: 'Backups of pg-factures · 14 days' }).waitFor();
-      await history.getByRole('listitem').first().waitFor();
+      const backups = page.getByRole('link', { name: 'Backups of pg-factures', exact: true });
+      await backups.waitFor();
       await readable(page);
+      await backups.focus();
+      await page.keyboard.press('Enter');
+      await history.getByRole('listitem').first().waitFor();
     } finally {
       await context.close();
     }
@@ -581,12 +585,15 @@ describe('managed databases in Chromium', () => {
       await page.getByText('No backup yet.', { exact: true }).waitFor();
 
       await page.goto(`/orgs/${scope.organizationId}/databases`);
+      await page.getByRole('tab', { name: 'Deleted', exact: true }).click();
       const orphans = page.getByRole('region', { name: 'Backups of deleted databases' });
       await orphans.getByRole('button', { name: 'Backups of pg-ancienne', exact: true }).focus();
       await page.keyboard.press('Enter');
       await readable(page);
       await erase('pg-ancienne');
       await orphans.waitFor({ state: 'detached' });
+      await page.getByText('Nothing here.', { exact: false }).waitFor();
+      await readable(page);
     } finally {
       await context.close();
     }
@@ -611,7 +618,8 @@ describe('managed databases in Chromium', () => {
 
       await page.goto(`/orgs/${organizationId}/databases`);
       const panel = page.getByRole('region', { name: 'Restoring', exact: true });
-      await panel.getByText('Choose a backup.', { exact: false }).waitFor();
+      await page.getByRole('link', { name: 'Backups of pg-factures', exact: true }).click();
+      await page.getByRole('button', { name: /^Restore the backup of / }).waitFor();
       await enter(page, /^Restore the backup of /);
       // The keyboard goes on in the panel, and comes back when it is given up.
       await expect
@@ -636,7 +644,7 @@ describe('managed databases in Chromium', () => {
       await status.getByText('It is being filled with its backup', { exact: false }).waitFor();
       await readable(page);
 
-      await page.goto(`/orgs/${organizationId}/databases`);
+      await page.goto(`/orgs/${organizationId}/databases?tab=deleted`);
       const orphans = page.getByRole('region', { name: 'Backups of deleted databases' });
       await enter(orphans, 'Backups of pg-ancienne');
       await enter(orphans, /^Restore the backup of /);

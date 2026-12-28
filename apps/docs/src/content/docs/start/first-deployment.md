@@ -103,7 +103,7 @@ Each name becomes an environment variable of the container. A deployment that na
 
 The `shipkeep` CLI does the same from a terminal or a CI job.
 
-1. **Create an API token.** On the environment's page, under **Use from the CLI**, select **Create an API token for this environment**. It opens **API tokens** on your account page, with the environment chosen.
+1. **Create an API token.** On the environment's page, in the **CLI** tab, select **Create an API token for this environment**. It opens **API tokens** on your account page, with the environment chosen.
    - Check the organization, the project and the environment.
    - Tick **Read environments, applications and deployments**, **Change applications and deploy them**, and **Set and remove secrets**.
    - The token is shown once. Copy it and keep it in a password manager.
@@ -120,7 +120,7 @@ The `shipkeep` CLI does the same from a terminal or a CI job.
    ```
 
 4. **Deploy.** The organization, project and environment are given as identifiers.
-   - The environment's page shows them under **Use from the CLI**.
+   - The environment's page shows them in its **CLI** tab.
    - Instead of flags, you can set `SHIPKEEP_ORG`, `SHIPKEEP_PROJECT` and `SHIPKEEP_ENV`: **Copy export command** copies the line that sets all three, to paste in your shell.
 
    ```sh

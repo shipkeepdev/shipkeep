@@ -69,97 +69,89 @@ const MODES: readonly { readonly key: Mode; readonly label: string }[] = [
       <h3 #heading [id]="title" tabindex="-1" class="text-[14px] font-medium outline-none">
         {{ 'Restoring' | t }}
       </h3>
-      @if (backup(); as b) {
-        <p class="text-[13px] leading-[1.55] text-fg3">
-          {{ 'Backup of' | t }} <span class="font-mono text-fg">{{ at() }}</span>
-        </p>
-        @if (database()) {
-          <div class="seg" role="group" [attr.aria-label]="'Where to restore it' | t">
-            @for (m of modes; track m.key) {
-              <button
-                type="button"
-                class="flex-1 text-[12px]!"
-                [attr.aria-pressed]="mode() === m.key"
-                (click)="mode.set(m.key)"
-              >
-                {{ m.label | t }}
-              </button>
-            }
-          </div>
-        }
-        @if (place(); as of) {
-          <sk-restore-in-place
-            [environment]="environment()"
-            [backup]="b"
-            [database]="of"
-            (changed)="changed.emit()"
-            (closed)="close()"
-          />
-        } @else {
-          <form [formGroup]="form" (ngSubmit)="create()" class="flex flex-col gap-3">
-            <p class="text-[12.5px] leading-[1.55] text-pretty text-fg3">
-              {{
-                (b.databaseId
-                  ? 'A new database {name} is created beside it. Nothing is overwritten.'
-                  : 'A new database {name} is created with its data. Nothing is overwritten.'
-                ) | t: { name: name() }
-              }}
-            </p>
-            @if (editing()) {
-              <sk-database-fields
-                [form]="form"
-                [places]="places()"
-                [engine]="b.engine"
-                [versions]="versions()"
-                [kind]="engine()"
-                [minMemoryGib]="minMemoryGib()"
-              />
-            } @else {
-              <p class="text-[12px] leading-[1.55] text-mute2">
-                @for (part of summary(); track $index) {
-                  @if ($index) {
-                    ·
-                  }
-                  <span class="whitespace-nowrap">{{ part }}</span>
-                }
-              </p>
-              <button type="button" class="btn btn-xs self-start" (click)="editing.set(true)">
-                {{ 'Change its name, place or size' | t }}
-              </button>
-            }
-            @if (refusal(); as r) {
-              <sk-database-refusal [refusal]="r" [organizationId]="environment().organizationId" />
-            } @else if (runner.problem(); as problem) {
-              <div class="alert" role="alert">{{ problem | t }}</div>
-            }
-            <div class="flex flex-wrap gap-2.5">
-              <button
-                type="submit"
-                class="btn btn-sm btn-primary"
-                [disabled]="runner.busy() || !!runner.cooldown()"
-              >
-                <span class="max-w-[240px] truncate">{{
-                  (runner.busy()
-                    ? 'Creating…'
-                    : form.controls.name.valid
-                      ? 'Create {name}'
-                      : 'Create the database'
-                  ) | t: { name: name() }
-                }}</span>
-              </button>
-              <button type="button" class="btn btn-sm" [disabled]="runner.busy()" (click)="close()">
-                {{ 'Cancel' | t }}
-              </button>
-            </div>
-          </form>
-        }
+      @let b = backup();
+      <p class="text-[13px] leading-[1.55] text-fg3">
+        {{ 'Backup of' | t }} <span class="font-mono text-fg">{{ at() }}</span>
+      </p>
+      @if (database()) {
+        <div class="seg" role="group" [attr.aria-label]="'Where to restore it' | t">
+          @for (m of modes; track m.key) {
+            <button
+              type="button"
+              class="flex-1 text-[12px]!"
+              [attr.aria-pressed]="mode() === m.key"
+              (click)="mode.set(m.key)"
+            >
+              {{ m.label | t }}
+            </button>
+          }
+        </div>
+      }
+      @if (place(); as of) {
+        <sk-restore-in-place
+          [environment]="environment()"
+          [backup]="b"
+          [database]="of"
+          (changed)="changed.emit()"
+          (closed)="close()"
+        />
       } @else {
-        <p class="text-[13px] leading-[1.55] text-pretty text-mute2">
-          {{
-            'Choose a backup. Restoring to a new database is safe; restoring in place requires confirmation.'
-              | t
-          }}
-        </p>
+        <form [formGroup]="form" (ngSubmit)="create()" class="flex flex-col gap-3">
+          <p class="text-[12.5px] leading-[1.55] text-pretty text-fg3">
+            {{
+              (b.databaseId
+                ? 'A new database {name} is created beside it. Nothing is overwritten.'
+                : 'A new database {name} is created with its data. Nothing is overwritten.'
+              ) | t: { name: name() }
+            }}
+          </p>
+          @if (editing()) {
+            <sk-database-fields
+              [form]="form"
+              [places]="places()"
+              [engine]="b.engine"
+              [versions]="versions()"
+              [kind]="engine()"
+              [minMemoryGib]="minMemoryGib()"
+            />
+          } @else {
+            <p class="text-[12px] leading-[1.55] text-mute2">
+              @for (part of summary(); track $index) {
+                @if ($index) {
+                  ·
+                }
+                <span class="whitespace-nowrap">{{ part }}</span>
+              }
+            </p>
+            <button type="button" class="btn btn-xs self-start" (click)="editing.set(true)">
+              {{ 'Change its name, place or size' | t }}
+            </button>
+          }
+          @if (refusal(); as r) {
+            <sk-database-refusal [refusal]="r" [organizationId]="environment().organizationId" />
+          } @else if (runner.problem(); as problem) {
+            <div class="alert" role="alert">{{ problem | t }}</div>
+          }
+          <div class="flex flex-wrap gap-2.5">
+            <button
+              type="submit"
+              class="btn btn-sm btn-primary"
+              [disabled]="runner.busy() || !!runner.cooldown()"
+            >
+              <span class="max-w-[240px] truncate">{{
+                (runner.busy()
+                  ? 'Creating…'
+                  : form.controls.name.valid
+                    ? 'Create {name}'
+                    : 'Create the database'
+                ) | t: { name: name() }
+              }}</span>
+            </button>
+            <button type="button" class="btn btn-sm" [disabled]="runner.busy()" (click)="close()">
+              {{ 'Cancel' | t }}
+            </button>
+          </div>
+        </form>
       }
     </section>
   `,
@@ -173,8 +165,8 @@ export class RestorePanel {
   protected readonly runner = inject(MutationRunner);
   /** The environment the backup belongs to. */
   readonly environment = input.required<EnvironmentRef>();
-  /** The one chosen; without it, the panel says what it is for. */
-  readonly backup = input.required<Backup | null>();
+  /** The one chosen. */
+  readonly backup = input.required<Backup>();
   /** The one it comes from, whose place it can take; null once that one is deleted. */
   readonly database = input<Database | null>(null);
   readonly closed = output();
@@ -192,7 +184,7 @@ export class RestorePanel {
   /** The engine of the backup as it is offered now; without it, the backup's own version is. */
   private readonly engines = signal<readonly Engine[]>([]);
   protected readonly engine = computed(() =>
-    this.engines().find(({ id }) => id === this.backup()?.engine),
+    this.engines().find(({ id }) => id === this.backup().engine),
   );
   protected readonly minMemoryGib = computed(
     () => (this.engine()?.minMemoryBytes ?? 2 ** 28) / 2 ** 30,
@@ -203,15 +195,15 @@ export class RestorePanel {
   });
   private readonly heading = viewChild.required<ElementRef<HTMLElement>>('heading');
   private readonly fields = viewChild(DatabaseFields);
-  private readonly chosen = computed(() => this.backup()?.id);
+  private readonly chosen = computed(() => this.backup().id);
   /** The button that chose the backup: the focus goes back to it. */
   #opener: Element | null = null;
 
-  protected readonly at = computed(() => shortDate(this.backup()?.createdAt ?? ''));
+  protected readonly at = computed(() => shortDate(this.backup().createdAt));
   protected readonly name = computed(() => this.value().name ?? '');
   /** Its own major, or a later one, unless its engine takes none: an archive does not go back. */
   protected readonly versions = computed(() => {
-    const { major: own = '', engine = '' } = this.backup() ?? {};
+    const { major: own, engine } = this.backup();
     if (restoresSameMajor(engine)) return [own];
     const later = this.engine()
       ?.versions.map(({ major }) => major)
@@ -221,7 +213,6 @@ export class RestorePanel {
   /** Where it goes and with how much, until someone changes it. */
   protected readonly summary = computed(() => {
     const backup = this.backup();
-    if (!backup) return [];
     const { place } = this.value();
     return [
       this.places()?.find(({ key }) => key === place)?.label,
@@ -265,7 +256,7 @@ export class RestorePanel {
   protected async create(): Promise<void> {
     const backup = this.backup();
     this.form.markAllAsTouched();
-    if (!backup || this.form.invalid) {
+    if (this.form.invalid) {
       this.edit();
       return;
     }
@@ -303,12 +294,11 @@ export class RestorePanel {
     afterNextRender(() => this.fields()?.focusName(), { injector: this.injector });
   }
 
-  private start(backup: Backup | null): void {
+  private start(backup: Backup): void {
     this.mode.set('new');
     this.editing.set(false);
     this.refusal.set(null);
     this.runner.reset();
-    if (!backup) return;
     const { projectId, environmentId } = this.environment();
     this.form.reset({
       place: `${projectId}/${environmentId}`,

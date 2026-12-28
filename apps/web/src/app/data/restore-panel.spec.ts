@@ -33,7 +33,7 @@ describe('restoring a backup (ADR 0038, section 7)', () => {
     document.body.replaceChildren();
   });
 
-  async function open(backup: Backup | null = BACKUP, language: 'en' | 'fr' = 'en') {
+  async function open(backup: Backup = BACKUP, language: 'en' | 'fr' = 'en') {
     TestBed.configureTestingModule({
       imports: [RestorePanel],
       providers: [
@@ -104,12 +104,6 @@ describe('restoring a backup (ADR 0038, section 7)', () => {
       text: () => root.textContent.replace(/\s+/g, ' ').trim(),
     };
   }
-
-  it('waits for a backup to be chosen', async () => {
-    const panel = await open(null);
-    expect(panel.text()).toContain('Choose a backup');
-    expect(panel.root.querySelector('button')).toBeNull();
-  });
 
   it('creates a database like the one backed up, beside it, and opens its page', async () => {
     const panel = await open();
@@ -271,10 +265,7 @@ describe('restoring a backup (ADR 0038, section 7)', () => {
   it('starts over with another backup, and gives the focus back once closed', async () => {
     const opener = document.createElement('button');
     document.body.append(opener);
-    const panel = await open(null);
-    opener.focus();
-    panel.fixture.componentRef.setInput('backup', BACKUP);
-    await panel.settle();
+    const panel = await open();
     await panel.press('Change its name, place or size');
     await panel.type('name', 'pg-essai');
     // The list was read again: it is still the one chosen, and what was typed stays.

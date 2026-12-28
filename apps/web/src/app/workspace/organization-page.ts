@@ -18,7 +18,7 @@ import { organizationSuspendedText } from '../identity/suspension';
 import { Icon } from '../shell/icon';
 import { type IconName } from '../shell/icons';
 import { ShellContext } from '../shell/shell-context';
-import { Count, I18n, T } from '../ui/i18n';
+import { I18n, T } from '../ui/i18n';
 import { OrganizationDanger } from './organization-danger';
 import { OrganizationSettings } from './organization-settings';
 import { OrganizationUsage } from './organization-usage';
@@ -33,17 +33,13 @@ interface OrgSection {
 const SECTIONS: readonly OrgSection[] = [
   { k: 'general', label: 'General', icon: 'building' },
   { k: 'usage', label: 'Usage', icon: 'gauge' },
-  { k: 'members', label: 'Members', icon: 'users' },
-  { k: 'invites', label: 'Invitations', icon: 'mail-forward' },
   { k: 'registries', label: 'Registries', icon: 'packages' },
-  { k: 'audit', label: 'Audit log', icon: 'history' },
   { k: 'danger', label: 'Danger zone', icon: 'alert-triangle' },
 ];
-/** 20 Organization: its name and identifier, its usage of quotas, members, and what can end it. */
+/** 20 Organization: its name and identifier, its usage of quotas, and what can end it. */
 @Component({
   selector: 'sk-organization-page',
   imports: [
-    Count,
     Icon,
     OrganizationDanger,
     OrganizationSettings,
@@ -102,44 +98,8 @@ const SECTIONS: readonly OrgSection[] = [
             @case ('usage') {
               <sk-organization-usage [organizationId]="organizationId()" />
             }
-            @case ('members') {
-              <div class="note">
-                <sk-icon name="users" class="text-mute" />
-                <span>{{
-                  shell.members()
-                    | count
-                      : '{n} member. Add people, change roles and see project roles under Members & access.'
-                      : '{n} members. Add people, change roles and see project roles under Members & access.'
-                }}</span>
-              </div>
-              <div>
-                <a class="btn btn-sm" [routerLink]="['/orgs', organizationId(), 'members']">{{
-                  'Open Members & access' | t
-                }}</a>
-              </div>
-            }
-            @case ('invites') {
-              <div class="note note-warn">
-                <sk-icon name="info-circle" class="text-amber" />
-                <span>{{
-                  'Email invitations are not built yet. For now, add people who already have an account, under Members & access.'
-                    | t
-                }}</span>
-              </div>
-            }
             @case ('registries') {
               <sk-registry-credentials [organizationId]="organizationId()" />
-            }
-            @case ('audit') {
-              <div class="note">
-                <sk-icon name="info-circle" class="text-mute" />
-                <span>{{ 'The full journal is on the Audit log screen.' | t }}</span>
-              </div>
-              <div>
-                <a class="btn btn-sm" [routerLink]="['/orgs', organizationId(), 'audit']">{{
-                  'Open the audit log' | t
-                }}</a>
-              </div>
             }
             @case ('danger') {
               <sk-organization-danger [organizationId]="organizationId()" />

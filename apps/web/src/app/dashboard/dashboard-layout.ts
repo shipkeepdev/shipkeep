@@ -91,33 +91,24 @@ export class DashboardLayout {
     { view: 'projects', label: 'Projects', icon: 'folders' },
     { view: 'org', label: 'Organization', icon: 'building' },
     { view: 'integrations', label: 'Integrations', icon: 'plug' },
-    { view: 'onboarding', label: 'First start', icon: 'flag' },
   ];
+  private readonly onboarding: NavEntry = {
+    view: 'onboarding',
+    label: 'First start',
+    icon: 'flag',
+  };
   /**
    * An organization without a server or a project is new to Shipkeep: First start comes first in
-   * the menu until both exist, then goes back to Manage. Only that organization's own lists, read
-   * without error, decide it.
+   * the menu until both exist, then leaves it, for the search. Only that organization's own lists,
+   * read without error, decide it.
    */
   protected readonly starting = computed(() => {
     const id = this.shell.organizationId();
     return id !== null && this.shell.newIn(id) === true;
   });
   protected readonly platformEntries = computed(() =>
-    this.starting()
-      ? [...this.manage.filter((entry) => entry.view === 'onboarding'), ...this.platform]
-      : this.platform,
+    this.starting() ? [this.onboarding, ...this.platform] : this.platform,
   );
-  protected readonly manageEntries = computed(() =>
-    this.starting() ? this.manage.filter((entry) => entry.view !== 'onboarding') : this.manage,
-  );
-  /** Planned, and said so: each page tells in words what it will do. */
-  protected readonly soon: readonly NavEntry[] = [
-    { view: 'obs', label: 'Observability', icon: 'activity' },
-    { view: 'previews', label: 'Previews', icon: 'git-pull-request' },
-    { view: 'sharedvars', label: 'Shared variables', icon: 'variable' },
-    { view: 'notifs', label: 'Notifications', icon: 'bell' },
-  ];
-
   protected readonly organizationId = computed(() => this.shell.organizationId() ?? '');
   protected readonly orgInitials = computed(() => initials(this.shell.organization()?.name ?? ''));
   protected readonly userName = computed(() => {
@@ -139,7 +130,7 @@ export class DashboardLayout {
   protected readonly paletteEntries = computed<readonly PaletteEntry[]>(() => {
     const id = this.organizationId();
     return [
-      ...[...this.platform, ...this.manage].map((entry) => ({
+      ...[...this.platform, ...this.manage, this.onboarding].map((entry) => ({
         label: entry.label,
         icon: entry.icon,
         link: this.link(entry.view),

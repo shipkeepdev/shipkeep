@@ -64,11 +64,21 @@ The dashboard uses the red accent (`rose`, `coral`). The sign-in pages and the l
 - Content that scrolls inside its block, such as a table on a phone, carries `skScrollRegion` (`ui/scroll-region.ts`) with its name: the keyboard reaches it while it scrolls, and it is no tab stop while it fits.
 - Tables are grids; a row that opens something uses a stretched link on its name cell, so the link's name stays short.
 
+## One page, one task
+
+A page holds what someone came to do or to read there, and nothing else.
+
+- **Creating something has its own page** (`servers/new`, `projects/new`, `databases/new`…), opened by a link in the head of the list and left by **Cancel**. Nothing of the list shows on it. Creating leads to the page of what was created.
+- **A list only lists**: what each one is, its state, and a link to its page. No form, no panel about one of them, no chart.
+- **What concerns one thing is on its page**: its charts under **Metrics**, its removal under **Danger zone**, its backups under **Backups**.
+- **Something is shown in one place.** No section, card or button only sends to another page of the menu, and what belongs to the account stays on the profile.
+- What is over (deleted databases) or rarely needed (identifiers for the CLI) goes in a tab, never under the content of every tab.
+
 ## Honesty rules
 
 - Whoever uses Shipkeep sees only what works. A feature that does not exist yet has no entry in the menu, no tab and no button: each comes with its feature.
 - No sample data, anywhere: no invented server, customer, alert or number. The mockup's content stays in the mockup.
-- What is planned may be named. The menu lists it under "Coming soon", and its page (`dashboard/coming-soon-page.ts`) says in words what it will do and what does the job until then.
+- What is planned may be named in words, where someone would look for it. It has no page.
 - Values that come from `shipkeep.yml` are read-only in the settings sections and carry the `shipkeep.yml` tag; they change through the editor.
 
 ## Language
