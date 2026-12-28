@@ -37,6 +37,15 @@ import { DeliveryApi, type EnvironmentRef, type Release } from './delivery-api';
                     class="button button-secondary"
                     type="button"
                     [attr.aria-expanded]="open() === release.id"
+                    [attr.aria-controls]="
+                      open() === release.id ? 'release-changes-' + release.id : null
+                    "
+                    [attr.aria-label]="
+                      (open() === release.id
+                        ? 'Hide changes in release {n}'
+                        : 'Show changes in release {n}'
+                      ) | t: { n: release.number }
+                    "
                     (click)="toggle(release.id)"
                   >
                     {{ (open() === release.id ? 'Hide changes' : 'Show changes') | t }}
@@ -46,14 +55,19 @@ import { DeliveryApi, type EnvironmentRef, type Release } from './delivery-api';
               @if (open() === release.id) {
                 @let lines = changes(index);
                 @if (lines.length) {
-                  <div class="mt-3 rounded-[10px] border border-line pt-2.5">
+                  <div
+                    [id]="'release-changes-' + release.id"
+                    class="mt-3 rounded-[10px] border border-line pt-2.5"
+                  >
                     <sk-diff
                       [lines]="lines"
                       [label]="'Changes in release {n}' | t: { n: release.number }"
                     />
                   </div>
                 } @else {
-                  <p class="mt-3 text-sm text-muted">{{ 'Same configuration.' | t }}</p>
+                  <p [id]="'release-changes-' + release.id" class="mt-3 text-sm text-muted">
+                    {{ 'Same configuration.' | t }}
+                  </p>
                 }
               }
             </li>
