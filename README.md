@@ -206,7 +206,9 @@ To stop, press `Ctrl+C`, then run `pnpm dev:infra:down`. Your data is kept. `pnp
 If something goes wrong:
 
 - **`The datasource.url property is required`:** the `.env` file is missing (step 3).
-- **`decryption failed` at startup:** `deploy/dev/secrets/kek` no longer matches the database. Run `pnpm dev:infra:reset`, which deletes your local data, then `pnpm dev`.
+- **`decryption failed` at startup:** `deploy/dev/secrets/kek` no longer matches the database. Resetting the local services fixes it, but deletes all your local data: the Docker volumes with the database, logs, metrics and registry images. Only reset a local development environment whose data you can lose.
+  - **To keep your local data,** stop before the reset if the local database holds anything you still need. Press `Ctrl+C`, then run `pnpm dev:infra:down`, which stops the services and keeps the volumes. If you still have the key file that matched the database, put it back at `deploy/dev/secrets/kek` and run `pnpm dev` again.
+  - **If you can lose your local data,** run `pnpm dev:infra:reset`, then `pnpm dev`.
 - **`Service Unavailable` when signing up, or no email in the terminal:** check that `.env` has the `SMTP_*` lines from `.env.example`, then restart `pnpm dev`.
 - **A Docker service port is already taken:** set the matching `SHIPKEEP_DEV_*_PORT` in `.env`. For PostgreSQL, also change the port in both database URLs.
 - **Port 3000 or 4200 is already taken:** stop the program using it. The web UI and its proxy to the API expect these two ports.
