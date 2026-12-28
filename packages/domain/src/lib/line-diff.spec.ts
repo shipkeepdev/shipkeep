@@ -53,4 +53,22 @@ describe('the lines of a change', () => {
     expect(diff.filter((line) => line.kind === 'removed')).toHaveLength(3000);
     expect(diff.filter((line) => line.kind === 'added')).toHaveLength(3000);
   });
+
+  it('CRLF and LF produce no changes for identical content', () => {
+    expect(lineDiff('a\r\nb\r\n', 'a\nb\n')).toEqual([]);
+    expect(lineDiff('a\r\nb', 'a\nb')).toEqual([]);
+  });
+
+  it('CRLF and LF with a change show one removal and one addition with no stray \\\\r', () => {
+    expect(lineDiff('a\r\nb\r\n', 'a\nc\n')).toEqual([
+      { kind: 'same', text: 'a' },
+      { kind: 'removed', text: 'b' },
+      { kind: 'added', text: 'c' },
+    ]);
+  });
+
+  it('empty string vs one-line file in both directions', () => {
+    expect(lineDiff('', 'a\n')).toEqual([{ kind: 'added', text: 'a' }]);
+    expect(lineDiff('a\n', '')).toEqual([{ kind: 'removed', text: 'a' }]);
+  });
 });
