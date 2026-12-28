@@ -167,7 +167,13 @@ describe('volume sizes and disks from state reports with PostgreSQL', () => {
     await during({ agent_version: '0.2.0' }, () =>
       fixture.app.get(StateReports).deliver(identity, disk),
     );
-    const measured = { disk_bytes: Number(100n * GIB), disk_free_bytes: Number(40n * GIB) };
+    // A report that names no builds disk says that the server has none.
+    const measured = {
+      disk_bytes: Number(100n * GIB),
+      disk_free_bytes: Number(40n * GIB),
+      build_disk_bytes: 0,
+      build_disk_used_bytes: 0,
+    };
     expect(await facts()).toEqual({ hostname: 'edge-4', agent_version: '0.2.0', ...measured });
 
     // The other way around: the agent says its version while its disk is written.
