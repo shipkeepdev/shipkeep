@@ -275,7 +275,7 @@ describe('server view (#264)', () => {
     expect(disk({ disk_free_bytes: 0 })?.part).toBeUndefined();
     const builds = { build_disk_bytes: 20 * 2 ** 30, build_disk_used_bytes: 3 * 2 ** 30 };
     expect(disk({ disk_free_bytes: 0, ...builds })?.part).toEqual({
-      t: 'Builds take {used} of it, {most} at most.',
+      t: 'Builds: {used}, max {most}',
       values: { used: { bytes: 3 * 2 ** 30 }, most: { bytes: 20 * 2 ** 30 } },
     });
     const unknown = disk({});

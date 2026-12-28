@@ -2443,7 +2443,7 @@ export const FR: Readonly<Record<string, string>> = {
   'None declared': 'Aucune déclarée',
   'suspect after 15 s without one': 'suspect après 15 s sans signal',
   'of {total} · {percent} %': 'sur {total} · {percent} %',
-  'Builds take {used} of it, {most} at most.': 'Les builds en prennent {used}, {most} au plus.',
+  'Builds: {used}, max {most}': 'Builds : {used}, max {most}',
   // Maintenance (#256, ADR 0025)
   Disable: 'Désactiver',
   'Enter maintenance': 'Mettre en maintenance',

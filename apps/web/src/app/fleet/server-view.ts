@@ -175,7 +175,7 @@ export function serverView(
           use === null || builds === null
             ? undefined
             : {
-                t: 'Builds take {used} of it, {most} at most.',
+                t: 'Builds: {used}, max {most}',
                 values: { used: size(number('build_disk_used_bytes') ?? 0), most: size(builds) },
               },
         color: diskHigh ? AMBER : undefined,
