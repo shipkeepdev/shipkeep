@@ -90,6 +90,14 @@ func gibibytes(bytes int64) string {
 	return fmt.Sprintf("%.1f GiB", float64(bytes)/(1<<30))
 }
 
+// usedGibibytes keeps a small positive reading distinct from an empty volume.
+func usedGibibytes(bytes int64) string {
+	if bytes > 0 && gibibytes(bytes) == "0.0 GiB" {
+		return "<0.1 GiB"
+	}
+	return gibibytes(bytes)
+}
+
 func (a *App) volume(ctx context.Context, args []string) error {
 	if len(args) == 0 {
 		return a.volumeUsage()
@@ -150,7 +158,7 @@ func (a *App) volumesList(ctx context.Context, args []string) error {
 	for _, item := range volumes.Items {
 		used := "-"
 		if item.UsedBytes != nil {
-			used = gibibytes(*item.UsedBytes)
+			used = usedGibibytes(*item.UsedBytes)
 		}
 		_, _ = fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", client.Clean(item.Name), item.owner(),
 			client.Clean(item.NodeName), gibibytes(item.SizeBytes), used, item.lastBackup(), item.state(), client.Clean(item.ID))

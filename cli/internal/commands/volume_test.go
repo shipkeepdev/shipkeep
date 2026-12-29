@@ -56,6 +56,39 @@ func TestVolumeListShowsWhoUsesEachAndWhatItHolds(t *testing.T) {
 	}
 }
 
+func TestVolumeListShowsSmallNonzeroUsage(t *testing.T) {
+	t.Parallel()
+	zero, oneMiB, sixtyFourMiB, oneAndHalfGiB := int64(0), int64(1<<20), int64(64<<20), int64(3<<29)
+	h := newHarness(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != base+"/volumes" {
+			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+		}
+		answer(w, http.StatusOK, volumeList{Items: []volume{
+			{ID: volume1, Name: "missing", NodeName: "edge-1", SizeBytes: 5 << 30},
+			{ID: volume1, Name: "empty", NodeName: "edge-1", SizeBytes: 5 << 30, UsedBytes: &zero},
+			{ID: volume1, Name: "small", NodeName: "edge-1", SizeBytes: 5 << 30, UsedBytes: &oneMiB},
+			{ID: volume1, Name: "rounded", NodeName: "edge-1", SizeBytes: 5 << 30, UsedBytes: &sixtyFourMiB},
+			{ID: volume1, Name: "larger", NodeName: "edge-1", SizeBytes: 5 << 30, UsedBytes: &oneAndHalfGiB},
+		}})
+	})
+	if code := h.run(append([]string{"volume", "list"}, targetArgs()...)...); code != 0 {
+		t.Fatalf("exit %d: %s", code, h.err.String())
+	}
+	lines := strings.Split(h.out.String(), "\n")
+	for index, want := range []string{
+		"VOLUME USED BY SERVER SIZE USED LAST BACKUP STATE ID",
+		"missing - edge-1 5.0 GiB - - in use " + volume1,
+		"empty - edge-1 5.0 GiB 0.0 GiB - in use " + volume1,
+		"small - edge-1 5.0 GiB <0.1 GiB - in use " + volume1,
+		"rounded - edge-1 5.0 GiB 0.1 GiB - in use " + volume1,
+		"larger - edge-1 5.0 GiB 1.5 GiB - in use " + volume1,
+	} {
+		if got := strings.Join(strings.Fields(lines[index]), " "); got != want {
+			t.Fatalf("line %d = %q, want %q", index, got, want)
+		}
+	}
+}
+
 func TestVolumeRemoveSpendsAConfirmationAndWaitsForTheServer(t *testing.T) {
 	t.Parallel()
 	const spent = "confirmation-token-fixture"
