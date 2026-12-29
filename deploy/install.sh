@@ -902,6 +902,8 @@ UNIT
     nft --file /etc/shipkeep-egress.nft
   else
     printf "Restarting Docker so that it pulls through the egress proxy and accepts the private network's mark; running containers restart with it.\n"
+    # systemd refuses a fourth start within a minute, as on an installation run again right away.
+    systemctl reset-failed docker 2>/dev/null || true
     systemctl restart docker
   fi
   [[ $(systemctl show --property ControlGroup --value docker.service) == "$slice/docker.service" ]] || fail 'Docker does not run in shipkeep.slice.'

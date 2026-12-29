@@ -803,6 +803,9 @@ done
 # shellcheck disable=SC2016 # as above
 grep -qxF '  if docker_guarded "$slice" && docker_accepts_mark; then' deploy/install.sh || die 'Docker keeps running without the mark'
 grep -q '^  docker_accepts_mark || fail ' deploy/install.sh || die 'the restart is not checked for the mark'
+# systemd counts the starts of the last minute and refuses the fourth: the count is cleared first.
+[[ $(grep -B1 '^ *systemctl restart docker$' deploy/install.sh | head -1) == *'systemctl reset-failed docker'* ]] ||
+  die 'Docker can be refused a start for having started too often'
 # --migrate refreshes the package lists before the first package it installs, as a fresh install
 # does: a server installed long ago may hold stale lists, or none. A refresh that fails goes on,
 # with a message: a server that migrated before this refresh still does.
