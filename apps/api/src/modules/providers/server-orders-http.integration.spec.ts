@@ -304,6 +304,9 @@ describe('ordering a server over HTTP', () => {
       const { organizationId, password } = fixture;
       return app.get(ServerOrders).order(context, organizationId, provider, chosen, password, {});
     };
+    // The provider's answer is not known, so the first order is still on its way when the second
+    // comes, however slow the machine is: once it is answered, another order is allowed.
+    hetzner.answer = 'lost';
     const answers = await Promise.allSettled([buy(), buy()]);
     expect(answers.filter(({ status }) => status === 'fulfilled')).toHaveLength(1);
     expect(answers.find(({ status }) => status === 'rejected')).toMatchObject({
