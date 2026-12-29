@@ -49,6 +49,15 @@
       button.setAttribute('aria-pressed', String(button.value === value));
   };
 
+  // The numbers under the ship lead to the list they count, even followed before it is read.
+  let level = 'all';
+  let follow = () => {};
+  for (const link of document.querySelectorAll('.rail [href="#issues"]'))
+    link.addEventListener('click', () => {
+      level = link.dataset.pick ?? 'all';
+      follow();
+    });
+
   function board(tasks) {
     const chosen = { level: 'all', topic: 'all' };
     let limit = page;
@@ -129,14 +138,12 @@
       render();
       $('results').children[next]?.firstElementChild.focus();
     });
-    // The numbers under the ship lead to the list they count.
-    for (const link of document.querySelectorAll('.rail [href="#issues"]'))
-      link.addEventListener('click', () => {
-        reset();
-        choose('level', $('levels'), link.dataset.pick ?? 'all');
-      });
+    follow = () => {
+      reset();
+      choose('level', $('levels'), level);
+    };
     $('filters').hidden = $('foot').hidden = false;
-    render();
+    follow();
   }
 
   // A container a person, with the numbers of what they shipped.
@@ -184,15 +191,23 @@
     $('leaders').prepend(...authors.map(container));
     const more = data.people - authors.length;
     if (more > 0) $('others').prepend(t(`And ${more} more. `, `Et ${more} de plus. `));
-    $('recent').append(
-      ...changes.map((change) =>
-        row('pull', change.id, change.title, [
-          make('span', 'area', '@' + change.who),
-          make('span', 'level', day(change.date, { day: 'numeric', month: 'short' })),
-        ]),
-      ),
+    const merged = changes.map((change) =>
+      row('pull', change.id, change.title, [
+        make('span', 'area', '@' + change.who),
+        make('span', 'level', day(change.date, { day: 'numeric', month: 'short' })),
+      ]),
     );
-    $('merged').hidden = !changes.length;
+    $('recent').replaceChildren(
+      ...(merged.length
+        ? merged
+        : [
+            make(
+              'li',
+              'wait',
+              t('Nothing merged yet: yours could be the first.', 'Rien pour le moment : à vous.'),
+            ),
+          ]),
+    );
   }
 
   fetch('/api/community', { signal: AbortSignal.timeout(8500) })
@@ -203,12 +218,16 @@
     .then(show)
     .catch(() => {
       for (const id of ['total', 'beginners', 'shipped', 'crew']) $(id).textContent = '–';
-      $('results').replaceChildren(
-        make(
-          'li',
-          'wait',
-          t('The list cannot be read right now.', 'La liste ne peut pas être lue pour le moment.'),
-        ),
-      );
+      for (const id of ['results', 'recent'])
+        $(id).replaceChildren(
+          make(
+            'li',
+            'wait',
+            t(
+              'The list cannot be read right now.',
+              'La liste ne peut pas être lue pour le moment.',
+            ),
+          ),
+        );
     });
 })();

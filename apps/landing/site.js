@@ -44,6 +44,7 @@
   const burger = $('.burger');
   // Everything the open menu covers is inert, so focus cannot leave the menu.
   const covered = [
+    $('.skip'),
     $('#sk-status'),
     ...[...menu.parentElement.children].filter((el) => el !== menu),
   ].filter(Boolean);

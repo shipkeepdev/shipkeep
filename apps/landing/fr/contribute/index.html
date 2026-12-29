@@ -305,8 +305,8 @@
               <div class="sheet mono" lang="en">
                 <p>
                   <span lang="fr"># dans votre fork</span
-                  ><b>git clone https://github.com/&lt;vous&gt;/shipkeep.git</b><b>pnpm install</b
-                  ><b>git switch -c fix/123-short-name</b>
+                  ><b>git clone https://github.com/&lt;vous&gt;/shipkeep.git</b><b>cd shipkeep</b
+                  ><b>pnpm install</b><b>git switch -c fix/123-short-name</b>
                 </p>
                 <p>
                   <span lang="fr"># avant de l’ouvrir</span><b>pnpm lint</b><b>pnpm test</b
@@ -354,13 +354,15 @@
               ></a>
             </p>
           </section>
-          <section class="sec" id="merged" aria-labelledby="merged-t" hidden>
+          <section class="sec" id="merged" aria-labelledby="merged-t">
             <h2 id="merged-t">Dernières fusions</h2>
             <p class="sub">Les pull requests de la communauté, sur les 31 derniers jours.</p>
             <div class="box board">
               <span class="cn tl"></span><span class="cn tr"></span><span class="cn bl"></span
               ><span class="cn br"></span>
-              <ul class="rows" id="recent"></ul>
+              <ul class="rows" id="recent">
+                <li class="wait">Lecture de la liste sur GitHub…</li>
+              </ul>
             </div>
           </section>
         </div>
