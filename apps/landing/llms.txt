@@ -14,6 +14,8 @@ Stack: Go (agent and CLI), TypeScript with NestJS (API) and Angular (web UI), Po
 
 ## Project
 
+- [Contribute](https://shipkeep.dev/contribute) · [Contribuer](https://shipkeep.dev/fr/contribute)
+
 - [Source code on GitHub](https://github.com/shipkeepdev/shipkeep): README, issues and roadmap
 - [Documentation](https://docs.shipkeep.dev/): installation, adding or creating a server, first deployment, deploying from GitHub, databases, backups and restores, volumes, concepts, the `shipkeep.yml` and CLI references
 - [Installation guide](https://docs.shipkeep.dev/start/install/): how to install the prerelease, and what was tested
