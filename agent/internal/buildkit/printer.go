@@ -97,7 +97,7 @@ func (p *printer) lines(vertex digest.Digest, buffer *bytes.Buffer) {
 		text := bytes.TrimRight(buffer.Next(index+1), "\r\n")
 		p.line(fmt.Sprintf("#%d %s", n, text))
 	}
-	if buffer.Len() > maxPending {
+	for buffer.Len() > maxPending {
 		p.line(fmt.Sprintf("#%d %s", n, buffer.Next(maxPending)))
 	}
 }
