@@ -26,11 +26,16 @@ export class PrismaIdentityRetentionStore implements IdentityRetentionStore {
         SELECT id FROM identity_tokens WHERE expires_at < ${expiredBefore} LIMIT ${limit}::integer)`;
   }
 
-  async unconfirmedAccounts(createdBefore: Date, now: Date, limit: number): Promise<string[]> {
+  async unconfirmedAccounts(
+    createdBefore: Date,
+    now: Date,
+    after: string | null,
+    limit: number,
+  ): Promise<string[]> {
     const rows = await this.database.client.user.findMany({
-      where: unconfirmed(createdBefore, now),
+      where: { ...unconfirmed(createdBefore, now), ...(after ? { id: { gt: after } } : {}) },
       select: { id: true },
-      orderBy: { createdAt: 'asc' },
+      orderBy: { id: 'asc' },
       take: limit,
     });
     return rows.map((row) => row.id);

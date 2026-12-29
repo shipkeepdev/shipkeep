@@ -71,7 +71,7 @@ Retention, which the privacy policy announces:
 | An account's own events (no organization)                           | PostgreSQL                                                  | While the account exists                   |
 | An account's ended sessions (address, browser)                      | PostgreSQL                                                  | 90 days after they end                     |
 | Expired verification and reset links                                | PostgreSQL, as hashes                                       | 30 days after they expire                  |
-| Sign-ups whose address nobody confirmed                             | PostgreSQL                                                  | 30 days                                    |
+| Sign-ups never confirmed, in no organization                        | PostgreSQL                                                  | 30 days, or until their last link expires  |
 | Built images                                                        | The registry's volume                                       | While a rollback can reach them (ADR 0030) |
 | Application logs, build and release output                          | VictoriaLogs                                                | 30 days                                    |
 | Metrics                                                             | VictoriaMetrics                                             | 30 days                                    |

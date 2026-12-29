@@ -77,12 +77,22 @@ describe('identity retention against PostgreSQL', () => {
       (row) => row.id,
     );
   const run = () => fixture.app.get(IdentityRetention).run(now);
+  const SYSTEM = { organization_id: null, actor_kind: 'system', actor_id: null, ip: null };
+  const audited = async (action: string) =>
+    (
+      await admin.query<Record<string, unknown>>(
+        `SELECT organization_id, actor_kind, actor_id, ip, target_type, target_id, metadata
+         FROM audit_events WHERE action = $1 ORDER BY id`,
+        [action],
+      )
+    ).rows;
 
   it('deletes the sessions that ended more than 90 days ago, however they ended', async () => {
     const person = await account('active', ago(400));
-    await session(person, { createdAt: ago(99) }); // expired 92 days ago
-    await session(person, { createdAt: ago(95), revokedAt: ago(94) });
-    await session(person, { createdAt: ago(92) }); // idle since 91.5 days, expired 85 days ago
+    // One reason each. A session that nobody uses is only idle long enough after 90.5 days.
+    await session(person, { createdAt: ago(97.2), lastSeenAt: ago(90.3) }); // expired 90.2 days ago
+    await session(person, { createdAt: ago(92), lastSeenAt: ago(90.3), revokedAt: ago(90.2) });
+    await session(person, { createdAt: ago(92) }); // idle for 92 days, expired 85 days ago
     const kept = [
       await session(person, { createdAt: ago(92), lastSeenAt: ago(89) }),
       await session(person, { createdAt: ago(90), revokedAt: ago(89) }),
@@ -91,6 +101,9 @@ describe('identity retention against PostgreSQL', () => {
     expect(await run()).toEqual({ sessions: 3, links: 0, accounts: 0, failed: 0 });
     expect(await ids('user_sessions')).toEqual(kept.sort());
     expect(await ids('users')).toEqual([person]);
+    expect(await audited('identity.ended_sessions_deleted')).toEqual([
+      { ...SYSTEM, target_type: 'control_plane', target_id: 'self', metadata: { count: 3 } },
+    ]);
   });
 
   it('deletes the links that expired more than 30 days ago, used or not', async () => {
@@ -100,6 +113,9 @@ describe('identity retention against PostgreSQL', () => {
     const kept = await link(person, ago(30.5));
     expect(await run()).toMatchObject({ links: 2 });
     expect(await ids('identity_tokens')).toEqual([kept]);
+    expect(await audited('identity.expired_links_deleted')).toEqual([
+      { ...SYSTEM, target_type: 'control_plane', target_id: 'self', metadata: { count: 2 } },
+    ]);
   });
 
   it('deletes a sign-up nobody confirmed for 30 days, with what it had accepted', async () => {
@@ -122,19 +138,42 @@ describe('identity retention against PostgreSQL', () => {
       (await admin.query('SELECT 1 FROM legal_acceptances WHERE user_id = $1', [forgotten]))
         .rowCount,
     ).toBe(0);
-    const events = await admin.query(
-      `SELECT organization_id, actor_kind, actor_id, ip, target_id FROM audit_events
-       WHERE action = 'identity.sign_up_expired'`,
-    );
-    expect(events.rows).toEqual([
-      {
-        organization_id: null,
-        actor_kind: 'system',
-        actor_id: null,
-        ip: null,
-        target_id: forgotten,
-      },
+    expect(await audited('identity.sign_up_expired')).toEqual([
+      { ...SYSTEM, target_type: 'user', target_id: forgotten, metadata: {} },
     ]);
+  });
+
+  it('keeps an account confirmed while its deletion waits for it', async () => {
+    const before = await audited('identity.sign_up_expired');
+    const confirming = await account('pending', ago(31));
+    const other = new Client({ connectionString: fixture.databaseUrl });
+    await other.connect();
+    try {
+      await other.query('BEGIN');
+      await other.query('SELECT id FROM users WHERE id = $1 FOR UPDATE', [confirming]);
+      const running = run();
+      // The account was read as unconfirmed, and its deletion now waits for the lock.
+      await vi.waitFor(
+        async () => {
+          const waiting = await admin.query(
+            `SELECT 1 FROM pg_stat_activity WHERE datname = current_database()
+             AND wait_event_type = 'Lock' AND query LIKE 'SELECT id FROM users%FOR UPDATE'`,
+          );
+          expect(waiting.rowCount).toBe(1);
+        },
+        { timeout: 5000, interval: 20 },
+      );
+      await other.query(
+        "UPDATE users SET status = 'active', email_verified_at = now() WHERE id = $1",
+        [confirming],
+      );
+      await other.query('COMMIT');
+      expect(await running).toEqual({ sessions: 0, links: 0, accounts: 0, failed: 0 });
+    } finally {
+      await other.end();
+    }
+    expect(await ids('users')).toEqual([confirming]);
+    expect(await audited('identity.sign_up_expired')).toEqual(before);
   });
 
   it('runs from its queue, every day', async () => {

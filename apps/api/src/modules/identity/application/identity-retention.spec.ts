@@ -66,6 +66,47 @@ describe('identity retention', () => {
     expect(left).toEqual([]);
   });
 
+  it('audits each batch with its count alone, and nothing when nothing was old', async () => {
+    const left = [1000, 3];
+    await retention({
+      deleteEndedSessions: () => Promise.resolve(left.shift() ?? 0),
+      deleteExpiredLinks: () => Promise.resolve(2),
+    }).run(now);
+    const system = { actor: { kind: 'system' }, target: { type: 'control_plane', id: 'self' } };
+    expect(published).toEqual([
+      expect.objectContaining({
+        type: 'identity.ended_sessions_deleted',
+        payload: { count: 1000 },
+        ...system,
+      }),
+      expect.objectContaining({
+        type: 'identity.ended_sessions_deleted',
+        payload: { count: 3 },
+        ...system,
+      }),
+      expect.objectContaining({
+        type: 'identity.expired_links_deleted',
+        payload: { count: 2 },
+        ...system,
+      }),
+    ]);
+
+    published = [];
+    await retention({}).run(now);
+    expect(published).toEqual([]);
+  });
+
+  it('keeps the audit of the batches done when a later one fails', async () => {
+    let batch = 0;
+    await expect(
+      retention({
+        deleteEndedSessions: () =>
+          ++batch === 1 ? Promise.resolve(1000) : Promise.reject(new Error('database gone')),
+      }).run(now),
+    ).rejects.toThrow('database gone');
+    expect(published.map((event) => event.payload)).toEqual([{ count: 1000 }]);
+  });
+
   it('audits each account deleted with its former id alone', async () => {
     const result = await retention({
       unconfirmedAccounts: () => Promise.resolve(['one', 'confirmed-meanwhile']),
@@ -90,5 +131,20 @@ describe('identity retention', () => {
     }).run(now);
     expect(result).toMatchObject({ accounts: 1, failed: 1 });
     expect(published.map((event) => event.target.id)).toEqual(['two']);
+  });
+
+  it('reads on past a full page, even one whose accounts all failed', async () => {
+    const all = Array.from({ length: 2001 }, (_, index) => String(index).padStart(4, '0'));
+    const asked: (string | null)[] = [];
+    const result = await retention({
+      unconfirmedAccounts: (_before, _now, after, limit) => {
+        asked.push(after);
+        return Promise.resolve(all.filter((id) => after === null || id > after).slice(0, limit));
+      },
+      deleteUnconfirmedAccount: (id) =>
+        id < '1000' ? Promise.reject(new Error('driver detail')) : Promise.resolve(true),
+    }).run(now);
+    expect(asked).toEqual([null, '0999', '1999']);
+    expect(result).toMatchObject({ accounts: 1001, failed: 1000 });
   });
 });
