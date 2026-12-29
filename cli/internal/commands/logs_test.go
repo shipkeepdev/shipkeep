@@ -230,6 +230,8 @@ func TestLogsRefuseBadInputBeforeAnyRequest(t *testing.T) {
 		"too many lines": {logsArgs("--lines", "501"), 1},
 		"no period":      {logsArgs("--since", "0s"), 1},
 		"a long period":  {logsArgs("--since", "721h"), 1},
+		"long text":      {logsArgs("--text", strings.Repeat("a", 256)+"🚀"), 1},
+		"db long text":   {dbArgs("logs orders-db", "--text", strings.Repeat("a", 256)+"🚀"), 1},
 		"database":       {dbArgs("logs ../orders"), 1},
 	} {
 		h, _, ctx := logsServer(t)
@@ -238,6 +240,53 @@ func TestLogsRefuseBadInputBeforeAnyRequest(t *testing.T) {
 		}
 		if len(h.requests) != 0 {
 			t.Errorf("%s: requests = %v", name, h.requests)
+		}
+	}
+}
+
+func TestLogsTextFilterLimit(t *testing.T) {
+	t.Parallel()
+	boundary := "AbC" + strings.Repeat("x", 252) + "🚀"
+	tooLong := "SecretToken" + strings.Repeat("a", 245) + "🚀"
+	commands := map[string]func(extra ...string) []string{
+		"logs":    logsArgs,
+		"db logs": func(extra ...string) []string { return dbArgs("logs orders-db", extra...) },
+	}
+	for name, buildArgs := range commands {
+		// 257 Unicode code points: rejected before any HTTP request, naming flag and limit without repeating filter.
+		h, _, ctx := logsServer(t)
+		if code := h.app.Run(ctx, buildArgs("--text", tooLong)); code != 1 {
+			t.Fatalf("%s over limit: exit %d, want 1: %s", name, code, h.err)
+		}
+		if len(h.requests) != 0 {
+			t.Fatalf("%s over limit: made requests %v", name, h.requests)
+		}
+		errMsg := h.err.String()
+		if !strings.Contains(errMsg, "--text") || !strings.Contains(errMsg, "256") {
+			t.Fatalf("%s over limit: stderr = %q, want flag --text and limit 256", name, errMsg)
+		}
+		if strings.Contains(errMsg, "SecretToken") || strings.Contains(errMsg, "🚀") {
+			t.Fatalf("%s over limit: stderr repeated filter value: %q", name, errMsg)
+		}
+
+		// 256 Unicode code points (255 ASCII + 🚀): accepted and sent unchanged including case.
+		h, queries, ctx := logsServer(t, logsOf(aLine("2026-12-22T10:00:00.000000000Z", "ok")))
+		if code := h.app.Run(ctx, buildArgs("--text", boundary)); code != 0 {
+			t.Fatalf("%s boundary: exit %d: %s", name, code, h.err)
+		}
+		if got := (*queries)[0].Get("text"); got != boundary {
+			t.Fatalf("%s boundary: query text = %q, want %q", name, got, boundary)
+		}
+
+		// Empty and omitted --text continue working without setting the text query parameter.
+		for label, extra := range map[string][]string{"empty": {"--text", ""}, "omitted": nil} {
+			h, queries, ctx := logsServer(t, logsOf(aLine("2026-12-22T10:00:00.000000000Z", "ok")))
+			if code := h.app.Run(ctx, buildArgs(extra...)); code != 0 {
+				t.Fatalf("%s %s: exit %d: %s", name, label, code, h.err)
+			}
+			if (*queries)[0].Has("text") {
+				t.Fatalf("%s %s: unexpected text query param %q", name, label, (*queries)[0].Get("text"))
+			}
 		}
 	}
 }

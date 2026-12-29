@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/shipkeepdev/shipkeep/cli/internal/client"
 )
@@ -24,6 +25,8 @@ const (
 	clockMargin = time.Minute
 	// logsLimit is the most lines of one answer.
 	logsLimit = 500
+	// maxLogText is the most Unicode code points of a --text filter, matching the API's MAX_LOG_TEXT.
+	maxLogText = 256
 	// largestLogs is the most bytes of one answer: what the control plane itself takes from its log
 	// store. A line holds up to 16 KiB, so a page of them passes what the other routes ever send.
 	largestLogs = 16 << 20
@@ -89,6 +92,9 @@ func (f logsFlags) check() error {
 	}
 	if *f.lines < 1 || *f.lines > logsLimit {
 		return fmt.Errorf("--lines must be between 1 and %d", logsLimit)
+	}
+	if utf8.RuneCountInString(*f.text) > maxLogText {
+		return fmt.Errorf("--text must be %d characters at most", maxLogText)
 	}
 	return nil
 }
