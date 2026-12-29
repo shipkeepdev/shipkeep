@@ -481,8 +481,8 @@ a.step .v .ti{margin-left:5px;font-size:14px;vertical-align:-2px}
 }
 html[data-theme="light"] .tile.hot{animation:none}
 
-/* Small tablets: the star alone, so that the menu stays on one line. */
-@media (min-width:761px) and (max-width:900px){.gh span{display:none}.gh{width:36px;height:36px;padding:0;justify-content:center}}
+/* Small tablets: the star alone, so that the menu stays on one line. The phones' own rule comes later. */
+@media (max-width:900px){.gh span{display:none}.gh{width:36px;height:36px;padding:0;justify-content:center}}
 
 /* Phones */
 @media (max-width:760px){
