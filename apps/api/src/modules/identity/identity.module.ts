@@ -27,6 +27,7 @@ import {
   OPERATOR_NOTICES,
   PASSWORD_HASHER,
 } from './application/identity-ports';
+import { IDENTITY_RETENTION_STORE, IdentityRetention } from './application/identity-retention';
 import { IDENTITY_STORE } from './application/identity-store';
 import { IDENTITY_THROTTLE } from './application/identity-throttle';
 import { OperatorAccountCommands } from './application/operator-account-commands';
@@ -43,10 +44,12 @@ import { MFA_STORE } from './application/mfa-store';
 import { EnvelopeMfaCrypto } from './infrastructure/envelope-mfa-crypto';
 import { PrismaMfaStore } from './infrastructure/prisma-mfa.store';
 import { IdentityMailWorker } from './infrastructure/identity-mail-worker';
+import { IdentityRetentionWorker } from './infrastructure/identity-retention-worker';
 import { hashToken, issueToken, matchesTokenHash } from './infrastructure/identity-secrets';
 import { PasswordHasher } from './infrastructure/password-hasher';
 import { PrivateIdentityReplay } from './infrastructure/private-identity-replay';
 import { IdentityReplayInterceptor } from './interface/identity-replay.interceptor';
+import { PrismaIdentityRetentionStore } from './infrastructure/prisma-identity-retention.store';
 import { PrismaIdentityStore } from './infrastructure/prisma-identity.store';
 import { PrismaIdentityThrottle } from './infrastructure/prisma-identity-throttle';
 import { IDENTITY_DELIVERY, PrivateIdentityMail } from './infrastructure/private-identity-mail';
@@ -90,6 +93,9 @@ import { IdentityRateGuard } from './interface/identity-rate.guard';
     IdentityReplayInterceptor,
     IdentityMailWorker,
     { provide: IDENTITY_STORE, useClass: PrismaIdentityStore },
+    IdentityRetention,
+    IdentityRetentionWorker,
+    { provide: IDENTITY_RETENTION_STORE, useClass: PrismaIdentityRetentionStore },
     OperatorAccountCommands,
     ProfileCommands,
     TermsAcceptanceCommands,
@@ -110,6 +116,8 @@ import { IdentityRateGuard } from './interface/identity-rate.guard';
     // The audit log names the tokens that acted.
     API_TOKEN_LABELS,
     IdentityReplayInterceptor,
+    IdentityRetention,
+    IdentityRetentionWorker,
     SessionCommands,
     // The operator's suspension notices (ADR 0037), through the same encrypted mail queue.
     OPERATOR_NOTICES,

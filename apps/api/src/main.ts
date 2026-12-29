@@ -20,6 +20,7 @@ import { BackupWorker } from './modules/backups/infrastructure/backup-worker';
 import { DatabaseWorker } from './modules/data/infrastructure/database-worker';
 import { DeploymentWorker } from './modules/deployments/infrastructure/deployment-worker';
 import { ImageRetentionWorker } from './modules/deployments/infrastructure/image-retention-worker';
+import { IdentityRetentionWorker } from './modules/identity/infrastructure/identity-retention-worker';
 import { ExternalOperationsWorker } from './modules/operations/infrastructure/operation-recovery';
 import { PushWorker } from './modules/deployments/infrastructure/push-worker';
 import { ServerImagesQueue } from './modules/deployments/infrastructure/server-images-queue';
@@ -96,6 +97,7 @@ async function startJobs(app: INestApplication): Promise<void> {
   await app.get(RegistryUsageQueue).start();
   // Runs the purges that are due once at start too: after a restore, before anything reads them.
   await app.get(PurgeWorker).start();
+  await app.get(IdentityRetentionWorker).start();
   // Before the API listens: no exec session of this process exists yet (issue #489).
   await app.get(ExecSessionChecks).start();
 }

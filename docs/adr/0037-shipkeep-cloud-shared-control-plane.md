@@ -69,6 +69,9 @@ Retention, which the privacy policy announces:
 | Secrets, registry credentials, GitHub App keys, second-factor seeds | PostgreSQL, encrypted under the key-encryption key (SPEC 9) | While they exist                           |
 | An organization's audit log                                         | PostgreSQL                                                  | While the organization exists              |
 | An account's own events (no organization)                           | PostgreSQL                                                  | While the account exists                   |
+| An account's ended sessions (address, browser)                      | PostgreSQL                                                  | 90 days after they end                     |
+| Expired verification and reset links                                | PostgreSQL, as hashes                                       | 30 days after they expire                  |
+| Sign-ups whose address nobody confirmed                             | PostgreSQL                                                  | 30 days                                    |
 | Built images                                                        | The registry's volume                                       | While a rollback can reach them (ADR 0030) |
 | Application logs, build and release output                          | VictoriaLogs                                                | 30 days                                    |
 | Metrics                                                             | VictoriaMetrics                                             | 30 days                                    |
