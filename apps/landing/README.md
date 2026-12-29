@@ -39,3 +39,23 @@ cp -r apps/landing /tmp/landing && cd /tmp/landing
 vercel link --project shipkeep
 vercel deploy --prod
 ```
+
+## Contribution pages
+
+`/contribute` and `/fr/contribute` share `contribute/board.css` and `contribute/board.js`.
+The existing static pages remain buildless. Deploy the full landing directory including
+`api/community.mjs` as a Vercel Node function. No new package, token or environment setting
+is needed. A static-only host still offers the guide and the filtered GitHub search link.
+
+The function reads public GitHub search results, refreshed on demand and cached for five minutes
+at each of the process and CDN layers. A search batch is at most 100 results. Incomplete searches
+are rejected and capped results are identified on the page. Eligibility means an open starter
+or help-wanted issue with no comments, assignee, closing PR link or blocking label.
+Technology is inferred from labels and file paths. The guide asks visitors to check GitHub first.
+
+Community totals use merged pull requests by GitHub User accounts other than the maintainer,
+grouped by author ID and UTC calendar month. Ties share a rank. Avatar requests for the first
+eight authors are restricted to the official GitHub image service and proxied on this origin.
+No visitor headers or cookies are forwarded. The browser uses only same-origin resources.
+If GitHub is down, a warm instance may briefly serve a dated result. The guide and direct
+links work even when the function is offline.
