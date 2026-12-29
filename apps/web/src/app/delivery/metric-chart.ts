@@ -60,6 +60,19 @@ export function scaleTop(series: readonly (readonly MetricPoint[])[]): number {
   return top > 0 ? top : 1;
 }
 
+/** One plotted sample in the chart's 100 × 100 box. */
+export interface PlottedPoint {
+  readonly x: number;
+  readonly y: number;
+}
+
+function plotPoint(point: MetricPoint, from: number, span: number, top: number): PlottedPoint {
+  return {
+    x: ((point.t - from) / span) * 100,
+    y: 100 - (Math.min(point.v, top) / top) * 100,
+  };
+}
+
 /**
  * The SVG path of a series in a 100 × 100 box, time from `from` to `to` (unix seconds) left to
  * right, values from 0 to `top` bottom to top. A gap of more than two steps breaks the line, so a
@@ -76,13 +89,34 @@ export function linePath(
   let path = '';
   let previous: number | undefined;
   for (const point of points) {
-    const x = ((point.t - from) / span) * 100;
-    const y = 100 - (Math.min(point.v, top) / top) * 100;
+    const { x, y } = plotPoint(point, from, span, top);
     const move = previous === undefined || point.t - previous > 2 * step;
     path += `${move ? 'M' : 'L'}${x.toFixed(2)} ${y.toFixed(2)} `;
     previous = point.t;
   }
   return path.trim();
+}
+
+/**
+ * Coordinates in the 100 × 100 box of samples that have no connected neighbor within two steps:
+ * those points produce only a move command in `linePath` and need a visible marker of their own.
+ */
+export function isolatedPoints(
+  points: readonly MetricPoint[],
+  from: number,
+  to: number,
+  top: number,
+  step: number,
+): PlottedPoint[] {
+  const span = to > from ? to - from : 1;
+  const isolated: PlottedPoint[] = [];
+  for (let index = 0; index < points.length; index++) {
+    const point = points[index];
+    const hasPrevious = index > 0 && point.t - points[index - 1].t <= 2 * step;
+    const hasNext = index + 1 < points.length && points[index + 1].t - point.t <= 2 * step;
+    if (!hasPrevious && !hasNext) isolated.push(plotPoint(point, from, span, top));
+  }
+  return isolated;
 }
 
 /**
@@ -151,6 +185,15 @@ export function linePath(
               />
             }
           </svg>
+          @for (marker of isolatedMarkers(); track $index) {
+            <span
+              aria-hidden="true"
+              data-metric-marker
+              class="pointer-events-none absolute -mt-[3px] -ml-[3px] size-[6px] rounded-full bg-fg"
+              [style.left]="marker.left"
+              [style.top]="marker.top"
+            ></span>
+          }
         </div>
         <span class="self-start font-mono text-[10.5px] text-dim2">{{ topLabel() }}</span>
       </div>
@@ -183,6 +226,14 @@ export class MetricChart {
   });
   protected readonly main = computed(() =>
     linePath(this.points(), this.from(), this.to(), this.top(), this.step()),
+  );
+  protected readonly isolatedMarkers = computed(() =>
+    isolatedPoints(this.points(), this.from(), this.to(), this.top(), this.step()).map(
+      ({ x, y }) => ({
+        left: `${x.toFixed(2)}%`,
+        top: `${y.toFixed(2)}%`,
+      }),
+    ),
   );
   protected readonly errorPath = computed(() =>
     this.errors().some((point) => point.v > 0)
