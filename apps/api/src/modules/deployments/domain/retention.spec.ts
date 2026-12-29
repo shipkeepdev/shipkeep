@@ -23,6 +23,25 @@ describe('image retention (ADR 0030)', () => {
     expect(kept(releases)).toEqual(['4', '5', '6', '7', '8', '9']);
   });
 
+  it('ranks a long history by its latest success and breaks ties by release number', () => {
+    const deployments = Array.from({ length: 150_000 }, () => succeeded(1));
+    deployments[75_000] = succeeded(10);
+    deployments.push(failed(11));
+    const releases = [
+      { ...release(1), deployments },
+      release(2, succeeded(5)),
+      release(3, succeeded(5)),
+      release(4, succeeded(6)),
+      release(5, succeeded(7)),
+      release(6, { state: 'building', finishedAt: null }, succeeded(8)),
+      release(7, succeeded(9)),
+      release(8, succeeded(2), failed(12)),
+      release(9, { state: 'building', finishedAt: null }),
+    ];
+
+    expect(kept(releases)).toEqual(['1', '3', '4', '5', '6', '7', '9']);
+  });
+
   it('keeps the release a rollback serves, though older than the others', () => {
     // Releases 1 to 8 deployed in turn, then release 2 again, last: it serves.
     const releases = Array.from({ length: 8 }, (_, index) =>

@@ -33,13 +33,13 @@ export function keptTags(releases: readonly RetainedRelease[], repository: strin
   const kept: RetainedRelease[] = [];
   const succeeded: { release: RetainedRelease; at: number }[] = [];
   for (const release of releases) {
-    if (release.deployments.some((deployment) => deployment.finishedAt === null))
-      kept.push(release);
-    const last = Math.max(
-      ...release.deployments
-        .filter((deployment) => deployment.state === 'succeeded' && deployment.finishedAt)
-        .map((deployment) => deployment.finishedAt?.getTime() ?? 0),
-    );
+    let inFlight = false;
+    let last = -Infinity;
+    for (const { state, finishedAt } of release.deployments) {
+      if (finishedAt === null) inFlight = true;
+      else if (state === 'succeeded') last = Math.max(last, finishedAt.getTime());
+    }
+    if (inFlight) kept.push(release);
     if (Number.isFinite(last)) succeeded.push({ release, at: last });
   }
   succeeded
