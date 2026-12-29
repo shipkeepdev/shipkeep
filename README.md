@@ -67,6 +67,12 @@
 
 Shipkeep is a self-hosted platform to deploy applications, databases and services on servers you own: git push to deploy, automatic HTTPS, managed databases with encrypted backups, logs and metrics, without Kubernetes. Failover, preview environments and alerts are planned.
 
+https://github.com/user-attachments/assets/af5009a6-ff20-4fd9-a226-5a3cb39449a0
+
+<p align="center">
+  <sub>From an empty server to a live application over HTTPS: 5 min 37 s. Everything is real, filmed in a few takes that the clock adds up. Only the waits are sped up, and GitHub and the DNS record were set up beforehand.</sub>
+</p>
+
 > [!NOTE]
 > **Shipkeep is in beta.** Its latest prerelease, the fifteenth beta, [`v0.1.0-beta.15`](https://github.com/shipkeepdev/shipkeep/releases/tag/v0.1.0-beta.15), installs on a fresh Ubuntu 24.04 server. A beta can still have a bug that loses data, so keep backups. It deploys images, and GitHub repositories built with a Dockerfile, Railpack or Nixpacks, beside managed databases with encrypted backups. Besides our test lab and continuous integration, it now runs on real servers at three hosting providers: a control plane, a server for applications attached to it over the internet, and a single machine installed from scratch, with upgrades from the web interface. [What works today](#what-works-today) says where it stands, and the [installation procedure](docs/INSTALL.md) says what was tested. It is built in the open under [Apache-2.0](LICENSE), and [contributions are welcome](CONTRIBUTING.md).
 
