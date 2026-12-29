@@ -12,6 +12,9 @@ const allowedUser = (user) =>
   /^[a-z0-9-]{1,39}$/i.test(user.login) &&
   user.login.toLowerCase() !== 'samuelmbabhazi';
 
+// The page shows this many people, and their pictures only.
+const crew = 11;
+
 function category(labels, description) {
   if (labels.has('documentation')) return 'docs';
   if (
@@ -44,7 +47,6 @@ export function summarize(issues, merged, date) {
     throw new Error('Incomplete GitHub results');
   }
   const stamp = date.toISOString();
-  const month = stamp.slice(0, 7);
   const tasks = issues.items
     .filter(
       (i) =>
@@ -76,10 +78,10 @@ export function summarize(issues, merged, date) {
     .sort((a, b) => b.date.localeCompare(a.date));
   const people = new Map();
   for (const change of changes) {
-    if (!change.date.startsWith(month)) continue;
     const { userId, who } = change;
-    const person = people.get(userId) ?? { userId, who, count: 0 };
+    const person = people.get(userId) ?? { userId, who, count: 0, ids: [] };
     person.count++;
+    if (person.ids.length < 3) person.ids.push(change.id);
     people.set(userId, person);
   }
   const authors = [...people.values()].sort(
@@ -88,7 +90,9 @@ export function summarize(issues, merged, date) {
   return {
     stamp,
     tasks,
-    authors,
+    authors: authors.slice(0, crew),
+    people: authors.length,
+    merged: changes.length,
     changes: changes.slice(0, 6),
     partialTasks: issues.total_count > issues.items.length,
     partialChanges: merged.total_count > merged.items.length,
@@ -148,7 +152,7 @@ async function current() {
 export async function avatar(raw, data, request = fetch) {
   if (
     !/^[1-9]\d{0,14}$/.test(raw) ||
-    !data.authors.slice(0, 8).some((person) => String(person.userId) === raw)
+    !data.authors.slice(0, crew).some((person) => String(person.userId) === raw)
   )
     return null;
   const res = await request('https://avatars.githubusercontent.com/u/' + raw + '?s=80', {

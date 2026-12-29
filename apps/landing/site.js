@@ -46,7 +46,7 @@
   const covered = [
     $('#sk-status'),
     ...[...menu.parentElement.children].filter((el) => el !== menu),
-  ];
+  ].filter(Boolean);
   const setMenu = (open, refocus = true) => {
     covered.forEach((el) => (el.inert = open));
     menu.hidden = !open;
@@ -78,6 +78,9 @@
     );
     watch.observe(closing);
   }
+
+  // The contribution pages share the header and the menu, and nothing of what follows.
+  if (!$('#sk-steps')) return;
 
   // Hero: the deployment steps light up one after the other, and the ship with them.
   const scene = $('#sk-scene');

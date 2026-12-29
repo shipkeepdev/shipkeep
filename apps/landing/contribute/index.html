@@ -6,63 +6,85 @@
     <title>Contribute to Shipkeep</title>
     <meta
       name="description"
-      content="Find open issues, meet the people behind Shipkeep and send your first pull request."
+      content="Find an open issue, meet the people behind Shipkeep and send your first pull request."
     />
-    <meta name="theme-color" content="#0b0b0c" />
+    <meta name="robots" content="index,follow" />
     <link rel="canonical" href="https://shipkeep.dev/contribute" />
-    <link rel="alternate" hreflang="en" href="https://shipkeep.dev/contribute" />
     <link rel="alternate" hreflang="fr" href="https://shipkeep.dev/fr/contribute" />
+    <link rel="alternate" hreflang="en" href="https://shipkeep.dev/contribute" />
     <link rel="alternate" hreflang="x-default" href="https://shipkeep.dev/contribute" />
+    <link rel="icon" href="/favicon.ico" sizes="48x48" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta property="og:type" content="website" />
-    <meta property="og:url" content="https://shipkeep.dev/contribute" />
+    <meta property="og:site_name" content="Shipkeep" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:locale:alternate" content="fr_FR" />
     <meta property="og:title" content="Contribute to Shipkeep" />
     <meta
       property="og:description"
-      content="Find open issues, meet the people behind Shipkeep and send your first pull request."
+      content="Find an open issue, meet the people behind Shipkeep and send your first pull request."
     />
+    <meta property="og:url" content="https://shipkeep.dev/contribute" />
     <meta property="og:image" content="https://shipkeep.dev/og.jpg" />
     <meta name="twitter:card" content="summary_large_image" />
-    <link rel="icon" href="/favicon.svg" />
+    <meta name="theme-color" content="#000000" />
+    <link rel="stylesheet" href="/site.css" />
     <link rel="stylesheet" href="/contribute/board.css" />
     <script src="/theme.js"></script>
+    <script src="/site.js" defer></script>
+    <script src="/grain.js" defer></script>
     <script src="/contribute/board.js" defer></script>
   </head>
   <body>
-    <a class="skip" href="#issues">Skip to issues</a>
-    <header>
-      <div class="wrap bar">
+    <a class="skip" href="#issues">Skip to the issues</a>
+    <div class="root">
+      <header class="hdr">
         <a class="brand" href="/" aria-label="Shipkeep"
           ><svg viewBox="0 0 32 32" width="28" height="28" aria-hidden="true">
             <path
               d="M5 21 L16 10 L27 21"
               fill="none"
-              stroke="currentColor"
+              stroke="#F2F2F3"
               stroke-width="4.2"
               stroke-linecap="square"
             />
             <path
               d="M5 29 L16 18 L27 29"
               fill="none"
-              stroke="currentColor"
+              stroke="#F2F2F3"
               stroke-width="4.2"
               stroke-linecap="square"
               opacity="0.45"
             /></svg
-          ><b>Shipkeep</b></a
+          ><span>Shipkeep</span></a
         >
-        <nav aria-label="Navigation">
-          <a href="#issues">Issues</a><a href="#guide">First PR</a><a href="#people">Contributors</a
-          ><a id="merged-link" href="#merged" hidden>Recent work</a>
+        <nav class="nav" aria-label="Navigation">
+          <a href="/#region">Security</a><a href="/#opensource">Open source</a
+          ><a href="/#offres">Pricing</a><a href="/#equipe">Teams</a
+          ><a href="https://docs.shipkeep.dev">Docs</a>
         </nav>
-        <div class="tools">
-          <a class="language" href="/fr/contribute" lang="fr" aria-label="Français">FR</a
-          ><button type="button" id="mode" aria-label="Toggle theme">
+        <div class="hdr-r">
+          <div class="lang" role="group" aria-label="Language">
+            <a href="/fr/contribute" hreflang="fr" lang="fr">FR</a
+            ><a href="/contribute" hreflang="en" lang="en" aria-current="page" class="on">EN</a>
+          </div>
+          <button
+            type="button"
+            class="ib"
+            data-theme-toggle
+            aria-label="Light mode"
+            title="Light mode"
+            data-light="Light mode"
+            data-dark="Dark mode"
+          >
             <i class="ti ti-sun" aria-hidden="true"></i>
           </button>
           <a
-            class="star"
+            class="gh"
             href="https://github.com/shipkeepdev/shipkeep"
-            aria-label="Star Shipkeep on GitHub"
+            rel="noopener"
+            aria-label="Star on GitHub"
             ><svg
               viewBox="0 0 24 24"
               width="16"
@@ -76,158 +98,343 @@
               <path d="m12 2 3 6.4 7 1-5 4.9 1.2 7L12 18l-6.2 3.3 1.2-7-5-4.9 7-1Z" /></svg
             ><span>Star on GitHub</span></a
           >
+          <button
+            type="button"
+            class="ib burger"
+            aria-label="Menu"
+            aria-controls="sk-menu"
+            aria-expanded="false"
+          >
+            <i class="ti ti-menu-2" aria-hidden="true"></i>
+          </button>
+        </div>
+      </header>
+      <div id="sk-menu" role="dialog" aria-modal="true" aria-label="Menu" hidden>
+        <div class="mh">
+          <span class="word">Shipkeep</span
+          ><button type="button" class="ib" data-close aria-label="Close">
+            <i class="ti ti-x" aria-hidden="true"></i>
+          </button>
+        </div>
+        <nav aria-label="Navigation">
+          <a href="/#region">Security<i class="ti ti-arrow-up-right" aria-hidden="true"></i></a
+          ><a href="/#opensource"
+            >Open source<i class="ti ti-arrow-up-right" aria-hidden="true"></i></a
+          ><a href="/#offres">Pricing<i class="ti ti-arrow-up-right" aria-hidden="true"></i></a
+          ><a href="/#equipe">Teams<i class="ti ti-arrow-up-right" aria-hidden="true"></i></a
+          ><a href="https://docs.shipkeep.dev"
+            >Docs<i class="ti ti-arrow-up-right" aria-hidden="true"></i
+          ></a>
+        </nav>
+        <div class="ma">
+          <a href="https://github.com/shipkeepdev/shipkeep" rel="noopener"
+            ><svg
+              viewBox="0 0 24 24"
+              width="16"
+              height="16"
+              aria-hidden="true"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linejoin="round"
+            >
+              <path d="m12 2 3 6.4 7 1-5 4.9 1.2 7L12 18l-6.2 3.3 1.2-7-5-4.9 7-1Z" /></svg
+            >Star on GitHub</a
+          ><button type="button" data-theme-toggle data-light="Light mode" data-dark="Dark mode">
+            <i class="ti ti-sun" aria-hidden="true"></i><span>Light mode</span></button
+          ><a class="pri" href="https://docs.shipkeep.dev/start/install/">Try the prerelease</a>
         </div>
       </div>
-    </header>
-    <main>
-      <section class="hero" aria-labelledby="hero-title">
-        <div class="ship" aria-hidden="true"></div>
-        <div class="wrap hero-copy">
-          <div class="eyebrow">
-            <i class="ti ti-git-pull-request" aria-hidden="true"></i> Shipkeep &nbsp;/&nbsp;
-            Community
-          </div>
-          <h1 id="hero-title">Build Shipkeep<br />with us.</h1>
-          <p>
-            Help developers deploy to their own servers. Start with a test, a CLI fix or a clearer
-            guide.
-          </p>
-          <div class="actions">
-            <a class="primary" href="#issues">Find an issue <span aria-hidden="true">↓</span></a>
-            <a class="under" href="#guide">Your first PR</a>
-          </div>
-        </div>
-      </section>
-      <div class="wrap">
-        <dl class="stats" id="stats" hidden>
-          <div>
-            <dt>Available issues</dt>
-            <dd id="total"></dd>
-          </div>
-          <div>
-            <dt>First issues</dt>
-            <dd id="beginners"></dd>
-          </div>
-          <div>
-            <dt>Community PRs merged this month</dt>
-            <dd id="month"></dd>
-          </div>
-        </dl>
-        <div class="layout">
-          <div class="work">
-            <section id="issues" aria-labelledby="list-title">
-              <div class="section-head">
-                <h2 id="list-title">Open issues</h2>
-                <a
-                  class="external"
-                  href="https://github.com/shipkeepdev/shipkeep/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22%2C%22help+wanted%22+no%3Aassignee+comments%3A0+-linked%3Apr+-label%3Ablocked+-label%3Aneeds-decision"
-                  >GitHub ↗</a
-                >
-              </div>
-              <p class="intro">
-                No assignee, comments or linked PR at the last check. Check again on GitHub and
-                leave a comment before starting.
+      <div class="rule"></div>
+      <main>
+        <section class="frame hero" aria-labelledby="hero-t">
+          <div class="card">
+            <div class="scene" id="sk-scene" aria-hidden="true"><div class="lamps"></div></div>
+            <div class="hb">
+              <a
+                class="pill"
+                href="https://github.com/shipkeepdev/shipkeep/discussions"
+                rel="noopener"
+                ><i class="ti ti-brand-open-source" aria-hidden="true"></i>Open source |
+                Discussions</a
+              >
+              <h1 id="hero-t">Build Shipkeep with us.</h1>
+              <p class="lead">
+                Help developers deploy to their own servers. Start with a test, a CLI fix or a
+                clearer guide.
               </p>
-              <div class="filters" hidden id="filters">
-                <label class="search"
-                  ><svg
-                    width="16"
-                    height="16"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="2"
-                    aria-hidden="true"
-                  >
-                    <circle cx="10" cy="10" r="7" />
-                    <path d="m15 15 6 6" />
-                  </svg>
-                  <input
-                    type="search"
-                    id="query"
-                    autocomplete="off"
-                    aria-label="Search by title or number"
-                    placeholder="Title or number"
-                /></label>
-                <select id="stack" aria-label="Area">
-                  <option value="all">All areas</option>
-                </select>
-                <select id="level" aria-label="Difficulty">
-                  <option value="all">All levels</option>
-                  <option value="first">Good first issue</option>
-                  <option value="help">Help wanted</option>
-                </select>
+              <div class="ctas">
+                <a class="btn" href="#issues">Find an issue</a
+                ><a class="btn-o" href="#guide">Your first pull request</a>
               </div>
-              <div id="meta">
-                <p id="count" role="status"></p>
-                <button type="button" id="clear" hidden>Reset filters</button>
-              </div>
-              <ul id="results"></ul>
-              <button id="more" class="secondary" hidden type="button">Show more</button>
-              <div class="fallback">
-                <span id="status">See the current list on GitHub.</span>
-                <a
-                  href="https://github.com/shipkeepdev/shipkeep/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22%2C%22help+wanted%22+no%3Aassignee+comments%3A0+-linked%3Apr+-label%3Ablocked+-label%3Aneeds-decision"
-                  >All matching issues ↗</a
+            </div>
+            <nav class="steps" aria-label="On this page">
+              <div class="rail">
+                <a class="step" href="#issues"
+                  ><div class="k">
+                    <i class="ti ti-circle-check" aria-hidden="true"></i><span>open issues</span>
+                  </div>
+                  <div class="v" id="total">…</div></a
+                ><a class="step" href="#issues" data-pick="first"
+                  ><div class="k">
+                    <i class="ti ti-feather" aria-hidden="true"></i><span>first issues</span>
+                  </div>
+                  <div class="v" id="beginners">…</div></a
+                ><a class="step" href="#merged"
+                  ><div class="k">
+                    <i class="ti ti-git-pull-request" aria-hidden="true"></i
+                    ><span>merged<span class="wide"> in 31 days</span></span>
+                  </div>
+                  <div class="v" id="shipped">…</div></a
+                ><a class="step" href="#people">
+                  <div class="k">
+                    <i class="ti ti-package" aria-hidden="true"></i><span>crew</span>
+                  </div>
+                  <div class="v" id="crew">…</div></a
                 >
               </div>
-            </section>
-            <section id="merged" hidden aria-labelledby="recent-title">
-              <h2 id="recent-title">Recently merged</h2>
-              <p class="intro">Community pull requests from the last 31 days.</p>
-              <ul id="recent"></ul>
-            </section>
+              <a class="step" href="#guide"
+                ><div class="k">
+                  <i class="ti ti-book" aria-hidden="true"></i><span>first PR</span>
+                </div>
+                <div class="v">Three steps</div></a
+              >
+            </nav>
           </div>
-          <aside>
-            <section id="guide" aria-labelledby="guide-title">
-              <div class="eyebrow">
-                <i class="ti ti-git-pull-request" aria-hidden="true"></i> Getting started
+        </section>
+        <div class="rule"></div>
+        <div class="mid">
+          <div class="gut l" aria-hidden="true"></div>
+          <div class="gut r" aria-hidden="true"></div>
+          <section class="sec" id="issues" aria-labelledby="issues-t">
+            <h2 id="issues-t">Pick an issue.</h2>
+            <p class="sub">
+              No assignee, no comment and no linked pull request at the last check. Look again on
+              GitHub, and leave a comment before you start.
+            </p>
+            <div class="box board">
+              <span class="cn tl"></span><span class="cn tr"></span><span class="cn bl"></span
+              ><span class="cn br"></span>
+              <div id="filters" hidden>
+                <div class="find">
+                  <label
+                    ><svg
+                      viewBox="0 0 24 24"
+                      width="17"
+                      height="17"
+                      aria-hidden="true"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.8"
+                      stroke-linecap="round"
+                    >
+                      <circle cx="10.5" cy="10.5" r="6.5" />
+                      <path d="m15.5 15.5 5 5" /></svg
+                    ><input
+                      type="search"
+                      id="query"
+                      autocomplete="off"
+                      aria-label="Search by title or number"
+                      placeholder="Title or number"
+                  /></label>
+                  <div class="seg" id="levels" role="group" aria-label="Level">
+                    <button type="button" value="all" aria-pressed="true">All</button
+                    ><button type="button" value="first" aria-pressed="false">
+                      Good first issue</button
+                    ><button type="button" value="help" aria-pressed="false">Help wanted</button>
+                  </div>
+                </div>
+                <div class="areas" id="areas" role="group" aria-label="Area"></div>
               </div>
-              <h2 id="guide-title">Your first PR</h2>
-              <ol>
-                <li>
-                  <strong>Pick one issue</strong>
-                  <p>
-                    Leave a comment with your plan. For larger changes, open a discussion first.
-                  </p>
+              <ul class="rows" id="results">
+                <li class="wait">Reading the list from GitHub…</li>
+              </ul>
+              <div class="foot" id="foot" hidden>
+                <p class="mono" id="count" role="status"></p>
+                <button type="button" class="btn-o" id="clear" hidden>Reset</button
+                ><button type="button" class="btn-o" id="more" hidden>Show more</button>
+              </div>
+            </div>
+            <p class="note">
+              <span id="status"></span
+              ><a
+                href="https://github.com/shipkeepdev/shipkeep/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22%2C%22help+wanted%22+no%3Aassignee+comments%3A0+-linked%3Apr+-label%3Ablocked+-label%3Aneeds-decision"
+                rel="noopener"
+                >The same list on GitHub<i class="ti ti-arrow-up-right" aria-hidden="true"></i
+              ></a>
+            </p>
+          </section>
+          <section class="sec" id="guide" aria-labelledby="guide-t">
+            <h2 id="guide-t">Your first pull request</h2>
+            <p class="sub">A good first issue is small, and you can test it without Docker.</p>
+            <div class="box anat start">
+              <span class="cn tl"></span><span class="cn tr"></span><span class="cn bl"></span
+              ><span class="cn br"></span>
+              <ol class="layers">
+                <li class="layer">
+                  <span class="no mono">1</span>
+                  <div>
+                    <h3 class="n">Pick one issue</h3>
+                    <p class="d">
+                      Leave a comment with your plan. For a larger change, open a discussion first.
+                    </p>
+                  </div>
                 </li>
-                <li>
-                  <strong>Test your change</strong>
-                  <p>Use a branch in your fork. Run the checks listed in the issue.</p>
+                <li class="layer">
+                  <span class="no mono">2</span>
+                  <div>
+                    <h3 class="n">Test your change</h3>
+                    <p class="d">
+                      Work on a branch of your fork, and run the checks the issue asks for.
+                    </p>
+                  </div>
                 </li>
-                <li>
-                  <strong>Open the pull request</strong>
-                  <p>
-                    Sign off each commit with <code>git commit -s</code>. Include the test results
-                    and <code>Closes #123</code> with the real issue number.
-                  </p>
+                <li class="layer">
+                  <span class="no mono">3</span>
+                  <div>
+                    <h3 class="n">Open the pull request</h3>
+                    <p class="d">
+                      Sign off each commit, say how you tested, and write
+                      <code>Closes #123</code> with the number of the issue.
+                    </p>
+                  </div>
                 </li>
               </ol>
+              <div class="sheet mono" lang="en">
+                <p>
+                  <span lang="en"># in your fork</span
+                  ><b>git clone https://github.com/&lt;you&gt;/shipkeep.git</b><b>pnpm install</b
+                  ><b>git switch -c fix/123-short-name</b>
+                </p>
+                <p>
+                  <span lang="en"># before you open it</span><b>pnpm lint</b><b>pnpm test</b
+                  ><b>go test ./agent/... ./cli/... ./lib/...</b>
+                </p>
+                <p>
+                  <span lang="en"># signed off, as each commit must be</span
+                  ><b>git commit -s -m "fix(cli): say which backup failed"</b
+                  ><b>git push -u origin HEAD</b>
+                </p>
+              </div>
+            </div>
+            <div class="ctas after">
               <a
+                class="btn"
                 href="https://github.com/shipkeepdev/shipkeep/blob/main/CONTRIBUTING.md"
-                class="secondary"
-                >Contribution guide ↗</a
+                rel="noopener"
+                >Read the contribution guide</a
+              ><a
+                class="btn-o"
+                href="https://github.com/shipkeepdev/shipkeep/discussions/categories/q-a"
+                rel="noopener"
+                >Ask a question</a
               >
-            </section>
-            <section id="people" aria-labelledby="people-title">
-              <h2 id="people-title">Contributors</h2>
-              <p id="period" class="intro">Meet the people who build Shipkeep.</p>
-              <ol id="leaders"></ol>
-              <a href="https://github.com/shipkeepdev/shipkeep/graphs/contributors" class="external"
-                >All contributors ↗</a
-              >
-            </section>
-          </aside>
+            </div>
+          </section>
+          <section class="sec" id="people" aria-labelledby="people-t">
+            <h2 id="people-t">The crew</h2>
+            <p class="sub">
+              Everyone who had a pull request merged in the last 31 days has a container on board.
+            </p>
+            <ul class="box hold" id="leaders">
+              <li class="slot">
+                <a href="#issues"
+                  ><span>Yours is next</span><span class="mono">Find an issue</span></a
+                >
+              </li>
+            </ul>
+            <p class="note">
+              <span id="others">Bots and the maintainer are not counted.</span
+              ><a href="https://github.com/shipkeepdev/shipkeep/graphs/contributors" rel="noopener"
+                >All contributors<i class="ti ti-arrow-up-right" aria-hidden="true"></i
+              ></a>
+            </p>
+          </section>
+          <section class="sec" id="merged" aria-labelledby="merged-t" hidden>
+            <h2 id="merged-t">Just merged</h2>
+            <p class="sub">Pull requests from the community, over the last 31 days.</p>
+            <div class="box board">
+              <span class="cn tl"></span><span class="cn tr"></span><span class="cn bl"></span
+              ><span class="cn br"></span>
+              <ul class="rows" id="recent"></ul>
+            </div>
+          </section>
         </div>
+      </main>
+      <div class="end">
+        <footer class="ft">
+          <div class="fb">
+            <span class="word">Shipkeep</span><span class="dim">© 2026 | Apache-2.0</span>
+          </div>
+          <div class="fc">
+            <div>
+              <h2>Getting started</h2>
+              <ul role="list">
+                <li><a href="https://docs.shipkeep.dev/start/install/">Installation</a></li>
+                <li><a href="https://docs.shipkeep.dev">Documentation</a></li>
+                <li><a href="https://demo.shipkeep.dev">Live demo</a></li>
+                <li>
+                  <a href="https://github.com/shipkeepdev/shipkeep/tree/main/cli" rel="noopener"
+                    >CLI</a
+                  >
+                </li>
+                <li>
+                  <a href="https://github.com/shipkeepdev/shipkeep/releases" rel="noopener"
+                    >Releases</a
+                  >
+                </li>
+              </ul>
+            </div>
+            <div>
+              <h2>Project</h2>
+              <ul role="list">
+                <li><a href="https://github.com/shipkeepdev/shipkeep" rel="noopener">GitHub</a></li>
+                <li>
+                  <a
+                    href="https://github.com/shipkeepdev/shipkeep/blob/main/docs/PLAN.md"
+                    rel="noopener"
+                    >Roadmap</a
+                  >
+                </li>
+                <li>
+                  <a
+                    href="https://github.com/shipkeepdev/shipkeep/blob/main/docs/THREAT_MODEL.md"
+                    rel="noopener"
+                    >Threat model</a
+                  >
+                </li>
+                <li><a href="/contribute" aria-current="page">Contribute</a></li>
+              </ul>
+            </div>
+            <div>
+              <h2>Community</h2>
+              <ul role="list">
+                <li>
+                  <a href="https://github.com/shipkeepdev/shipkeep/discussions" rel="noopener"
+                    >Discussions</a
+                  >
+                </li>
+                <li>
+                  <a
+                    href="https://github.com/shipkeepdev/shipkeep/blob/main/CODE_OF_CONDUCT.md"
+                    rel="noopener"
+                    >Code of conduct</a
+                  >
+                </li>
+                <li>
+                  <a
+                    href="https://github.com/shipkeepdev/shipkeep/blob/main/SECURITY.md"
+                    rel="noopener"
+                    >Security</a
+                  >
+                </li>
+                <li><a href="mailto:contact@shipkeep.dev">Contact</a></li>
+              </ul>
+            </div>
+          </div>
+        </footer>
+        <div class="sea" aria-hidden="true"></div>
       </div>
-    </main>
-    <footer>
-      <div class="wrap bottom">
-        <span>Shipkeep &nbsp; / &nbsp; Apache-2.0</span
-        ><a href="https://github.com/shipkeepdev/shipkeep/discussions">Discussions ↗</a
-        ><a href="https://docs.shipkeep.dev">Documentation ↗</a
-        ><a href="https://demo.shipkeep.dev">Live demo ↗</a>
-      </div>
-    </footer>
+    </div>
   </body>
 </html>

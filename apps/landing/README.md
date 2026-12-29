@@ -42,20 +42,12 @@ vercel deploy --prod
 
 ## Contribution pages
 
-`/contribute` and `/fr/contribute` share `contribute/board.css` and `contribute/board.js`.
-The existing static pages remain buildless. Deploy the full landing directory including
-`api/community.mjs` as a Vercel Node function. No new package, token or environment setting
-is needed. A static-only host still offers the guide and the filtered GitHub search link.
+`/contribute` and `/fr/contribute` are pages of this site: they load `site.css`, `site.js` and `grain.js`, and carry the landing's own header, hero, framed sections and footer. When the header or the footer changes on the landing, change it there too: their links to the sections of the landing start with `/#` (`/fr#`), and the language switch goes from one contribution page to the other. `contribute/board.css` holds only what these pages add, and `contribute/board.js` fills them. `site.js` stops after the header on a page without the deployment steps.
 
-The function reads public GitHub search results, refreshed on demand and cached for five minutes
-at each of the process and CDN layers. A search batch is at most 100 results. Incomplete searches
-are rejected and capped results are identified on the page. Eligibility means an open starter
-or help-wanted issue with no comments, assignee, closing PR link or blocking label.
-Technology is inferred from labels and file paths. The guide asks visitors to check GitHub first.
+- **The numbers under the ship** lead to what they count.
+- **Issues:** the ones nobody has taken, eight at a time, with buttons to filter them and never a native list.
+- **The crew:** a steel container for each person whose pull request was merged in the last 31 days, marked with the numbers of those pull requests, and a free place for the next. The page shows eleven, and says how many more there are.
 
-Community totals use merged pull requests by GitHub User accounts other than the maintainer,
-grouped by author ID and UTC calendar month. Ties share a rank. Avatar requests for the first
-eight authors are restricted to the official GitHub image service and proxied on this origin.
-No visitor headers or cookies are forwarded. The browser uses only same-origin resources.
-If GitHub is down, a warm instance may briefly serve a dated result. The guide and direct
-links work even when the function is offline.
+`api/community.mjs` is a Vercel Node function, deployed with the folder: no package, token or environment setting. It reads GitHub's public search, on demand, and keeps the answer five minutes in the process and at the CDN. An incomplete search is refused, and a list cut at 100 results is counted with a `+`. An issue is listed when it is open, labelled `good first issue` or `help wanted`, and has no comment, assignee, linked pull request or blocking label; its area comes from its labels and the files it names. Bots and the maintainer are not in the crew. Pictures of people come through the function, for those the page shows only, so the browser still asks this site alone. When GitHub does not answer, the last list serves for fifteen minutes, then the page says so and keeps its guide and its links.
+
+`node --test tools/landing/community.test.mjs` checks the function.

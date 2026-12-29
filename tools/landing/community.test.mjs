@@ -45,10 +45,11 @@ test('exclude claimed, blocked, discussed and closed tasks, preserve literal iss
   assert.equal(tasks[1].title, issues.items[1].title);
 });
 
-test('count this UTC month by account id, not PRs opened or updated; do not inflate ties', () => {
+test('count the last 31 days by account id, not PRs opened or updated', () => {
   const merged = list([
     pr('A', 1, 2),
     pr('B', 2, 4, '2026-11-30'),
+    pr('B', 2, 3, '2026-11-03'),
     pr('A', 1, 8, '2026-12-04'),
     pr('C', 3, 1),
     pr('samuelmbabhazi', 42, 40),
@@ -57,17 +58,28 @@ test('count this UTC month by account id, not PRs opened or updated; do not infl
     { ...pr('Bot', 90, 90), user: { type: 'Bot' } },
     pr('bad/name', 32, 10),
   ]);
-  const { authors, changes } = summarize(list([]), merged, now);
+  const { authors, changes, people, merged: total } = summarize(list([]), merged, now);
   assert.deepEqual(
-    authors.map((p) => [p.who, p.count]),
+    authors.map((p) => [p.who, p.count, p.ids]),
     [
-      ['A', 2],
-      ['C', 1],
-      ['D', 1],
+      ['A', 2, [8, 2]],
+      ['B', 1, [4]],
+      ['C', 1, [1]],
+      ['D', 1, [6]],
     ],
   );
+  assert.deepEqual([people, total], [4, 5]);
   assert.equal(changes[0].id, 8);
   assert.equal(changes.at(-1).id, 4);
+});
+
+test('a long crew is cut to the containers of the page, and still counted whole', () => {
+  const many = Array.from({ length: 14 }, (_, i) => pr('u' + i, i + 1, i + 1));
+  const busy = Array.from({ length: 5 }, (_, i) => pr('busy', 99, 50 + i));
+  const { authors, people } = summarize(list([]), list([...many, ...busy]), now);
+  assert.equal(authors.length, 11);
+  assert.equal(people, 15);
+  assert.deepEqual([authors[0].count, authors[0].ids.length], [5, 3]);
 });
 
 test('count limits are explicit and partial GitHub searches are not presented as complete', () => {
