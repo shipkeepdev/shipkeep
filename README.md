@@ -27,19 +27,6 @@
 </p>
 
 <p align="center">
-  <img src="docs/assets/demo.webp" alt="Shipkeep's web UI: the applications list, then a first deployment of an nginx application followed step by step until it is live, then the servers page with two ready servers and the metrics of one." width="100%">
-  <br>
-  <sub>From the first deployment to live server metrics. The wait plays at 10× speed.</sub>
-</p>
-
-<details>
-<summary>How we recorded this deployment</summary>
-
-A first deployment in the web UI, recorded on 17 December 2026 from <code>main</code> (7e4016a), before <code>v0.1.0-beta.4</code>, on a test lab of two Ubuntu 24.04 containers: one runs the control plane, installed from v0.1.0-beta.2 and upgraded to <code>main</code>, the other is the server, enrolled with the command the Servers page shows. Everything shown is real: both machines with their agents (the control plane machine runs one of its own), a real image started, and the server's CPU, memory, disk and network as its agent measured them. The wait during the deployment plays 10 times faster.
-
-</details>
-
-<p align="center">
   <sub>Infrastructure sponsored by</sub><br>
   <a href="https://ishosting.com/en/vps">
     <picture>
@@ -91,6 +78,19 @@ Shipkeep is a self-hosted platform to deploy applications, databases and service
 | **Config in your repo** | Each application is described by a versioned `shipkeep.yml`. The UI writes to that file instead of hiding state.                                                    |
 | **Real multi-node**     | Placement on several servers and a private WireGuard network between them, without Kubernetes. Health-based failover and replicated routing are planned.            |
 | **Safe by default**     | Snapshots before upgrades, resumable operations, and explicit confirmation for anything destructive.                                                                |
+
+<p align="center">
+  <img src="docs/assets/demo.webp" alt="Shipkeep's web UI: the applications list, then a first deployment of an nginx application followed step by step until it is live, then the servers page with two ready servers and the metrics of one." width="100%">
+  <br>
+  <sub>From the first deployment to live server metrics. The wait plays at 10× speed.</sub>
+</p>
+
+<details>
+<summary>How we recorded this deployment</summary>
+
+A first deployment in the web UI, recorded on 17 December 2026 from <code>main</code> (7e4016a), before <code>v0.1.0-beta.4</code>, on a test lab of two Ubuntu 24.04 containers: one runs the control plane, installed from v0.1.0-beta.2 and upgraded to <code>main</code>, the other is the server, enrolled with the command the Servers page shows. Everything shown is real: both machines with their agents (the control plane machine runs one of its own), a real image started, and the server's CPU, memory, disk and network as its agent measured them. The wait during the deployment plays 10 times faster.
+
+</details>
 
 ## How it works
 
@@ -166,7 +166,19 @@ Shipkeep is young, and a few people make a real difference now. What helps most:
 
 ## Contributors
 
-Small changes make a difference on a real server and on a first checkout. [@flaviomartil](https://github.com/shipkeepdev/shipkeep/pull/1002) added tests for line endings and empty files in deployment diffs. [@pkray2012](https://github.com/shipkeepdev/shipkeep/pull/1015) put the data loss warning before the local reset command and explained how to keep your data.
+Small changes make a difference on a real server and on a first checkout. Thank you to everyone whose work is in Shipkeep, in order of arrival:
+
+- [@iyuzhang](https://github.com/shipkeepdev/shipkeep/pull/335) let the installers start again after a Docker download fails.
+- [@shravansumanthanan](https://github.com/shipkeepdev/shipkeep/pull/567) put the identifiers that the CLI needs on the environment page.
+- [@ningsiyuan1024](https://github.com/shipkeepdev/shipkeep/pull/574) wrote a message for each reason placement refuses a server.
+- [@afifm561](https://github.com/shipkeepdev/shipkeep/pull/635) linked the README to the roles that each route asks for.
+- [@Innocent-Akim](https://github.com/shipkeepdev/shipkeep/pull/931) added `shipkeep logs` to the CLI.
+- [@flaviomartil](https://github.com/shipkeepdev/shipkeep/pull/1002) tested line endings in the deployment diff.
+- [@pkray2012](https://github.com/shipkeepdev/shipkeep/pull/1015) put the data loss warning before the reset command.
+- [@ShehrozSamar](https://github.com/shipkeepdev/shipkeep/pull/1017) showed how to move a PostgreSQL port that is taken.
+- [@imanhaikal](https://github.com/shipkeepdev/shipkeep/pull/1026) kept emoji whole in failure reasons.
+- [@Ibeuk](https://github.com/shipkeepdev/shipkeep/pull/1028) made small volumes visible in the CLI.
+- [@j-w-i](https://github.com/shipkeepdev/shipkeep/pull/1045) bounded the build output that waits in memory.
 
 [Meet the contributors](https://github.com/shipkeepdev/shipkeep/graphs/contributors) · [Find an unclaimed first issue](https://github.com/shipkeepdev/shipkeep/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22+no%3Aassignee+comments%3A0) · [Read the contribution guide](CONTRIBUTING.md)
 
