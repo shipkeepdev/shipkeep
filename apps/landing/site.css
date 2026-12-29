@@ -93,7 +93,8 @@ ul{margin:0;padding:0;list-style:none}
 .ib .ti{font-size:16px}
 .burger{display:none}
 .gh{display:flex;align-items:center;gap:6px;font-size:14px;border:1px solid #2A2A2E;border-radius:99px;padding:8px 14px}
-.gh .ti{font-size:16px}
+.gh{white-space:nowrap}
+.star{font-style:normal;font-size:15px;line-height:1}
 
 #sk-menu{position:fixed;inset:0;z-index:60;background:#000;display:flex;flex-direction:column;padding:12px 20px 28px;overflow-y:auto}
 #sk-menu .mh{display:flex;justify-content:space-between;align-items:center;padding-bottom:12px;border-bottom:1px dashed #2A2A2E}
@@ -479,6 +480,9 @@ a.step .v .ti{margin-left:5px;font-size:14px;vertical-align:-2px}
 .deploys .ti-loader-2{animation:skSpin 0.9s linear infinite}
 }
 html[data-theme="light"] .tile.hot{animation:none}
+
+/* Small tablets: the star alone, so that the menu stays on one line. */
+@media (min-width:761px) and (max-width:900px){.gh span{display:none}.gh{width:36px;height:36px;padding:0;justify-content:center}}
 
 /* Phones */
 @media (max-width:760px){
