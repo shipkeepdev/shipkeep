@@ -81,6 +81,36 @@ func listOf(items ...any) map[string]any {
 	return map[string]any{"items": items, "truncated": false}
 }
 
+// The API may send a time with its own offset or in Z: the list shows the moment in UTC, so the
+// same instant always prints the same minute, and the day it prints is the day it happened.
+func TestBackupsAreListedInUTCWhateverTheOffset(t *testing.T) {
+	t.Parallel()
+	const sameInstant = "0190f5a8-7b1c-7e2d-8f3a-0123456789f2"
+	failure := map[string]any{"reason": "storage_unreachable", "message": "The storage did not answer."}
+	withOffset := aBackup("waiting", map[string]any{
+		"scheduled": false, "createdAt": "2027-01-01T00:15:59.950+02:00", "retryAt": "2026-12-31T23:45:00-03:00",
+		"failure": failure,
+	})
+	inZulu := aBackup("waiting", map[string]any{
+		"id": sameInstant, "scheduled": false, "createdAt": "2026-12-31T22:15:59.950Z", "retryAt": "2027-01-01T02:45:00Z",
+		"failure": failure,
+	})
+	h := backupServer(t, nil, map[string][]any{"GET " + base + "/backups": {listOf(withOffset, inZulu)}})
+	if code := h.run(backupArgs("list")...); code != 0 {
+		t.Fatalf("exit %d: %s", code, h.err.String())
+	}
+	lines := strings.Split(strings.TrimSpace(h.out.String()), "\n")[1:]
+	for index := range lines {
+		lines[index] = strings.Join(strings.Fields(lines[index]), " ")
+	}
+	shown := "database orders-db - 2026-12-31 22:15 UTC hand - "
+	rest := " waiting: The storage did not answer. Next try 2027-01-01 02:45 UTC."
+	want := []string{shown + backup1 + rest, shown + sameInstant + rest}
+	if strings.Join(lines, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("got %q, want %q", lines, want)
+	}
+}
+
 func TestBackupsAreListedWithWhatHappened(t *testing.T) {
 	t.Parallel()
 	good := aBackup("succeeded", map[string]any{"sizeBytes": 3 << 30})
