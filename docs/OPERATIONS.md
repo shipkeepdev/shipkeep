@@ -210,3 +210,5 @@ To close it again, for example during an attack of sign-ups, remove `SMTP_HOST` 
 - **A request about personal data**: [Requests about personal data](#requests-about-personal-data).
 - **An incident**: post on the status page what is affected, that running applications keep running, and when the next update comes; post again when it is resolved, with the cause.
 - **A disaster**: restore the newest archive onto a new machine ([Back up and restore](INSTALL.md#back-up-and-restore)), point the domain at it, and tell users that changes made since that archive are lost (up to a day of them), that images are built again at the next deployment, and that the history of logs and metrics starts over.
+
+Trial of the short path: never merged.
