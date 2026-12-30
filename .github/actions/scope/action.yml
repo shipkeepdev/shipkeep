@@ -1,0 +1,44 @@
+name: Scope of the change
+description: >-
+  Says which long checks the change under test needs. The repository must be checked out with
+  `fetch-depth: 2`.
+outputs:
+  real:
+    description: '`true` when it needs the tests on real containers, servers and browsers.'
+    value: ${{ steps.scope.outputs.real }}
+  images:
+    description: '`true` when it needs the scans of the images that compose.yml pins.'
+    value: ${{ steps.scope.outputs.images }}
+runs:
+  using: composite
+  steps:
+    - id: scope
+      shell: bash
+      env:
+        EVENT: ${{ github.event_name }}
+        GROUP_BASE: ${{ github.event.merge_group.base_sha }}
+      run: |
+        case "$EVENT" in
+          # The commit under test merges the pull request into main, its first parent.
+          pull_request) base=HEAD^1 ;;
+          merge_group)
+            git fetch --quiet --depth=1 origin "$GROUP_BASE"
+            base=$GROUP_BASE
+            ;;
+          # main only takes what was tested on top of it: this tree has already been through them all.
+          push)
+            printf 'real=false\nimages=false\n' | tee -a "$GITHUB_OUTPUT"
+            exit 0
+            ;;
+          # By hand and every night: everything.
+          *)
+            printf 'real=true\nimages=true\n' | tee -a "$GITHUB_OUTPUT"
+            exit 0
+            ;;
+        esac
+        real=$(tools/ci/needs-real-tests.sh "$base" HEAD)
+        pins=$(git diff --name-only --no-renames "$base" HEAD -- \
+          deploy/control-plane/compose.yml .trivyignore.yaml .github/workflows/security.yml .github/actions/scope)
+        images=true
+        [ -n "$pins" ] || images=false
+        printf 'real=%s\nimages=%s\n' "$real" "$images" | tee -a "$GITHUB_OUTPUT"

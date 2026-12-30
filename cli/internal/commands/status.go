@@ -85,6 +85,9 @@ func (a *App) status(ctx context.Context, args []string) error {
 	if *only != "" && shown == 0 {
 		return fmt.Errorf("no application is named %q here", client.Clean(*only))
 	}
+	if shown == 0 {
+		_, _ = fmt.Fprintln(a.Err, "No applications in this environment.")
+	}
 	return nil
 }
 

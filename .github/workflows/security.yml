@@ -2,6 +2,7 @@ name: security
 
 on:
   pull_request:
+  merge_group:
   push:
     branches: [main]
   schedule:
@@ -11,6 +12,21 @@ permissions:
   contents: read
 
 jobs:
+  scope:
+    name: Scope of the change
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      real: ${{ steps.scope.outputs.real }}
+      images: ${{ steps.scope.outputs.images }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - id: scope
+        uses: ./.github/actions/scope
+
   codeql:
     name: CodeQL
     runs-on: ubuntu-latest
@@ -95,6 +111,8 @@ jobs:
   # secrets have none.
   trivy-image:
     name: Trivy control plane image
+    needs: scope
+    if: needs.scope.outputs.real == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -123,9 +141,12 @@ jobs:
 
   # The third-party images that deploy/control-plane/compose.yml pins. Their flaws are only fixed
   # by a new upstream image: .trivyignore.yaml lists the ones not fixed upstream yet, each with a
-  # reason and an expiry. The weekly run reports what was disclosed since the pin was set.
+  # reason and an expiry. A change of the pins or of that list scans them; the weekly run reports
+  # what was disclosed since the pin was set.
   trivy-pinned-images:
     name: Trivy pinned images (${{ matrix.service }}, ${{ matrix.platform }})
+    needs: scope
+    if: needs.scope.outputs.images == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:

@@ -1,19 +1,41 @@
 name: ci
 
+# A pull request made only of unit tests, documents or the landing page does without the long tests on
+# real containers, servers and browsers (tools/ci/needs-real-tests.sh). main does too, since what
+# reaches it went through them on the same tree. They all run every night, and by hand.
 on:
   pull_request:
+  merge_group:
   push:
     branches: [main]
+  schedule:
+    - cron: '11 0 * * *'
+  workflow_dispatch:
 
 permissions:
   contents: read
   actions: read # nx-set-shas reads earlier workflow runs to find the last green commit on main.
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  scope:
+    name: Scope of the change
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      real: ${{ steps.scope.outputs.real }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - run: tools/ci/needs-real-tests.test.sh
+      - id: scope
+        uses: ./.github/actions/scope
+
   dco:
     name: DCO sign-off
     if: github.event_name == 'pull_request'
@@ -34,6 +56,10 @@ jobs:
     name: TypeScript (lint, test, build)
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read # nx-set-shas reads the pull request of a merge group.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -72,6 +98,8 @@ jobs:
 
   upgrade:
     name: Control plane upgrade (containers, ${{ matrix.mode }})
+    needs: scope
+    if: needs.scope.outputs.real == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     strategy:
@@ -98,6 +126,8 @@ jobs:
     # #848: the machines are Ubuntu 24.04 containers with systemd, which the installers set up as on
     # a fresh server, the runner's own Docker and systemd untouched.
     name: Control plane restored on a new machine (containers)
+    needs: scope
+    if: needs.scope.outputs.real == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -173,6 +203,8 @@ jobs:
     # Acceptance of M1.4 and M1.5 (#16, #17): the agent's own handlers against the runner's Docker,
     # and a route switched under constant load in the Caddy that compose.yml pins.
     name: Agent against Docker and Caddy (${{ matrix.part }})
+    needs: scope
+    if: needs.scope.outputs.real == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -284,11 +316,26 @@ jobs:
           docker logs sk-it-registry
           docker logs sk-it-s3
 
+  # main requires these three by name, and a skipped matrix has none to give: they say so instead.
+  agent-real-unneeded:
+    name: Agent against Docker and Caddy (${{ matrix.part }})
+    needs: scope
+    if: needs.scope.outputs.real == 'false' && github.event_name != 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      matrix:
+        part: [containers, databases, builds]
+    steps:
+      - run: echo 'Only unit tests, documents or the landing page changed, which these tests cannot see.'
+
   installed-builder:
     # The builder people run (ADR 0030, #849): the functions of deploy/install.sh set it up on the
     # runner itself, an Ubuntu 24.04 with systemd whose kernel restricts user namespaces, where the
     # part "builds" above runs the standard BuildKit image, privileged. The same Go tests go through it.
     name: Builds on the installed builder (Ubuntu 24.04)
+    needs: scope
+    if: needs.scope.outputs.real == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -361,6 +408,8 @@ jobs:
   # for these take minutes each, and a new one then makes no other wait.
   integration-plan:
     name: Integration plan
+    needs: scope
+    if: needs.scope.outputs.real == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -388,7 +437,7 @@ jobs:
         include: ${{ fromJSON(needs.integration-plan.outputs.parts) }}
     services:
       postgres:
-        image: postgres:17@sha256:2c8b5bd9fc09bfde001dd6a6f7cd19294a20be098d555b64c945a1de8a233a49
+        image: postgres:17@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57
         env:
           POSTGRES_USER: shipkeep
           POSTGRES_PASSWORD: shipkeep
@@ -425,21 +474,27 @@ jobs:
         env:
           SHARD: ${{ matrix.shard }}
 
-  # The check that main requires: green when every part is, and never skipped.
+  # The check that main requires, never skipped: green when every part is, or when the change needs none.
   integration:
     name: Integration tests (Postgres, Docker)
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    needs: integration-parts
+    needs: [scope, integration-parts]
     if: always()
     steps:
-      - name: Every part passed
-        run: test "$PARTS" = success
+      - name: Every part passed, or none was needed
+        run: |
+          test "$SCOPE" = success
+          test "$PARTS" = success || { test "$REAL" = false && test "$PARTS" = skipped; }
         env:
+          SCOPE: ${{ needs.scope.result }}
+          REAL: ${{ needs.scope.outputs.real }}
           PARTS: ${{ needs.integration-parts.result }}
 
   browser:
     name: Browser acceptance (Chromium, HTTPS, Postgres)
+    needs: scope
+    if: needs.scope.outputs.real == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

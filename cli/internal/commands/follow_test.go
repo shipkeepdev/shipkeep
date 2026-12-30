@@ -1,8 +1,11 @@
 package commands
 
 import (
+	"io"
 	"net/http"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -121,6 +124,104 @@ func TestTheWaitGrowsWhileReadsFail(t *testing.T) {
 	for index := range want {
 		if waits[index] != want[index] {
 			t.Fatalf("waits = %v, want %v", waits, want)
+		}
+	}
+}
+
+type noteRecorder struct {
+	dst    io.Writer
+	onNote func(string)
+}
+
+func (n *noteRecorder) Write(p []byte) (int, error) {
+	if strings.Contains(string(p), "does not answer") {
+		n.onNote("warn")
+	}
+	return n.dst.Write(p)
+}
+
+func TestFollowingWarnsAgainAfterASuccessfulReadSeparatesTwoOutages(t *testing.T) {
+	t.Parallel()
+	const statusPath = dbPath + "/backups/" + backup1
+	var (
+		mu      sync.Mutex
+		creates int
+		reads   int
+		events  []string
+	)
+	record := func(event string) {
+		mu.Lock()
+		defer mu.Unlock()
+		events = append(events, event)
+	}
+	h := backupServer(t, nil, map[string][]any{
+		"POST " + dbPath + "/backups": {aBackup("copying", nil)},
+		"GET " + base + "/databases":  {map[string]any{"items": []any{aDatabase("running", nil)}}},
+	})
+	h.app.Err = &noteRecorder{dst: h.err, onNote: record}
+	inner := h.handler
+	h.handler = func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.URL.Path == dbPath+"/backups" {
+			mu.Lock()
+			creates++
+			mu.Unlock()
+			inner(w, r)
+			return
+		}
+		if r.Method != http.MethodGet || r.URL.Path != statusPath {
+			inner(w, r)
+			return
+		}
+		mu.Lock()
+		reads++
+		turn := reads
+		mu.Unlock()
+		switch turn {
+		case 1:
+			record("read:503")
+			answer(w, http.StatusServiceUnavailable, map[string]any{"code": "refused", "detail": "Not now."})
+		case 2:
+			record("read:502")
+			w.WriteHeader(http.StatusBadGateway)
+			_, _ = w.Write([]byte("<html>Bad Gateway</html>"))
+		case 3:
+			record("read:copying")
+			answer(w, http.StatusOK, aBackup("copying", nil))
+		case 4:
+			record("read:503")
+			answer(w, http.StatusServiceUnavailable, map[string]any{"code": "refused", "detail": "Not now."})
+		case 5:
+			record("read:succeeded")
+			answer(w, http.StatusOK, aBackup("succeeded", map[string]any{"sizeBytes": 1 << 30}))
+		default:
+			t.Errorf("unexpected extra status read #%d", turn)
+			answer(w, http.StatusInternalServerError, map[string]any{"code": "unexpected", "detail": "Too many reads."})
+		}
+	}
+
+	code := h.run(backupArgs("create orders-db")...)
+	if code != 0 {
+		t.Fatalf("exit %d, stdout=%q stderr=%q", code, h.out.String(), h.err.String())
+	}
+	if creates != 1 {
+		t.Fatalf("creates = %d, want 1", creates)
+	}
+	if reads != 5 {
+		t.Fatalf("reads = %d, want 5", reads)
+	}
+	if count := strings.Count(h.err.String(), "does not answer"); count != 2 {
+		t.Fatalf("warnings on stderr = %d, want 2: %q", count, h.err.String())
+	}
+	wantEvents := []string{"read:503", "warn", "read:502", "read:copying", "read:503", "warn", "read:succeeded"}
+	if !slices.Equal(events, wantEvents) {
+		t.Fatalf("events = %v, want %v", events, wantEvents)
+	}
+	if count := strings.Count(h.out.String(), "Backup of orders-db: stored"); count != 1 {
+		t.Fatalf("stored messages on stdout = %d, want 1: %q", count, h.out.String())
+	}
+	for _, noise := range []string{"does not answer", "Trying again"} {
+		if strings.Contains(h.out.String(), noise) {
+			t.Fatalf("stdout leaked retry diagnostic %q: %q", noise, h.out.String())
 		}
 	}
 }
