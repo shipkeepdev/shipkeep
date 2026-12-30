@@ -41,6 +41,13 @@
       <img alt="Enzonic" src="docs/assets/sponsors/enzonic-on-light.svg" height="36" align="middle">
     </picture>
   </a>
+  &nbsp;&nbsp;&nbsp;&nbsp;
+  <a href="https://hostman.com">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/assets/sponsors/hostman-on-dark.svg">
+      <img alt="Hostman" src="docs/assets/sponsors/hostman-on-light.svg" height="26" align="middle">
+    </picture>
+  </a>
 </p>
 
 <p align="center">
