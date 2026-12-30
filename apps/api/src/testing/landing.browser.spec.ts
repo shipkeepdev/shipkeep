@@ -222,6 +222,58 @@ describe('landing page in Chromium', () => {
     });
   }
 
+  /** The sponsors' lists that show, the rows their marks take, where the first list starts and the page's title. */
+  const sponsors = (
+    page: Page,
+  ): Promise<{ lists: number; rows: number; left: number; titleInView: boolean }> =>
+    page.evaluate(`(() => {
+      const lists = [...document.querySelectorAll('.run ul')].filter((list) => list.getClientRects().length);
+      const marks = lists.flatMap((list) => [...list.querySelectorAll('li')]);
+      const title = document.querySelector('.hsp .mono').getBoundingClientRect();
+      return {
+        lists: lists.length,
+        rows: new Set(marks.map((mark) => Math.round(mark.getBoundingClientRect().top))).size,
+        left: lists[0].getBoundingClientRect().left,
+        titleInView: title.left >= 0 && title.right <= document.documentElement.clientWidth,
+      };
+    })()`);
+
+  it('lets the sponsors pass by in one line on a small phone, and wraps them under reduced motion', async () => {
+    const { page, problems } = await open('/fr', 360);
+    expect(await sponsors(page)).toMatchObject({ lists: 1, rows: 2, titleInView: true });
+
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await expect.poll(async () => (await sponsors(page)).lists).toBe(3);
+    const before = await sponsors(page);
+    expect(before).toMatchObject({ rows: 1, titleInView: true });
+    await expect.poll(async () => (await sponsors(page)).left).not.toBe(before.left);
+    // The copies are for the eye and the finger: a screen reader and the keyboard meet each sponsor once.
+    expect(
+      await page.evaluate(
+        `[...document.querySelectorAll('.run ul + ul')].every((list) => list.getAttribute('aria-hidden') === 'true' && [...list.querySelectorAll('a')].every((link) => link.tabIndex === -1))`,
+      ),
+    ).toBe(true);
+
+    // A sponsor reached with the keyboard is in view and stays there.
+    await page.keyboard.press('Tab');
+    const last = page.locator('.run ul').first().locator('li').last().locator('a').first();
+    await last.focus();
+    await expect.poll(async () => (await sponsors(page)).left).toBeLessThan(0);
+    const box = await last.boundingBox();
+    if (!box) throw new Error('the last sponsor is not drawn');
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(360);
+    await page.waitForTimeout(300);
+    expect((await last.boundingBox())?.x).toBe(box.x);
+
+    // A wider screen has room for all of them.
+    await page.setViewportSize({ width: 768, height: 900 });
+    expect(await sponsors(page)).toMatchObject({ lists: 1, rows: 1, titleInView: true });
+    expect(await violations(page)).toEqual([]);
+    expect(problems).toEqual([]);
+    await page.context().close();
+  });
+
   /** The canvas pixels of the hero for one of the page, or null while the plain picture shows. */
   const density = (page: Page): Promise<number | null> =>
     page.evaluate<number | null>(
