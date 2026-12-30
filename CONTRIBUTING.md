@@ -43,6 +43,7 @@ Shipkeep is licensed under [Apache-2.0](LICENSE). By contributing, you agree tha
 - **Commits:** follow [Conventional Commits](https://www.conventionalcommits.org/), for example `feat(agent): validate volume names`. A commit hook enforces the format; the first line is at most 100 characters.
 - **Pull requests:** fill in the template: what changed, why, how it was tested, security considerations. Link the issue (`Closes #123`). Aim for fewer than 500 changed lines, excluding generated code.
 - **Security review:** changes that touch the agent, authentication, secrets, builds, RBAC or the agent action list need the `security-review` label and a maintainer's review.
+- **Checks:** a change made only of unit tests, documentation or the landing page skips the long tests on real containers, servers and browsers, which cannot see it (`tools/ci/needs-real-tests.sh`). Everything runs every night.
 - **Merging:** pull requests are squash-merged once checks pass and a maintainer approves.
 
 ## Rules that every change must respect
@@ -96,7 +97,7 @@ DATABASE_URL=postgresql://shipkeep_app:shipkeep-dev-only@localhost:55432/shipkee
 MIGRATION_DATABASE_URL=postgresql://shipkeep:shipkeep@localhost:55432/shipkeep
 ```
 
-Changing only `SHIPKEEP_DEV_POSTGRES_PORT` is not enough: the API and the migrations connect through the two URLs, so if they still point at 5432 they will reach your other PostgreSQL (or nothing at all) instead of the development container. The passwords above are the local development defaults from `.env.example`; never use real credentials here. 
+Changing only `SHIPKEEP_DEV_POSTGRES_PORT` is not enough: the API and the migrations connect through the two URLs, so if they still point at 5432 they will reach your other PostgreSQL (or nothing at all) instead of the development container. The passwords above are the local development defaults from `.env.example`; never use real credentials here.
 
 ### Run an agent
 
