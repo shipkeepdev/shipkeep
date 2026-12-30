@@ -372,6 +372,55 @@ func TestStatusSummarizesApplications(t *testing.T) {
 	}
 }
 
+func TestStatusExplainsAnEmptyEnvironment(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, func(w http.ResponseWriter, _ *http.Request) {
+		answer(w, http.StatusOK, map[string]any{"items": []application{}})
+	})
+	if code := h.run(append([]string{"status"}, targetArgs()...)...); code != 0 {
+		t.Fatalf("exit %d, want 0: %s", code, h.err.String())
+	}
+	if got := strings.Count(h.err.String(), "No applications in this environment."); got != 1 {
+		t.Fatalf("stderr = %q, want the message once", h.err.String())
+	}
+	if !strings.Contains(h.out.String(), "APPLICATION") || !strings.Contains(h.out.String(), "DEPLOYMENT") {
+		t.Fatalf("stdout = %q, want the table header", h.out.String())
+	}
+	if len(h.requests) != 1 || !strings.HasSuffix(h.requests[0], "/applications") {
+		t.Fatalf("requests = %v, want only the applications list", h.requests)
+	}
+}
+
+func TestStatusWithAnApplicationDoesNotExplainAnEmptyEnvironment(t *testing.T) {
+	t.Parallel()
+	running := "running"
+	h := newHarness(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/applications"):
+			answer(w, http.StatusOK, map[string]any{"items": []application{{ID: app1, Name: "web"}}})
+		case strings.HasSuffix(r.URL.Path, "/deployments"):
+			answer(w, http.StatusOK, map[string]any{"items": []deployment{{ID: "d", State: "succeeded"}}})
+		default:
+			answer(w, http.StatusOK, map[string]any{"items": []replica{{Replica: 0, NodeName: "a", State: &running}}})
+		}
+	})
+	if code := h.run(append([]string{"status", "--app", "web"}, targetArgs()...)...); code != 0 {
+		t.Fatalf("exit %d, want 0: %s", code, h.err.String())
+	}
+	if strings.Contains(h.err.String(), "No applications in this environment.") {
+		t.Fatalf("stderr = %q, must not contain the empty message", h.err.String())
+	}
+	if code := h.run(append([]string{"status", "--app", "missing"}, targetArgs()...)...); code != 1 {
+		t.Fatalf("exit %d, want 1", code)
+	}
+	if !strings.Contains(h.err.String(), `no application is named "missing" here`) {
+		t.Fatalf("stderr = %q, want the specific error", h.err.String())
+	}
+	if strings.Contains(h.err.String(), "No applications in this environment.") {
+		t.Fatalf("stderr = %q, must not contain the empty message", h.err.String())
+	}
+}
+
 func TestStatusRefusesAnApplicationIDThatWouldChangeTheURL(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, func(w http.ResponseWriter, _ *http.Request) {
