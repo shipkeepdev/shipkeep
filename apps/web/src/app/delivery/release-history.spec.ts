@@ -14,9 +14,27 @@ const environment = {
 
 /** Three releases, newest first: #3 changed the port, #2 kept #1's configuration. */
 const releases = [
-  { id: 'r3', number: 3, image: 'nginx:1.27', config: { run: { port: 8080 } }, createdAt: '2026-11-09T12:00:00Z' },
-  { id: 'r2', number: 2, image: 'nginx:1.27', config: { run: { port: 80 } }, createdAt: '2026-11-08T12:00:00Z' },
-  { id: 'r1', number: 1, image: 'nginx:1.27', config: { run: { port: 80 } }, createdAt: '2026-11-07T12:00:00Z' },
+  {
+    id: 'r3',
+    number: 3,
+    image: 'nginx:1.27',
+    config: { run: { port: 8080 } },
+    createdAt: '2026-11-09T12:00:00Z',
+  },
+  {
+    id: 'r2',
+    number: 2,
+    image: 'nginx:1.27',
+    config: { run: { port: 80 } },
+    createdAt: '2026-11-08T12:00:00Z',
+  },
+  {
+    id: 'r1',
+    number: 1,
+    image: 'nginx:1.27',
+    config: { run: { port: 80 } },
+    createdAt: '2026-11-07T12:00:00Z',
+  },
 ] as unknown as readonly Release[];
 
 async function mount(language: 'en' | 'fr') {
@@ -33,14 +51,14 @@ async function mount(language: 'en' | 'fr') {
     await new Promise((resolve) => setTimeout(resolve, 0));
   }
   fixture.detectChanges();
-  const buttons = () =>
-    [...fixture.nativeElement.querySelectorAll('button')] as HTMLButtonElement[];
-  return { fixture, buttons };
+  const root = fixture.nativeElement as HTMLElement;
+  const buttons = () => [...root.querySelectorAll('button')];
+  return { fixture, root, buttons };
 }
 
 describe('release history comparison toggles (#1033)', () => {
   it('names each toggle with its release, in English and French', async () => {
-    const { fixture, buttons } = await mount('en');
+    const { fixture, root, buttons } = await mount('en');
     // The oldest release has nothing to compare with, so it has no toggle.
     expect(buttons().map((b) => b.getAttribute('aria-label'))).toEqual([
       'Show changes in release 3',
@@ -54,9 +72,8 @@ describe('release history comparison toggles (#1033)', () => {
       'Hide changes in release 3',
       'Show changes in release 2',
     ]);
-    const target = buttons()[0]?.getAttribute('aria-controls');
-    expect(target).toBe('release-changes-r3');
-    expect(fixture.nativeElement.querySelector(`#${target}`)?.textContent).toContain('port');
+    expect(buttons()[0]?.getAttribute('aria-controls')).toBe('release-changes-r3');
+    expect(root.querySelector('#release-changes-r3')?.textContent).toContain('port');
 
     // Opening the other comparison closes this one and renames both buttons.
     buttons()[1]?.click();
@@ -66,11 +83,8 @@ describe('release history comparison toggles (#1033)', () => {
       'Hide changes in release 2',
     ]);
     expect(buttons()[0]?.getAttribute('aria-controls')).toBeNull();
-    const same = buttons()[1]?.getAttribute('aria-controls');
-    expect(same).toBe('release-changes-r2');
-    expect(fixture.nativeElement.querySelector(`#${same}`)?.textContent).toContain(
-      'Same configuration.',
-    );
+    expect(buttons()[1]?.getAttribute('aria-controls')).toBe('release-changes-r2');
+    expect(root.querySelector('#release-changes-r2')?.textContent).toContain('Same configuration.');
   });
 
   it('names the toggles in French', async () => {
