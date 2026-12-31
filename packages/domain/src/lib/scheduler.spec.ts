@@ -220,6 +220,21 @@ describe('SPEC 6 scheduler examples', () => {
       expect(awaitedServers(request, 1, [full, ready])).toEqual([]);
       expect(awaitedServers(request, 1, [full])).toEqual([]);
     });
+
+    it('waits for a quiet server only when it can fit the last replica for a bound host port', () => {
+      const wanted = { ...request, ports: [8080] };
+      const ready = node('idle');
+      const quiet = node('quiet', { status: 'suspect' });
+
+      for (const nodes of [
+        [ready, quiet],
+        [quiet, ready],
+      ]) {
+        expect(awaitedServers(wanted, 1, nodes)).toEqual([]);
+        expect(awaitedServers(wanted, 2, nodes)).toEqual(['quiet']);
+        expect(awaitedServers(wanted, 3, nodes)).toEqual([]);
+      }
+    });
   });
 
   it('says why a server that ran the workload could not keep it', () => {
