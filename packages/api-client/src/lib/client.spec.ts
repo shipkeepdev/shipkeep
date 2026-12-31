@@ -101,4 +101,21 @@ describe('isProblemDetails', () => {
     expect(isProblemDetails(null)).toBe(false);
     expect(isProblemDetails('nope')).toBe(false);
   });
+
+  it('requires a string title', () => {
+    const valid = { type: 'x', title: 'Not Found', status: 404, code: 'not_found' };
+    expect(isProblemDetails(valid)).toBe(true);
+    expect(isProblemDetails({ type: valid.type, status: valid.status, code: valid.code })).toBe(
+      false,
+    );
+    expect(isProblemDetails({ ...valid, title: null })).toBe(false);
+    expect(isProblemDetails({ ...valid, title: 404 })).toBe(false);
+  });
+
+  it('continues validating type, status, and code', () => {
+    const valid = { type: 'x', title: 'Not Found', status: 404, code: 'not_found' };
+    expect(isProblemDetails({ ...valid, type: 123 })).toBe(false);
+    expect(isProblemDetails({ ...valid, status: '404' })).toBe(false);
+    expect(isProblemDetails({ ...valid, code: null })).toBe(false);
+  });
 });

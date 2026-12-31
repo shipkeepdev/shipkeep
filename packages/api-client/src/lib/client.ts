@@ -50,6 +50,7 @@ export function isProblemDetails(value: unknown): value is ProblemDetails {
   return (
     typeof value === 'object' &&
     value !== null &&
+    typeof (value as { title?: unknown }).title === 'string' &&
     typeof (value as { status?: unknown }).status === 'number' &&
     typeof (value as { code?: unknown }).code === 'string' &&
     typeof (value as { type?: unknown }).type === 'string'
