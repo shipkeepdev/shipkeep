@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
 import { I18n } from '../ui/i18n';
 
@@ -57,6 +57,11 @@ async function mount(language: 'en' | 'fr') {
 }
 
 describe('release history comparison toggles (#1033)', () => {
+  afterEach(() => {
+    // The next spec file starts in English again.
+    localStorage.removeItem('shipkeep-lang');
+  });
+
   it('names each toggle with its release, in English and French', async () => {
     const { fixture, root, buttons } = await mount('en');
     // The oldest release has nothing to compare with, so it has no toggle.
