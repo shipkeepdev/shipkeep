@@ -1,4 +1,4 @@
-import { parseAuditExport, type AuditEventDto } from './audit-export.js';
+import { AuditExportParseError, parseAuditExport, type AuditEventDto } from './audit-export.js';
 
 function makeEvent(id: string, action: string): AuditEventDto {
   return {
@@ -38,6 +38,7 @@ describe('parseAuditExport', () => {
     const first = makeEvent('00000000-0000-0000-0000-000000000010', 'app.created');
     const payload = `${JSON.stringify(first)}\n{not valid json\n`;
 
+    expect(() => parseAuditExport(payload)).toThrow(AuditExportParseError);
     expect(() => parseAuditExport(payload)).toThrow(/line 2/i);
   });
 
@@ -46,13 +47,23 @@ describe('parseAuditExport', () => {
     const second = makeEvent('00000000-0000-0000-0000-000000000011', 'app.deployed');
     const payload = `${JSON.stringify(first)}\n\n${JSON.stringify(second)}\n`;
 
+    expect(() => parseAuditExport(payload)).toThrow(AuditExportParseError);
     expect(() => parseAuditExport(payload)).toThrow(/line 2/i);
   });
 
   it('throws when a JSON line is not an object', () => {
-    expect(() => parseAuditExport('null\n')).toThrow(/line 1/i);
-    expect(() => parseAuditExport('[]\n')).toThrow(/line 1/i);
-    expect(() => parseAuditExport('"hello"\n')).toThrow(/line 1/i);
-    expect(() => parseAuditExport('42\n')).toThrow(/line 1/i);
+    for (const invalid of ['null\n', '[]\n', '"hello"\n', '42\n']) {
+      let caught: unknown;
+      try {
+        parseAuditExport(invalid);
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught).toBeInstanceOf(AuditExportParseError);
+      expect(caught).toBeInstanceOf(SyntaxError);
+      expect(caught).toBeInstanceOf(Error);
+      expect((caught as AuditExportParseError).line).toBe(1);
+      expect((caught as Error).message).toMatch(/line 1/i);
+    }
   });
 });

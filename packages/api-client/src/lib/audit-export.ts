@@ -2,10 +2,21 @@ import type { components } from '../gen/openapi.js';
 
 export type AuditEventDto = components['schemas']['AuditEventDto'];
 
+/** Error thrown when an audit NDJSON export contains invalid JSON or a non-object entry. */
+export class AuditExportParseError extends SyntaxError {
+  readonly line: number;
+
+  constructor(line: number, message: string) {
+    super(message);
+    this.name = 'AuditExportParseError';
+    this.line = line;
+  }
+}
+
 /**
  * Parses an `application/x-ndjson` response body from `/audit-events/export`
  * into an ordered array of audit events. Ignores a single trailing newline and
- * throws on invalid JSON lines or non-object entries.
+ * throws `AuditExportParseError` on invalid JSON lines or non-object entries.
  */
 export function parseAuditExport(text: string): AuditEventDto[] {
   const withoutTrailingNewline = text.endsWith('\r\n')
@@ -23,10 +34,16 @@ export function parseAuditExport(text: string): AuditEventDto[] {
       parsed = JSON.parse(line);
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
-      throw new SyntaxError(`Invalid JSON on audit export line ${String(lineNumber)}: ${reason}`);
+      throw new AuditExportParseError(
+        lineNumber,
+        `Invalid JSON on audit export line ${String(lineNumber)}: ${reason}`,
+      );
     }
     if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-      throw new Error(`Invalid audit export entry on line ${String(lineNumber)}: expected a JSON object`);
+      throw new AuditExportParseError(
+        lineNumber,
+        `Invalid audit export entry on line ${String(lineNumber)}: expected a JSON object`,
+      );
     }
     return parsed as AuditEventDto;
   });
