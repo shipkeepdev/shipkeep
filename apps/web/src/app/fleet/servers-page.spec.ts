@@ -238,7 +238,7 @@ describe('the servers: their list, adding one, and the page of each', () => {
       element().querySelector('[role="region"][aria-label="Servers"]')?.textContent ?? '';
     expect(table).toContain('edge-1');
     expect(table).toContain('ready');
-    expect(table).toContain('4 CPU · 8 GiB');
+    expect(table).toContain('4\u00a0CPU · 8\u00a0GiB');
   });
 
   it('reads the list again every 30 seconds, so a status changes on its own', async () => {

@@ -8,6 +8,7 @@ import {
   input,
   signal,
   untracked,
+  viewChild,
 } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { NgTemplateOutlet } from '@angular/common';
@@ -441,6 +442,7 @@ const COLUMNS =
 export class ServerPage {
   readonly organizationId = input.required<string>();
   readonly nodeId = input.required<string>();
+  private readonly untracked = viewChild(UntrackedContainers);
   private readonly api = inject(FleetApi);
   private readonly i18n = inject(I18n);
   private readonly crumbs = inject(PageCrumbs);
@@ -514,7 +516,9 @@ export class ServerPage {
     });
     const refresh = setInterval(() => {
       this.now.set(Date.now());
-      if (this.state() === 'ready') void this.load();
+      if (this.state() !== 'ready') return;
+      void this.load();
+      this.untracked()?.refresh();
     }, REFRESH_MS);
     const tick = setInterval(() => {
       this.now.set(Date.now());

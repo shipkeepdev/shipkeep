@@ -13,21 +13,20 @@ const BEAT = [
 export const PERIOD = 34;
 /** Always more than a period, so that a trace that beats never looks flat. */
 export const SAMPLES = 54;
-const FAINT = 0.35;
+const heightOf = (pulse: Pulse): number => (pulse === 'faint' ? 0.35 : 1);
 
 /** The line of one trace, its newest sample last. It enters from the right, as on a monitor. */
 export class PulseLine {
   private readonly line: number[] = [];
   /** How far the beat under way is: what started is always drawn to its end. */
   private at: number;
-  private height: number;
+  private height = 1;
 
   constructor(
     private pulse: Pulse,
     offset = 0,
   ) {
     this.at = offset % PERIOD;
-    this.height = pulse === 'faint' ? FAINT : 1;
     // As if it had been running: a page that opens must not show a flat line first.
     this.fill();
   }
@@ -47,7 +46,7 @@ export class PulseLine {
 
   advance(steps: number): void {
     for (let step = 0; step < steps; step++) {
-      if (this.at === 0) this.height = this.pulse === 'faint' ? FAINT : 1;
+      if (this.at === 0) this.height = heightOf(this.pulse);
       const beating = this.at > 0 || this.pulse !== 'flat';
       this.line.push(beating ? (BEAT[this.at] ?? 0) * this.height : 0);
       if (beating) this.at = (this.at + 1) % PERIOD;
@@ -58,6 +57,8 @@ export class PulseLine {
   /** The whole line as it will be: for the first drawing, and for those who want no motion. */
   fill(): void {
     if (this.pulse === 'flat') this.at = 0;
+    // Nothing is played here: no beat of the state before is left to end.
+    this.height = heightOf(this.pulse);
     this.advance(SAMPLES);
   }
 }

@@ -31,10 +31,20 @@ export function leftLive(
   );
 }
 
-/** The deployment an application runs now, among its own, newest first. None once it is stopped. */
-export function servingDeployment(deployments: readonly Deployment[]): Deployment | undefined {
+/** The last deployment that left an application serving, newest first. None once it is stopped. */
+export function lastLive(deployments: readonly Deployment[]): Deployment | undefined {
   const success = deployments.find(({ state }) => state === 'succeeded');
   return leftLive(success) ? success : undefined;
+}
+
+/**
+ * The deployment an application runs now, as far as its deployments say. A `recreate` that failed
+ * after it stopped its release first (ADR 0038), and nothing here says that it was put back.
+ */
+export function servingDeployment(deployments: readonly Deployment[]): Deployment | undefined {
+  const live = lastLive(deployments);
+  const since = live ? deployments.slice(0, deployments.indexOf(live)) : [];
+  return since.some(({ state, recreate }) => state === 'failed' && recreate) ? undefined : live;
 }
 
 /**

@@ -18,12 +18,21 @@ class Host {
 describe('the trace of something that runs', () => {
   let see: (canvas: Element, isIntersecting: boolean) => void = () => undefined;
   const unobserved: Element[] = [];
-  const calm = { matches: false, addEventListener: () => undefined };
+  const calm = {
+    matches: false,
+    change: (): void => undefined,
+    addEventListener: (_event: string, listener: () => void) => {
+      calm.change = listener;
+    },
+  };
   /** The clocks that run: one at most, and none when nothing moves. */
   const clocks = new Map<number, () => void>();
   let started = 0;
   /** The color of each drawing, in order. */
   const drawn: string[] = [];
+  /** How high the line of each drawing goes, in pixels. */
+  const peaks: number[] = [];
+  let top = 11;
   let now = 0;
 
   beforeAll(() => {
@@ -52,8 +61,14 @@ describe('the trace of something that runs', () => {
       clearRect: nothing,
       createLinearGradient: () => ({ addColorStop: nothing }),
       beginPath: nothing,
-      lineTo: nothing,
-      stroke: nothing,
+      lineTo: (_x: number, y: number) => {
+        top = Math.min(top, y);
+      },
+      stroke: () => {
+        // The trace is 16 pixels high, and a flat line is at 11.
+        peaks.push(11 - top);
+        top = 11;
+      },
       arc: nothing,
       fill: nothing,
       set fillStyle(color: string) {
@@ -70,7 +85,7 @@ describe('the trace of something that runs', () => {
     TestBed.configureTestingModule({ providers: [provideZonelessChangeDetection()] });
     calm.matches = false;
     clocks.clear();
-    drawn.length = unobserved.length = 0;
+    drawn.length = peaks.length = unobserved.length = 0;
   });
 
   // What a screen leaves behind stops at the next tick, whatever the test did.
@@ -160,6 +175,22 @@ describe('the trace of something that runs', () => {
     await fixture.whenStable();
     expect(drawn.at(-1)).toBe('#ff0000');
     expect(clocks.size).toBe(0);
+    fixture.destroy();
+  });
+
+  it('is drawn as it will be when less motion is asked for while it plays', async () => {
+    const { fixture, canvas } = await open();
+    see(canvas, true);
+    fixture.componentInstance.status.set({ color: '#ff0000', pulse: 'flat' });
+    await fixture.whenStable();
+    const before = drawn.length;
+    // The last beat is still on the screen, and nothing will push it out.
+    expect(peaks.at(-1)).toBeGreaterThan(0);
+    calm.matches = true;
+    calm.change();
+    expect(drawn).toHaveLength(before + 1);
+    expect(peaks.at(-1)).toBe(0);
+    expect(second()).toBe(false);
     fixture.destroy();
   });
 

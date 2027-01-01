@@ -16,8 +16,8 @@ import {
   clock,
   deploymentStatus,
   duration,
+  lastLive,
   pastDeployment,
-  servingDeployment,
   servingStatus,
   shortDate,
   BLUE,
@@ -799,8 +799,14 @@ export class ApplicationPage {
     return status.pulse || this.running() > 0 ? status : { ...status, pulse: 'flat' };
   });
   protected rowStatus(deployment: Deployment): Status {
-    const serving = servingDeployment(this.deployments.items());
-    return pastDeployment(deployment, deployment.id === serving?.id && this.running() > 0);
+    // Another release may run: that of a deployment which failed once its replicas had started.
+    const runs = this.replicas
+      .items()
+      .some(({ releaseId, state }) => releaseId === deployment.releaseId && state === 'running');
+    return pastDeployment(
+      deployment,
+      runs && deployment.id === lastLive(this.deployments.items())?.id,
+    );
   }
   /** The deployment the pipeline shows: the one asked for, the one running, or the latest. */
   protected readonly focus = computed(

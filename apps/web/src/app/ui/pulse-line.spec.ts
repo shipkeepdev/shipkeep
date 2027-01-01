@@ -46,6 +46,18 @@ describe('PulseLine', () => {
     expect(peak(line)).toBe(1);
   });
 
+  it('is drawn whole as the state is now, whatever beat was under way', () => {
+    for (let offset = 0; offset < PERIOD; offset++) {
+      const line = new PulseLine('beats', offset);
+      line.become('faint');
+      line.fill();
+      expect(peak(line)).toBeCloseTo(0.35);
+      line.become('flat');
+      line.fill();
+      expect(peak(line)).toBe(0);
+    }
+  });
+
   it('never keeps more than the trace shows', () => {
     const line = new PulseLine('beats');
     line.advance(1000);

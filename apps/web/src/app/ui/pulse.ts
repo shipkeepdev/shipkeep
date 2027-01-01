@@ -103,6 +103,12 @@ class Monitors {
       this.wake();
     });
     this.calm.addEventListener('change', () => {
+      // What was being played stops where it is: each trace is drawn whole instead.
+      if (this.calm.matches)
+        for (const monitor of this.all.values()) {
+          monitor.line.fill();
+          if (this.seen.has(monitor)) monitor.draw();
+        }
       this.wake();
     });
     for (const sign of ['pointermove', 'pointerdown', 'keydown', 'wheel'])

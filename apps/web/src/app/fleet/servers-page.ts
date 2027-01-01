@@ -127,10 +127,10 @@ const COLUMNS =
                   </div>
                   <div class="flex flex-col gap-[5px]">
                     <div class="flex flex-col gap-[3px] text-[11px] text-mute2">
-                      <span class="whitespace-nowrap">{{ n.spec || '—' }}</span>
+                      <span class="sm:whitespace-nowrap">{{ n.spec || '—' }}</span>
                     </div>
                     <div class="flex flex-col gap-[3px] text-[11px] text-mute2">
-                      <span class="whitespace-nowrap"
+                      <span class="sm:whitespace-nowrap"
                         >{{ 'Disk' | t }} · {{ n.disk === null ? '—' : n.disk + ' %' }}</span
                       >
                       <div class="bar">
@@ -196,6 +196,8 @@ export class ServersPage {
           .join(' · '),
         spec: [cpu ? `${String(cpu)} CPU` : '', memory ? this.i18n.size(memory.bytes) : '']
           .filter(Boolean)
+          // On a phone it takes two lines: a number stays with its unit.
+          .map((part) => part.replaceAll(' ', '\u00a0'))
           .join(' · '),
         disk: disk ? percent(disk - free, disk) : null,
         os: [text('os'), text('os_version')].filter(Boolean).join(' '),

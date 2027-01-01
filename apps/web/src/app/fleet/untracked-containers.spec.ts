@@ -72,6 +72,33 @@ function setup(first: readonly UntrackedContainer[]) {
 }
 
 describe('untracked containers on the server page', () => {
+  it('says what each one does now, each time the page reads again', async () => {
+    const page = setup([lost]);
+    await page.settle();
+    const pulse = () =>
+      (page.fixture.nativeElement as HTMLElement)
+        .querySelector('sk-pulse')
+        ?.getAttribute('data-pulse');
+    expect(pulse()).toBe('beats');
+    for (const [state, expected] of [
+      ['restarting', 'faint'],
+      ['exited', 'flat'],
+    ] as const) {
+      page.api.untrackedContainers.mockResolvedValue([{ ...lost, state }]);
+      page.fixture.componentInstance.refresh();
+      await page.settle();
+      expect(pulse(), state).toBe(expected);
+    }
+  });
+
+  it('asks nothing more of a server that runs none', async () => {
+    const page = setup([]);
+    await page.settle();
+    page.fixture.componentInstance.refresh();
+    await page.settle();
+    expect(page.api.untrackedContainers).toHaveBeenCalledTimes(1);
+  });
+
   it('shows nothing while the server runs none', async () => {
     const page = setup([]);
     await page.settle();

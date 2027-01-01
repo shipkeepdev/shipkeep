@@ -6,6 +6,7 @@ import {
   duration,
   leftLive,
   nodeStatus,
+  lastLive,
   pastDeployment,
   replicaStatus,
   servingDeployment,
@@ -239,6 +240,14 @@ describe('the pulse of what runs', () => {
     expect(servingDeployment([failed, second, first])?.id).toBe('2');
     expect(servingDeployment([deployment('4', 'succeeded', true), second])).toBeUndefined();
     expect(servingDeployment([])).toBeUndefined();
+
+    // A failed recreate stopped the release before it, and may not have put it back.
+    const recreated = { ...failed, recreate: true };
+    expect(servingDeployment([recreated, second])).toBeUndefined();
+    expect(servingDeployment([deployment('5', 'building'), recreated, second])).toBeUndefined();
+    expect(servingDeployment([deployment('5', 'succeeded'), recreated, second])?.id).toBe('5');
+    // Where the replicas are known, they decide.
+    expect(lastLive([recreated, second])?.id).toBe('2');
 
     // The others are no longer live: they succeeded, and are over.
     expect(pastDeployment(second, true)).toMatchObject({ label: 'live', pulse: 'beats' });

@@ -380,6 +380,29 @@ describe('delivery screens', () => {
       completedAt: null,
     });
 
+    it('lets beat the deployment whose own replicas run, and no other', async () => {
+      const old = { ...deployment('succeeded'), id: 'd-old', releaseId: 'r-old' };
+      const failed = { ...deployment('failed'), id: 'd-new', releaseId: 'r-new', recreate: true };
+      let running = 'r-new';
+      routes = {
+        [`GET ${BASE}/applications/${APP}`]: () => json(application),
+        [`GET ${BASE}/applications/${APP}/deployments`]: () => json({ items: [failed, old] }),
+        [`GET ${BASE}/applications/${APP}/replicas`]: () =>
+          json({ items: [{ ...replica, releaseId: running }] }),
+      };
+      const beating = () => element().querySelectorAll('#panel-deployments [data-pulse]').length;
+      await harness.navigateByUrl(danger.replace(/\?.*$/, '?tab=deployments'));
+      await settle();
+      expect(element().querySelector('#panel-deployments')?.textContent).toContain('succeeded');
+      // The replica left is that of the release that failed: the one before it is stopped.
+      expect(beating()).toBe(0);
+
+      running = 'r-old';
+      sources[0]?.emit({ applicationId: APP });
+      await settle();
+      expect(beating()).toBe(1);
+    });
+
     it('stops a running application after asking once more, and never offers to delete it', async () => {
       const live = { ...deployment('succeeded'), id: 'd-new', releaseId: 'r-new', stop: false };
       let deployments: unknown[] = [live];
