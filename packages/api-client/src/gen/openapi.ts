@@ -2264,6 +2264,22 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/map": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get: operations["readEnvironmentMap"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/secrets": {
         readonly parameters: {
             readonly query?: never;
@@ -4090,6 +4106,18 @@ export type components = {
             /** Format: date-time */
             readonly updatedAt: string;
         };
+        readonly EnvironmentMapDto: {
+            /** @description By name, at most 200. */
+            readonly applications: readonly components["schemas"]["MapApplicationDto"][];
+            /** @description By name, at most 200. */
+            readonly databases: readonly components["schemas"]["MapDatabaseDto"][];
+            /** @description A database in `databases`, or a variable whose value names another service of the environment, by a domain or by its name on the private network. Says that one names the other, not that requests go that way. */
+            readonly links: readonly components["schemas"]["MapLinkDto"][];
+            /** @description Those that hold one of them. */
+            readonly servers: readonly components["schemas"]["MapServerDto"][];
+            /** @description True when there are more applications or databases than listed. */
+            readonly truncated: boolean;
+        };
         readonly EnvironmentPageDto: {
             readonly items: readonly components["schemas"]["EnvironmentDto"][];
             /** Format: uuid */
@@ -4348,6 +4376,102 @@ export type components = {
             readonly next?: components["schemas"]["LogCursorDto"];
             /** @description Lines of the period searched that were not kept: the organization had reached its log volume of the day, from `from` until that UTC day ended (`until`). */
             readonly notKept?: components["schemas"]["LogGapDto"];
+        };
+        readonly MapApplicationDto: {
+            /** @description The replicas its configuration asks for. */
+            readonly asked: number;
+            /** @description Its last deployment, ended or not. */
+            readonly deployment: components["schemas"]["MapDeploymentDto"] | null;
+            readonly domains: readonly components["schemas"]["MapDomainDto"][];
+            /** Format: uuid */
+            readonly id: string;
+            readonly name: string;
+            /** @description The number of the release that serves, null when none does. */
+            readonly release: number | null;
+            /** @description Where its replicas are. */
+            readonly servers: readonly components["schemas"]["MapPlacementDto"][];
+            /** @enum {string} */
+            readonly source: "image" | "git";
+            /**
+             * @description What it does now, from its replicas. `running`: all those asked for; `degraded`: some of them; `down`: none; `unknown`: no server has looked at them yet; `stopped` and `maintenance`: someone asked for it; `not_deployed`: no deployment succeeded yet.
+             * @enum {string}
+             */
+            readonly state: "not_deployed" | "stopped" | "maintenance" | "running" | "degraded" | "down" | "unknown";
+        };
+        readonly MapDatabaseDto: {
+            readonly backup: components["schemas"]["DatabaseBackupsDto"];
+            readonly container: components["schemas"]["DatabaseContainerDto"];
+            /** @enum {string} */
+            readonly engine: "postgresql" | "mysql" | "mariadb" | "redis" | "mongodb";
+            /** Format: uuid */
+            readonly id: string;
+            readonly major: string;
+            readonly name: string;
+            /** @description The last restore of the database, null when none was ever asked. */
+            readonly restore: components["schemas"]["DatabaseRestoreDto"] | null;
+            readonly server: components["schemas"]["DatabaseServerDto"];
+            /**
+             * @description creating, restoring, starting, restarting, stopping, updating, resizing, rotating, switching and deleting are under way; a new database is restoring until it holds all of its backup; one that is switching moves to the data a restore in place brought beside it; the database keeps running while it rotates. After failed, start tries again.
+             * @enum {string}
+             */
+            readonly state: "creating" | "restoring" | "starting" | "restarting" | "stopping" | "updating" | "resizing" | "rotating" | "switching" | "deleting" | "running" | "stopped" | "failed";
+            /** Format: date-time */
+            readonly updatedAt: string;
+        };
+        readonly MapDeploymentDto: {
+            /** Format: date-time */
+            readonly finishedAt: string | null;
+            /** Format: uuid */
+            readonly id: string;
+            /** @enum {string|null} */
+            readonly maintenance: "enter" | "leave" | null;
+            readonly recreate: boolean;
+            /** Format: date-time */
+            readonly startedAt: string;
+            /** @enum {string} */
+            readonly state: "queued" | "building" | "built" | "stopping" | "releasing" | "scheduling" | "starting" | "health_checking" | "switching" | "draining" | "succeeded" | "failed" | "cancelled" | "rolled_back";
+            readonly stop: boolean;
+        };
+        readonly MapDomainDto: {
+            /** @description Given by `auto_domain`, and not listed in the configuration. */
+            readonly automatic: boolean;
+            readonly hostname: string;
+            /** @description False for a test address, in plain HTTP. */
+            readonly https: boolean;
+        };
+        readonly MapLinkDto: {
+            /**
+             * Format: uuid
+             * @description The application that names the other.
+             */
+            readonly from: string;
+            /**
+             * Format: uuid
+             * @description The application or the database it names.
+             */
+            readonly to: string;
+            /** @description The variables that name it. Their values are never given. */
+            readonly variables: readonly string[];
+        };
+        readonly MapPlacementDto: {
+            /**
+             * Format: uuid
+             * @description One of `servers`.
+             */
+            readonly id: string;
+            readonly replicas: number;
+            /** @description How many of them are known to run. */
+            readonly running: number;
+        };
+        readonly MapServerDto: {
+            /** Format: uuid */
+            readonly id: string;
+            readonly name: string;
+            /**
+             * @description `down`: it does not answer, and what it last said of its containers is not now.
+             * @enum {string}
+             */
+            readonly status: "enrolling" | "ready" | "suspect" | "down" | "draining" | "removed";
         };
         readonly MemberPageDto: {
             readonly items: readonly components["schemas"]["MemberViewDto"][];
@@ -10057,6 +10181,29 @@ export interface operations {
                     readonly [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    readonly readEnvironmentMap: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly environmentId: string;
+                readonly organizationId: string;
+                readonly projectId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["EnvironmentMapDto"];
+                };
             };
         };
     };

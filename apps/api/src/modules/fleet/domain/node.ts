@@ -1,7 +1,15 @@
 import { InvalidInputError } from '@shipkeep/domain';
 
 /** Node lifecycle (SPEC section 5.2). */
-export type NodeStatus = 'enrolling' | 'ready' | 'suspect' | 'down' | 'draining' | 'removed';
+export const NODE_STATUSES = [
+  'enrolling',
+  'ready',
+  'suspect',
+  'down',
+  'draining',
+  'removed',
+] as const;
+export type NodeStatus = (typeof NODE_STATUSES)[number];
 
 /** Hardware and software facts reported by the agent (proto `NodeFacts`), as stored. */
 export type NodeFacts = Readonly<Record<string, string | number>>;

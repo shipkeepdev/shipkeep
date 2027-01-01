@@ -17,13 +17,13 @@ Other platforms answer with a canvas where people draw the links. Such a drawing
 ### What is on it
 
 1. Domains, then applications, then databases, each with its state, its servers and, for a database, its last backup.
-2. **A link exists only because something states it**: a domain in `domains`, a database in `databases`, or an environment variable whose value names the domain of another application of the environment. The configuration read is that of the release that runs, or the current one when none does.
+2. **A link exists only because something states it**: a domain in `domains`, a database in `databases`, or an environment variable whose value names another service of the environment, by a domain or by its name on the private network (ADR 0034). The configuration read is that of the release that runs, or the current one when none does.
 3. A link made by a variable carries the name of the variable. Its value never leaves the control plane, and a secret is never read to find a link.
-4. An address typed by hand makes no link, and the map does not guess one. Declaring the database in `shipkeep.yml` makes it appear.
+4. The map guesses nothing. An IP address, a mailbox, a word that happens to be the name of a service and a name outside the environment make no link. A link says that one service names another, not that requests go that way.
 
 ### How it is read
 
-5. One endpoint returns the whole map under `environment.read`. It is read in one snapshot, so a link never points to something missing, and it is bounded: past the bound, the answer says that it is cut.
+5. One endpoint returns the whole map under `environment.read`. A link is given only when both of its ends are, so it never points to something missing. The answer is bounded, and says when it is cut.
 6. The servers named are those that hold something of this environment, with their name and whether they answer. Their capacity and addresses stay under `node.manage`.
 7. Traffic is not part of it. Each measured figure comes from the metrics API, and its absence never hides the map. Only traffic that is measured is drawn: requests reach an application through its domain, and nothing measures what goes from an application to a database.
 

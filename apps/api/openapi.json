@@ -10836,6 +10836,63 @@
         ]
       }
     },
+    "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/map": {
+      "get": {
+        "operationId": "readEnvironmentMap",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "environmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvironmentMapDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "tags": [
+          "environments"
+        ]
+      }
+    },
     "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/applications/{applicationId}/metrics": {
       "get": {
         "operationId": "applicationMetrics",
@@ -21496,6 +21553,372 @@
         },
         "required": [
           "deletesData"
+        ]
+      },
+      "MapDomainDto": {
+        "type": "object",
+        "properties": {
+          "hostname": {
+            "type": "string"
+          },
+          "automatic": {
+            "type": "boolean",
+            "description": "Given by `auto_domain`, and not listed in the configuration."
+          },
+          "https": {
+            "type": "boolean",
+            "description": "False for a test address, in plain HTTP."
+          }
+        },
+        "required": [
+          "hostname",
+          "automatic",
+          "https"
+        ]
+      },
+      "MapPlacementDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "One of `servers`."
+          },
+          "replicas": {
+            "type": "integer"
+          },
+          "running": {
+            "type": "integer",
+            "description": "How many of them are known to run."
+          }
+        },
+        "required": [
+          "id",
+          "replicas",
+          "running"
+        ]
+      },
+      "MapDeploymentDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "building",
+              "built",
+              "stopping",
+              "releasing",
+              "scheduling",
+              "starting",
+              "health_checking",
+              "switching",
+              "draining",
+              "succeeded",
+              "failed",
+              "cancelled",
+              "rolled_back"
+            ]
+          },
+          "stop": {
+            "type": "boolean"
+          },
+          "maintenance": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "enter",
+              "leave",
+              null
+            ]
+          },
+          "recreate": {
+            "type": "boolean"
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "finishedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "state",
+          "stop",
+          "maintenance",
+          "recreate",
+          "startedAt",
+          "finishedAt"
+        ]
+      },
+      "MapApplicationDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "image",
+              "git"
+            ]
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "not_deployed",
+              "stopped",
+              "maintenance",
+              "running",
+              "degraded",
+              "down",
+              "unknown"
+            ],
+            "description": "What it does now, from its replicas. `running`: all those asked for; `degraded`: some of them; `down`: none; `unknown`: no server has looked at them yet; `stopped` and `maintenance`: someone asked for it; `not_deployed`: no deployment succeeded yet."
+          },
+          "release": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The number of the release that serves, null when none does."
+          },
+          "asked": {
+            "type": "integer",
+            "description": "The replicas its configuration asks for."
+          },
+          "domains": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MapDomainDto"
+            }
+          },
+          "servers": {
+            "description": "Where its replicas are.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MapPlacementDto"
+            }
+          },
+          "deployment": {
+            "description": "Its last deployment, ended or not.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MapDeploymentDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "source",
+          "state",
+          "release",
+          "asked",
+          "domains",
+          "servers",
+          "deployment"
+        ]
+      },
+      "MapDatabaseDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "engine": {
+            "type": "string",
+            "enum": [
+              "postgresql",
+              "mysql",
+              "mariadb",
+              "redis",
+              "mongodb"
+            ]
+          },
+          "major": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "creating",
+              "restoring",
+              "starting",
+              "restarting",
+              "stopping",
+              "updating",
+              "resizing",
+              "rotating",
+              "switching",
+              "deleting",
+              "running",
+              "stopped",
+              "failed"
+            ],
+            "description": "creating, restoring, starting, restarting, stopping, updating, resizing, rotating, switching and deleting are under way; a new database is restoring until it holds all of its backup; one that is switching moves to the data a restore in place brought beside it; the database keeps running while it rotates. After failed, start tries again."
+          },
+          "server": {
+            "$ref": "#/components/schemas/DatabaseServerDto"
+          },
+          "container": {
+            "$ref": "#/components/schemas/DatabaseContainerDto"
+          },
+          "backup": {
+            "$ref": "#/components/schemas/DatabaseBackupsDto"
+          },
+          "restore": {
+            "description": "The last restore of the database, null when none was ever asked.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DatabaseRestoreDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "engine",
+          "major",
+          "state",
+          "server",
+          "container",
+          "backup",
+          "restore",
+          "updatedAt"
+        ]
+      },
+      "MapServerDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "enrolling",
+              "ready",
+              "suspect",
+              "down",
+              "draining",
+              "removed"
+            ],
+            "description": "`down`: it does not answer, and what it last said of its containers is not now."
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "status"
+        ]
+      },
+      "MapLinkDto": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The application that names the other."
+          },
+          "to": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The application or the database it names."
+          },
+          "variables": {
+            "description": "The variables that name it. Their values are never given.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "variables"
+        ]
+      },
+      "EnvironmentMapDto": {
+        "type": "object",
+        "properties": {
+          "applications": {
+            "description": "By name, at most 200.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MapApplicationDto"
+            }
+          },
+          "databases": {
+            "description": "By name, at most 200.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MapDatabaseDto"
+            }
+          },
+          "servers": {
+            "description": "Those that hold one of them.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MapServerDto"
+            }
+          },
+          "links": {
+            "description": "A database in `databases`, or a variable whose value names another service of the environment, by a domain or by its name on the private network. Says that one names the other, not that requests go that way.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MapLinkDto"
+            }
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "True when there are more applications or databases than listed."
+          }
+        },
+        "required": [
+          "applications",
+          "databases",
+          "servers",
+          "links",
+          "truncated"
         ]
       },
       "MetricPointDto": {

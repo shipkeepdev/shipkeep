@@ -6,6 +6,7 @@ import { AuditModule } from './modules/audit/audit.module';
 import { BackupsModule } from './modules/backups/backups.module';
 import { ConfirmationsModule } from './modules/confirmations/confirmations.module';
 import { DataModule } from './modules/data/data.module';
+import { EnvironmentMapModule } from './modules/environment-map/environment-map.module';
 import { DeploymentsModule } from './modules/deployments/deployments.module';
 import { FleetModule } from './modules/fleet/fleet.module';
 import { GitModule } from './modules/git/git.module';
@@ -49,6 +50,7 @@ import { PrismaModule } from './platform/prisma/prisma.module';
     AppsModule,
     DeploymentsModule,
     DataModule,
+    EnvironmentMapModule,
     ObservabilityModule,
     IdentityModule,
     TenantAccessModule,
