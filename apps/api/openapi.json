@@ -10893,6 +10893,73 @@
         ]
       }
     },
+    "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/map/without/{nodeId}": {
+      "get": {
+        "operationId": "readEnvironmentWithoutServer",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "environmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "nodeId",
+            "required": true,
+            "in": "path",
+            "description": "One of the `servers` of the map.",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerLossDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "tags": [
+          "environments"
+        ]
+      }
+    },
     "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/applications/{applicationId}/metrics": {
       "get": {
         "operationId": "applicationMetrics",
@@ -21598,6 +21665,37 @@
           "running"
         ]
       },
+      "MapVolumeDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "serverId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The one of `servers` that holds its data."
+          },
+          "lastBackupAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When its last backup that succeeded ended; null when none ever did."
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "serverId",
+          "lastBackupAt"
+        ]
+      },
       "MapDeploymentDto": {
         "type": "object",
         "properties": {
@@ -21717,6 +21815,13 @@
               "$ref": "#/components/schemas/MapPlacementDto"
             }
           },
+          "volumes": {
+            "description": "Those it mounts, by name.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MapVolumeDto"
+            }
+          },
           "deployment": {
             "description": "Its last deployment, ended or not.",
             "anyOf": [
@@ -21738,6 +21843,7 @@
           "asked",
           "domains",
           "servers",
+          "volumes",
           "deployment"
         ]
       },
@@ -21895,7 +22001,7 @@
             }
           },
           "servers": {
-            "description": "Those that hold one of them.",
+            "description": "Those that hold one of them, or a volume that one mounts.",
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/MapServerDto"
@@ -21910,7 +22016,7 @@
           },
           "truncated": {
             "type": "boolean",
-            "description": "True when there are more applications or databases than listed."
+            "description": "True when there are more applications, databases or volumes than listed."
           }
         },
         "required": [
@@ -21918,6 +22024,193 @@
           "databases",
           "servers",
           "links",
+          "truncated"
+        ]
+      },
+      "NextServerDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "replicas": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "replicas"
+        ]
+      },
+      "ApplicationWithoutServerDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "not_deployed",
+              "stopped",
+              "maintenance",
+              "running",
+              "degraded",
+              "down",
+              "unknown"
+            ],
+            "description": "What it would do, from the replicas it has on other servers. One that refers to a lost database may still be `running`, without it."
+          },
+          "running": {
+            "type": "integer",
+            "description": "The replicas that would still run."
+          },
+          "databases": {
+            "description": "The lost databases its configuration refers to.",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "volumes": {
+            "description": "The lost volumes it mounts.",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "recovery": {
+            "type": "string",
+            "enum": [
+              "redeploy",
+              "restore",
+              "refused"
+            ],
+            "description": "`redeploy`: a deployment would put all its replicas on `servers`; `restore`: its data has to come back from a backup first; `refused`: no other server takes it, for the reason in `refusal`. Shipkeep does none of it by itself."
+          },
+          "servers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NextServerDto"
+            }
+          },
+          "refusal": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "state",
+          "running",
+          "databases",
+          "volumes",
+          "recovery",
+          "servers",
+          "refusal"
+        ]
+      },
+      "LostDatabaseDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "lastBackupAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "What came after is lost; everything is when null, as no backup ever succeeded."
+          }
+        },
+        "required": [
+          "id",
+          "lastBackupAt"
+        ]
+      },
+      "LostVolumeDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "applicationId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Null once its application is deleted."
+          },
+          "lastBackupAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "What came after is lost; everything is when null, as no backup ever succeeded."
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "applicationId",
+          "lastBackupAt"
+        ]
+      },
+      "ServerLossDto": {
+        "type": "object",
+        "properties": {
+          "server": {
+            "$ref": "#/components/schemas/MapServerDto"
+          },
+          "applications": {
+            "description": "Those that run and have a replica, a volume or a database there, by name. The others would notice nothing by themselves.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ApplicationWithoutServerDto"
+            }
+          },
+          "databases": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LostDatabaseDto"
+            }
+          },
+          "volumes": {
+            "description": "Those of applications, the ones that nothing mounts any more included.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LostVolumeDto"
+            }
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "True when the environment has more than its map shows: the rest is not counted."
+          }
+        },
+        "required": [
+          "server",
+          "applications",
+          "databases",
+          "volumes",
           "truncated"
         ]
       },

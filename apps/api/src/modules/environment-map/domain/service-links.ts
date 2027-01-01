@@ -5,7 +5,7 @@ export interface LinkedApplication {
   readonly domains: readonly string[];
   readonly databases: readonly { readonly ref: string; readonly env: string }[];
   /** Its plain variables. A secret is not among them: none is read to find a link. */
-  readonly env: Readonly<Record<string, string>>;
+  readonly env: Readonly<Record<string, string | undefined>>;
 }
 
 /** One service names another. Nothing says that requests go that way, nor how many. */
@@ -45,7 +45,7 @@ export function serviceLinks(
     };
     for (const { ref, env: variable } of declared) link(databaseIds.get(ref), variable);
     for (const [variable, value] of Object.entries(env)) {
-      const { addressed, bare } = hostsIn(value);
+      const { addressed, bare } = hostsIn(value ?? '');
       for (const host of addressed) link(named(full, host) ?? short.get(host), variable);
       for (const host of bare) link(named(full, host), variable);
     }

@@ -16,7 +16,7 @@ Other platforms answer with a canvas where people draw the links. Such a drawing
 
 ### What is on it
 
-1. Domains, then applications, then databases, each with its state, its servers and, for a database, its last backup.
+1. Domains, then applications, then databases, each with its state, its servers and, for a database or a volume, its last backup.
 2. **A link exists only because something states it**: a domain in `domains`, a database in `databases`, or an environment variable whose value names another service of the environment, by a domain or by its name on the private network (ADR 0034). The configuration read is that of the release that runs, or the current one when none does.
 3. A link made by a variable carries the name of the variable. Its value never leaves the control plane, and a secret is never read to find a link.
 4. The map guesses nothing. An IP address, a mailbox, a word that happens to be the name of a service and a name outside the environment make no link. A link says that one service names another, not that requests go that way.

@@ -1,6 +1,7 @@
 import { Client } from 'pg';
 import { v7 as uuidv7 } from 'uuid';
 
+import { applicationRows, imageConfig as config } from '../../testing/application-rows';
 import {
   backupRow,
   databaseAllocationRow,
@@ -28,102 +29,7 @@ describe('the map of an environment over HTTP', () => {
   let gone: string;
   const ids: Record<string, string> = {};
 
-  const config = (name: string, declares: object = {}) => ({
-    version: 1,
-    name,
-    build: { type: 'image', image: `ghcr.io/acme/${name}@sha256:${'c'.repeat(64)}` },
-    run: { port: 3000 },
-    ...declares,
-  });
-
-  async function application(name: string, current: object, environmentId = fixture.environmentId) {
-    const id = uuidv7();
-    await insertRow(admin, 'applications', {
-      id,
-      organization_id: fixture.organizationId,
-      project_id: fixture.projectId,
-      environment_id: environmentId,
-      name,
-      source: 'image',
-      config: current,
-      config_sha: 'a'.repeat(64),
-      created_at: new Date(),
-      updated_at: new Date(),
-    });
-    ids[name] = id;
-    return id;
-  }
-
-  /** A release with its deployment, `minutes` ago, and its replicas where given. */
-  async function deployed(
-    applicationId: string,
-    number: number,
-    released: object,
-    deployment: { minutes: number } & Readonly<Record<string, unknown>>,
-    replicas: readonly {
-      node: string;
-      state: string | null;
-      hosts?: string[];
-      tls?: string;
-    }[] = [],
-  ) {
-    const organization_id = fixture.organizationId;
-    const { minutes, ...columns } = deployment;
-    const at = new Date(Date.now() - minutes * 60_000);
-    const [release_id, id] = [uuidv7(), uuidv7()];
-    await insertRow(admin, 'releases', {
-      id: release_id,
-      organization_id,
-      application_id: applicationId,
-      number,
-      image: `ghcr.io/acme/app@sha256:${'c'.repeat(64)}`,
-      config: released,
-      config_sha: 'a'.repeat(64),
-      created_at: at,
-    });
-    await insertRow(admin, 'deployments', {
-      id,
-      organization_id,
-      application_id: applicationId,
-      release_id,
-      state: 'succeeded',
-      plan_build: false,
-      plan_release: false,
-      trigger: 'manual',
-      started_at: at,
-      finished_at: at,
-      updated_at: at,
-      ...columns,
-    });
-    for (const [replica, { node, state, hosts = [], tls = 'auto' }] of replicas.entries()) {
-      const allocation = uuidv7();
-      await insertRow(admin, 'allocations', {
-        id: allocation,
-        organization_id,
-        application_id: applicationId,
-        release_id,
-        node_id: node,
-        replica,
-        container: `sk-${allocation.slice(-12)}-${String(replica)}`,
-        port: 20_000 + Math.floor(Math.random() * 10_000),
-        route_hosts: hosts,
-        route_tls: tls,
-        cpu_millis: 100,
-        memory_bytes: 2 ** 27,
-        state: 'placed',
-        created_at: at,
-        updated_at: at,
-      });
-      if (state !== null)
-        await insertRow(admin, 'allocation_observations', {
-          allocation_id: allocation,
-          organization_id,
-          state,
-          observed_at: new Date(),
-        });
-    }
-    return id;
-  }
+  let rows: ReturnType<typeof applicationRows>;
 
   const read = async (actor: Parameters<typeof fixture.get>[1] = 'owner') =>
     (await fixture.get(`${fixture.environment}/map`, actor).expect(200)).body as MapBody;
@@ -137,6 +43,7 @@ describe('the map of an environment over HTTP', () => {
     fixture = await tenantHttpFixture();
     admin = new Client({ connectionString: fixture.databaseUrl });
     await admin.connect();
+    rows = applicationRows(fixture, admin);
     // Ready for the whole run, and silent for an hour.
     const heartbeat = (hours: number) => new Date(Date.now() + hours * 3600_000);
     near = await enrollTestNode(fixture, {
@@ -176,29 +83,37 @@ describe('the map of an environment over HTTP', () => {
       scale: { replicas: 3 },
       env: { API_URL: 'http://api:3000', GREETING: 'hello from shop.example.com.evil.example' },
     });
-    const web = await application('web', config('web', { domains: ['soon.example.com'] }));
-    await deployed(web, 1, config('web', { domains: ['old.example.com'] }), { minutes: 60 });
-    await deployed(web, 2, served, { minutes: 30 }, [
+    const web = await rows.application('web', config('web', { domains: ['soon.example.com'] }));
+    ids['web'] = web;
+    await rows.deployed(web, 1, config('web', { domains: ['old.example.com'] }), { minutes: 60 });
+    await rows.deployed(web, 2, served, { minutes: 30 }, [
       { node: near, state: 'running', hosts: ['shop.example.com', 'web.fsn-1.example.com'] },
       { node: near, state: 'exited', hosts: ['shop.example.com', 'web.fsn-1.example.com'] },
       // It ran when its server last spoke, an hour ago.
       { node: gone, state: 'running', hosts: ['shop.example.com'] },
     ]);
-    ids['failed'] = await deployed(web, 3, served, { minutes: 5, state: 'failed', error: 'no' });
+    ids['failed'] = await rows.deployed(web, 3, served, {
+      minutes: 5,
+      state: 'failed',
+      error: 'no',
+    });
 
     const declared = {
       databases: [{ ref: 'orders-db', env: 'DATABASE_URL' }],
       env: { PUBLIC_URL: 'https://key:s3cret@shop.example.com/t0ken' },
       secrets: ['SESSION_KEY'],
     };
-    const api = await application('api', config('api', declared));
-    await deployed(api, 1, config('api', declared), { minutes: 20 }, [
+    const api = await rows.application('api', config('api', declared));
+    ids['api'] = api;
+    await rows.deployed(api, 1, config('api', declared), { minutes: 20 }, [
       { node: near, state: 'running', hosts: ['api.203-0-113-7.sslip.io'], tls: 'off' },
     ]);
-    const jobs = await application('jobs', config('jobs', { domains: ['jobs.example.com'] }));
-    await deployed(jobs, 1, config('jobs', { domains: ['before.example.com'] }), { minutes: 9 });
-    await deployed(jobs, 2, config('jobs'), { minutes: 8, plan_stop: true });
-    await application('draft', config('draft'));
+    const jobs = await rows.application('jobs', config('jobs', { domains: ['jobs.example.com'] }));
+    await rows.deployed(jobs, 1, config('jobs', { domains: ['before.example.com'] }), {
+      minutes: 9,
+    });
+    await rows.deployed(jobs, 2, config('jobs'), { minutes: 8, plan_stop: true });
+    await rows.application('draft', config('draft'));
     const staging = uuidv7();
     await insertRow(admin, 'environments', {
       id: staging,
@@ -207,7 +122,7 @@ describe('the map of an environment over HTTP', () => {
       name: 'staging',
       updated_at: new Date(),
     });
-    await application('elsewhere', config('elsewhere'), staging);
+    await rows.application('elsewhere', config('elsewhere'), staging);
   });
   afterAll(async () => {
     await (admin as Client | undefined)?.end();
@@ -321,7 +236,7 @@ describe('the map of an environment over HTTP', () => {
 
   it('says when there is more than it shows', async () => {
     for (let i = 0; i < 197; i++)
-      await application(`many-${String(i).padStart(3, '0')}`, config(`many-${String(i)}`));
+      await rows.application(`many-${String(i).padStart(3, '0')}`, config(`many-${String(i)}`));
     const map = await read();
     expect(map.applications).toHaveLength(200);
     expect(map.truncated).toBe(true);

@@ -1,3 +1,4 @@
+import type { ShipkeepConfig } from '@shipkeep/config-schema';
 import type { DeploymentState } from '@shipkeep/domain';
 
 import type { ApplicationSource, ServingDeployment } from '../../apps/domain/application';
@@ -29,6 +30,7 @@ export interface MapDeployment {
  */
 export interface StoredMapApplication extends LinkedApplication {
   readonly source: ApplicationSource;
+  readonly config: ShipkeepConfig;
   /** Null while no deployment of it has succeeded. */
   readonly serving: ServingDeployment | null;
   /** The number of the release that serves. */

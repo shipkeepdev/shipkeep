@@ -4,7 +4,8 @@ import { DEPLOYMENT_STATES, MAINTENANCE_CHANGES } from '@shipkeep/domain';
 import { APPLICATION_SOURCES } from '../../apps/domain/application';
 import { DatabaseDto, databaseDto } from '../../data/interface/database.dto';
 import { NODE_STATUSES } from '../../fleet/domain/node';
-import { type EnvironmentMap, MAPPED } from '../application/environment-maps';
+import type { EnvironmentMap } from '../application/environment-maps';
+import { MAPPED } from '../application/map-facts';
 import { APPLICATION_STATES } from '../domain/application-state';
 
 export class MapServerDto {
@@ -27,6 +28,19 @@ export class MapPlacementDto {
   @ApiProperty({ type: 'integer' }) replicas!: number;
   @ApiProperty({ type: 'integer', description: 'How many of them are known to run.' })
   running!: number;
+}
+export class MapVolumeDto {
+  @ApiProperty({ format: 'uuid' }) id!: string;
+  @ApiProperty() name!: string;
+  @ApiProperty({ format: 'uuid', description: 'The one of `servers` that holds its data.' })
+  serverId!: string;
+  @ApiProperty({
+    type: String,
+    format: 'date-time',
+    nullable: true,
+    description: 'When its last backup that succeeded ended; null when none ever did.',
+  })
+  lastBackupAt!: string | null;
 }
 export class MapDeploymentDto {
   @ApiProperty({ format: 'uuid' }) id!: string;
@@ -59,6 +73,8 @@ export class MapApplicationDto {
   @ApiProperty({ type: [MapDomainDto] }) domains!: MapDomainDto[];
   @ApiProperty({ type: [MapPlacementDto], description: 'Where its replicas are.' })
   servers!: MapPlacementDto[];
+  @ApiProperty({ type: [MapVolumeDto], description: 'Those it mounts, by name.' })
+  volumes!: MapVolumeDto[];
   @ApiProperty({
     type: MapDeploymentDto,
     nullable: true,
@@ -98,7 +114,10 @@ export class EnvironmentMapDto {
   applications!: MapApplicationDto[];
   @ApiProperty({ type: [MapDatabaseDto], description: `By name, at most ${String(MAPPED)}.` })
   databases!: MapDatabaseDto[];
-  @ApiProperty({ type: [MapServerDto], description: 'Those that hold one of them.' })
+  @ApiProperty({
+    type: [MapServerDto],
+    description: 'Those that hold one of them, or a volume that one mounts.',
+  })
   servers!: MapServerDto[];
   @ApiProperty({
     type: [MapLinkDto],
@@ -106,22 +125,30 @@ export class EnvironmentMapDto {
       'A database in `databases`, or a variable whose value names another service of the environment, by a domain or by its name on the private network. Says that one names the other, not that requests go that way.',
   })
   links!: MapLinkDto[];
-  @ApiProperty({ description: 'True when there are more applications or databases than listed.' })
+  @ApiProperty({
+    description: 'True when there are more applications, databases or volumes than listed.',
+  })
   truncated!: boolean;
 }
 
 export function environmentMapDto(map: EnvironmentMap): EnvironmentMapDto {
   return {
-    applications: map.applications.map(({ domains, servers, deployment, ...application }) => ({
-      ...application,
-      domains: domains.map((domain) => ({ ...domain })),
-      servers: servers.map((server) => ({ ...server })),
-      deployment: deployment && {
-        ...deployment,
-        startedAt: deployment.startedAt.toISOString(),
-        finishedAt: deployment.finishedAt?.toISOString() ?? null,
-      },
-    })),
+    applications: map.applications.map(
+      ({ domains, servers, volumes, deployment, ...application }) => ({
+        ...application,
+        domains: domains.map((domain) => ({ ...domain })),
+        servers: servers.map((server) => ({ ...server })),
+        volumes: volumes.map(({ lastBackupAt, ...volume }) => ({
+          ...volume,
+          lastBackupAt: lastBackupAt?.toISOString() ?? null,
+        })),
+        deployment: deployment && {
+          ...deployment,
+          startedAt: deployment.startedAt.toISOString(),
+          finishedAt: deployment.finishedAt?.toISOString() ?? null,
+        },
+      }),
+    ),
     databases: map.databases.map((view) => {
       const { id, name, engine, major, state, server, container, backup, restore, updatedAt } =
         databaseDto(view);

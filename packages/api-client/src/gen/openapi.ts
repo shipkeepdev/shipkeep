@@ -2280,6 +2280,22 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/map/without/{nodeId}": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get: operations["readEnvironmentWithoutServer"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/secrets": {
         readonly parameters: {
             readonly query?: never;
@@ -3179,6 +3195,28 @@ export type components = {
             readonly items: readonly components["schemas"]["OrganizationVolumeDto"][];
             /** @description True when there are more than listed. */
             readonly truncated: boolean;
+        };
+        readonly ApplicationWithoutServerDto: {
+            /** @description The lost databases its configuration refers to. */
+            readonly databases: readonly string[];
+            /** Format: uuid */
+            readonly id: string;
+            /**
+             * @description `redeploy`: a deployment would put all its replicas on `servers`; `restore`: its data has to come back from a backup first; `refused`: no other server takes it, for the reason in `refusal`. Shipkeep does none of it by itself.
+             * @enum {string}
+             */
+            readonly recovery: "redeploy" | "restore" | "refused";
+            readonly refusal: string | null;
+            /** @description The replicas that would still run. */
+            readonly running: number;
+            readonly servers: readonly components["schemas"]["NextServerDto"][];
+            /**
+             * @description What it would do, from the replicas it has on other servers. One that refers to a lost database may still be `running`, without it.
+             * @enum {string}
+             */
+            readonly state: "not_deployed" | "stopped" | "maintenance" | "running" | "degraded" | "down" | "unknown";
+            /** @description The lost volumes it mounts. */
+            readonly volumes: readonly string[];
         };
         readonly AssignBindingDto: {
             /**
@@ -4113,9 +4151,9 @@ export type components = {
             readonly databases: readonly components["schemas"]["MapDatabaseDto"][];
             /** @description A database in `databases`, or a variable whose value names another service of the environment, by a domain or by its name on the private network. Says that one names the other, not that requests go that way. */
             readonly links: readonly components["schemas"]["MapLinkDto"][];
-            /** @description Those that hold one of them. */
+            /** @description Those that hold one of them, or a volume that one mounts. */
             readonly servers: readonly components["schemas"]["MapServerDto"][];
-            /** @description True when there are more applications or databases than listed. */
+            /** @description True when there are more applications, databases or volumes than listed. */
             readonly truncated: boolean;
         };
         readonly EnvironmentPageDto: {
@@ -4377,6 +4415,30 @@ export type components = {
             /** @description Lines of the period searched that were not kept: the organization had reached its log volume of the day, from `from` until that UTC day ended (`until`). */
             readonly notKept?: components["schemas"]["LogGapDto"];
         };
+        readonly LostDatabaseDto: {
+            /** Format: uuid */
+            readonly id: string;
+            /**
+             * Format: date-time
+             * @description What came after is lost; everything is when null, as no backup ever succeeded.
+             */
+            readonly lastBackupAt: string | null;
+        };
+        readonly LostVolumeDto: {
+            /**
+             * Format: uuid
+             * @description Null once its application is deleted.
+             */
+            readonly applicationId: string | null;
+            /** Format: uuid */
+            readonly id: string;
+            /**
+             * Format: date-time
+             * @description What came after is lost; everything is when null, as no backup ever succeeded.
+             */
+            readonly lastBackupAt: string | null;
+            readonly name: string;
+        };
         readonly MapApplicationDto: {
             /** @description The replicas its configuration asks for. */
             readonly asked: number;
@@ -4397,6 +4459,8 @@ export type components = {
              * @enum {string}
              */
             readonly state: "not_deployed" | "stopped" | "maintenance" | "running" | "degraded" | "down" | "unknown";
+            /** @description Those it mounts, by name. */
+            readonly volumes: readonly components["schemas"]["MapVolumeDto"][];
         };
         readonly MapDatabaseDto: {
             readonly backup: components["schemas"]["DatabaseBackupsDto"];
@@ -4472,6 +4536,21 @@ export type components = {
              * @enum {string}
              */
             readonly status: "enrolling" | "ready" | "suspect" | "down" | "draining" | "removed";
+        };
+        readonly MapVolumeDto: {
+            /** Format: uuid */
+            readonly id: string;
+            /**
+             * Format: date-time
+             * @description When its last backup that succeeded ended; null when none ever did.
+             */
+            readonly lastBackupAt: string | null;
+            readonly name: string;
+            /**
+             * Format: uuid
+             * @description The one of `servers` that holds its data.
+             */
+            readonly serverId: string;
         };
         readonly MemberPageDto: {
             readonly items: readonly components["schemas"]["MemberViewDto"][];
@@ -4594,6 +4673,12 @@ export type components = {
             readonly gitWriteMode: "commit" | "pull_request";
             readonly name: string;
             readonly slug: string;
+        };
+        readonly NextServerDto: {
+            /** Format: uuid */
+            readonly id: string;
+            readonly name: string;
+            readonly replicas: number;
         };
         readonly NodeDto: {
             /** @description The domain its applications get an address under; null until set. */
@@ -5645,6 +5730,16 @@ export type components = {
             readonly processors: number;
             /** @example Ubuntu 24.04.4 LTS */
             readonly system: string;
+        };
+        readonly ServerLossDto: {
+            /** @description Those that run and have a replica, a volume or a database there, by name. The others would notice nothing by themselves. */
+            readonly applications: readonly components["schemas"]["ApplicationWithoutServerDto"][];
+            readonly databases: readonly components["schemas"]["LostDatabaseDto"][];
+            readonly server: components["schemas"]["MapServerDto"];
+            /** @description True when the environment has more than its map shows: the rest is not counted. */
+            readonly truncated: boolean;
+            /** @description Those of applications, the ones that nothing mounts any more included. */
+            readonly volumes: readonly components["schemas"]["LostVolumeDto"][];
         };
         readonly ServerOfferDto: {
             /** @enum {string} */
@@ -10203,6 +10298,31 @@ export interface operations {
                 };
                 content: {
                     readonly "application/json": components["schemas"]["EnvironmentMapDto"];
+                };
+            };
+        };
+    };
+    readonly readEnvironmentWithoutServer: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly environmentId: string;
+                /** @description One of the `servers` of the map. */
+                readonly nodeId: string;
+                readonly organizationId: string;
+                readonly projectId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ServerLossDto"];
                 };
             };
         };

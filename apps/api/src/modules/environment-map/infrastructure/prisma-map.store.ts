@@ -20,10 +20,7 @@ interface ApplicationRow {
   readonly stop: boolean | null;
   readonly maintenance: string | null;
   readonly release: number | null;
-  readonly domains: ShipkeepConfig['domains'] | null;
-  readonly databases: ShipkeepConfig['databases'] | null;
-  readonly env: Record<string, string> | null;
-  readonly asked: number | null;
+  readonly config: ShipkeepConfig;
   readonly last_id: string | null;
   readonly last_state: string;
   readonly last_stop: boolean;
@@ -43,9 +40,7 @@ export class PrismaMapStore implements MapStore {
     // One statement, so one snapshot: the replicas are those of the release read with them.
     const rows = await this.database.client.$queryRaw<ApplicationRow[]>`
       SELECT app.id, app.name, app.source, serving.stop, serving.maintenance, serving.release,
-        read.config -> 'domains' AS domains, read.config -> 'databases' AS databases,
-        read.config -> 'env' AS env, read.config #> '{scale,replicas}' AS asked,
-        last.id AS last_id, last.state AS last_state, last.plan_stop AS last_stop,
+        read.config, last.id AS last_id, last.state AS last_state, last.plan_stop AS last_stop,
         last.plan_maintenance AS last_maintenance, last.plan_recreate AS last_recreate,
         last.started_at AS last_started_at, last.finished_at AS last_finished_at,
         placed.replicas, given.automatic
@@ -112,6 +107,7 @@ export class PrismaMapStore implements MapStore {
 }
 
 function application(row: ApplicationRow): StoredMapApplication {
+  const { config } = row;
   return {
     id: row.id,
     name: row.name,
@@ -119,10 +115,11 @@ function application(row: ApplicationRow): StoredMapApplication {
     serving:
       row.stop === null ? null : { stop: row.stop, maintenance: maintenance(row.maintenance) },
     release: row.release,
-    asked: row.asked ?? 1,
-    domains: row.domains ?? [],
-    databases: row.databases ?? [],
-    env: row.env ?? {},
+    config,
+    asked: config.scale?.replicas ?? 1,
+    domains: config.domains ?? [],
+    databases: config.databases ?? [],
+    env: config.env ?? {},
     deployment:
       row.last_id === null
         ? null

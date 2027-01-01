@@ -7,7 +7,9 @@ import { IdentityModule } from '../identity/identity.module';
 import { TenantAccessModule } from '../organizations/tenant-access.module';
 
 import { EnvironmentMaps } from './application/environment-maps';
+import { MapFacts } from './application/map-facts';
 import { MAP_STORE, MAP_TRANSACTION } from './application/ports';
+import { ServerLosses } from './application/server-losses';
 import { PrismaMapStore } from './infrastructure/prisma-map.store';
 import { EnvironmentMapController } from './interface/environment-map.controller';
 
@@ -17,6 +19,8 @@ import { EnvironmentMapController } from './interface/environment-map.controller
   controllers: [EnvironmentMapController],
   providers: [
     EnvironmentMaps,
+    ServerLosses,
+    MapFacts,
     { provide: MAP_STORE, useClass: PrismaMapStore },
     { provide: MAP_TRANSACTION, useExisting: PrismaUnitOfWork },
   ],

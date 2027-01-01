@@ -1,34 +1,17 @@
 import { Inject, Injectable } from '@nestjs/common';
 
 import { type DatabaseView, databaseView } from '../../data/application/database-commands';
-import { DATABASE_STORE, type DatabaseStore } from '../../data/application/ports';
-import { PIPELINE_STORE, type PipelineStore } from '../../deployments/application/ports';
-import { type NodeStatus, observedStatus } from '../../fleet/domain/node';
 import { AccountMutationAuthority } from '../../identity/application/account-mutation-authority';
 import type { ResourceSecurityContext as SecurityContext } from '../../identity/application/resource-security-context';
 import { TenantAccess } from '../../organizations/application/tenant-access';
 import { type ApplicationState, applicationState, runs } from '../domain/application-state';
 import { type ServiceLink, serviceLinks } from '../domain/service-links';
 
-import {
-  MAP_STORE,
-  MAP_TRANSACTION,
-  type MapStore,
-  type MapTarget,
-  type MapTransaction,
-  type StoredMapApplication,
-} from './ports';
+import { isMounted, MapFacts, type MapServer, type PlacedApplication } from './map-facts';
+import { MAP_TRANSACTION, type MapTarget, type MapTransaction } from './ports';
 
-/** Applications shown at most, and as many databases. */
-export const MAPPED = 200;
-
-export interface MapServer {
-  readonly id: string;
-  readonly name: string;
-  readonly status: NodeStatus;
-}
 export interface MapApplication extends Pick<
-  StoredMapApplication,
+  PlacedApplication,
   'id' | 'name' | 'source' | 'release' | 'asked' | 'deployment'
 > {
   readonly state: ApplicationState;
@@ -43,6 +26,14 @@ export interface MapApplication extends Pick<
     readonly replicas: number;
     readonly running: number;
   }[];
+  readonly volumes: readonly MapVolume[];
+}
+export interface MapVolume {
+  readonly id: string;
+  readonly name: string;
+  /** The server that holds its data. */
+  readonly serverId: string;
+  readonly lastBackupAt: Date | null;
 }
 export interface EnvironmentMap {
   readonly applications: readonly MapApplication[];
@@ -60,10 +51,8 @@ export interface EnvironmentMap {
 @Injectable()
 export class EnvironmentMaps {
   constructor(
-    @Inject(MAP_STORE) private readonly store: MapStore,
     @Inject(MAP_TRANSACTION) private readonly transaction: MapTransaction,
-    @Inject(DATABASE_STORE) private readonly databases: DatabaseStore,
-    @Inject(PIPELINE_STORE) private readonly pipeline: Pick<PipelineStore, 'zone'>,
+    private readonly facts: MapFacts,
     private readonly accounts: AccountMutationAuthority,
     private readonly access: TenantAccess,
   ) {}
@@ -81,30 +70,23 @@ export class EnvironmentMaps {
   }
 
   private async map(target: MapTarget, now: Date): Promise<EnvironmentMap> {
-    const applications = await this.store.applications(target, MAPPED + 1);
-    const databases = await this.databases.ofEnvironments([target.environmentId], MAPPED + 1);
-    const truncated = applications.length > MAPPED || databases.length > MAPPED;
-    const [shown, stored] = [applications.slice(0, MAPPED), databases.slice(0, MAPPED)];
-
-    const holding = new Set([
-      ...shown.flatMap(({ replicas }) => replicas.map(({ serverId }) => serverId)),
-      ...stored.map(({ place }) => place.nodeId),
-    ]);
-    const servers = (await this.store.servers(target.organizationId, [...holding])).map(
-      ({ id, name, ...node }) => ({ id, name, status: observedStatus(node, now) }),
-    );
-    const statuses = new Map(servers.map(({ id, status }) => [id, status]));
-
-    const zone = await this.pipeline.zone(target.environmentId);
-    const backups = await this.databases.backups(stored.map(({ database }) => database.id));
+    const facts = await this.facts.of(target, now);
+    const { applications, databases, backups, servers, zone, truncated } = facts;
+    const volumes = new Map<string | undefined, MapVolume[]>();
+    for (const volume of facts.volumes.filter(isMounted)) {
+      const { id, name, nodeId, backup, application } = volume;
+      const of = volumes.get(application?.id) ?? [];
+      of.push({ id, name, serverId: nodeId, lastBackupAt: backup?.lastSucceededAt ?? null });
+      volumes.set(application?.id, of);
+    }
     return {
-      applications: shown.map((application) => mapped(application, statuses)),
-      databases: stored.map((one) => databaseView(one, zone, backups.get(one.database.id))),
+      applications: applications.map((one) => mapped(one, volumes.get(one.id) ?? [])),
+      databases: databases.map((one) => databaseView(one, zone, backups.get(one.database.id))),
       servers,
       // Both ends of a link are among what was read: one created meanwhile waits for the next map.
       links: serviceLinks(
-        shown,
-        stored.map(({ database }) => database),
+        applications,
+        databases.map(({ database }) => database),
         zone,
       ),
       truncated,
@@ -112,16 +94,9 @@ export class EnvironmentMaps {
   }
 }
 
-function mapped(
-  application: StoredMapApplication,
-  statuses: ReadonlyMap<string, NodeStatus>,
-): MapApplication {
-  const { id, name, source, release, asked, deployment, serving, domains, automatic } = application;
-  const replicas = application.replicas.map(({ state, serverId }) => ({
-    serverId,
-    state,
-    server: statuses.get(serverId) ?? 'removed',
-  }));
+function mapped(application: PlacedApplication, volumes: readonly MapVolume[]): MapApplication {
+  const { id, name, source, release, asked, deployment, serving } = application;
+  const { domains, automatic, replicas } = application;
   const servers = new Map<string, { id: string; replicas: number; running: number }>();
   for (const replica of replicas) {
     const on = servers.get(replica.serverId) ?? { id: replica.serverId, replicas: 0, running: 0 };
@@ -142,5 +117,6 @@ function mapped(
       ...automatic.map((address) => ({ ...address, automatic: true })),
     ],
     servers: [...servers.values()],
+    volumes: [...volumes].sort((a, b) => (a.name < b.name ? -1 : 1)),
   };
 }
