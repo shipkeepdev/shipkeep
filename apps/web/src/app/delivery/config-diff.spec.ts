@@ -17,6 +17,10 @@ describe('configYaml', () => {
   it('sees no change when only the key order differs', () => {
     expect(configDiff({ name: 'web', version: 1 }, { version: 1, name: 'web' })).toEqual([]);
   });
+  it('keeps env key order in configYaml', () => {
+    const yaml = configYaml({ env: { REGION: 'eu', PORT: '3000' } });
+    expect(yaml.indexOf('REGION')).toBeLessThan(yaml.indexOf('PORT'));
+  });
   it('ignores key order in top-level env without mutating inputs', () => {
     const previous = { env: { REGION: 'eu', PORT: '3000' } };
     const next = { env: { PORT: '3000', REGION: 'eu' } };

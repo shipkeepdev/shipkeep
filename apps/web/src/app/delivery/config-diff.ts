@@ -15,6 +15,14 @@ function normalizeEnv(value: unknown): unknown {
   );
 }
 
+function withSortedEnv(config: object): object {
+  if (!Object.prototype.hasOwnProperty.call(config, 'env')) {
+    return config;
+  }
+  const record = config as Record<string, unknown>;
+  return { ...record, env: normalizeEnv(record['env']) };
+}
+
 /**
  * YAML in the order `shipkeep.yml` is documented. The database does not keep key order, which
  * would otherwise show `run` before `name` and `version`, and diff unrelated lines.
@@ -25,13 +33,10 @@ export function configYaml(config: object): string {
     const index = KEY_ORDER.indexOf(key);
     return index < 0 ? KEY_ORDER.length : index;
   };
-  const normalized = entries
-    .map(([key, value]): [string, unknown] => [key, key === 'env' ? normalizeEnv(value) : value])
-    .sort(([left], [right]) => rank(left) - rank(right));
-  return stringify(Object.fromEntries(normalized));
+  return stringify(Object.fromEntries(entries.sort(([left], [right]) => rank(left) - rank(right))));
 }
 
 /** The YAML lines that differ between two configurations, with three unchanged ones around each. */
 export function configDiff(previous: object, next: object): DiffLine[] {
-  return lineDiff(configYaml(previous), configYaml(next));
+  return lineDiff(configYaml(withSortedEnv(previous)), configYaml(withSortedEnv(next)));
 }
