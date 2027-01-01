@@ -41,7 +41,7 @@
               <h1 class="page-title">{{ d.name }}</h1>
               @if (s) {
                 <span class="pill" role="status" [style.color]="s.color"
-                  ><span class="dot" [style.background]="s.color"></span>{{ s.label | t }}</span
+                  ><sk-pulse [status]="s" />{{ s.label | t }}</span
                 >
               }
             </div>

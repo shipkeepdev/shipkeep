@@ -69,11 +69,10 @@
                 n.node.status === 'suspect' ? 'oklch(0.80 0.12 80 / 0.35)' : '#1D1D21'
               "
             >
-              <div class="flex items-center justify-between gap-1.5">
+              <div class="flex min-w-0 flex-col gap-1">
                 <span class="truncate font-mono text-[11.5px]">{{ n.node.name }}</span>
-                <span class="flex items-center gap-[5px] text-[11px]" [style.color]="n.status.color"
-                  ><span class="size-[5px] rounded-full" [style.background]="n.status.color"></span
-                  >{{ n.status.label | t }}</span
+                <span class="flex items-center gap-[7px] text-[11px]" [style.color]="n.status.color"
+                  ><sk-pulse [status]="n.status" />{{ n.status.label | t }}</span
                 >
               </div>
               <div
@@ -159,7 +158,7 @@
             ><span class="text-right">{{ 'Duration' | t }}</span>
           </div>
           @for (r of store.recent(); track r.deployment.id) {
-            @let s = status(r.deployment.state);
+            @let s = rowStatus(r);
             <a
               [routerLink]="r.application.link"
               [queryParams]="{ tab: 'deployments' }"
@@ -179,7 +178,7 @@
                 </div>
               </div>
               <span class="flex items-center gap-[7px] text-[12.5px]" [style.color]="s.color"
-                ><span class="dot" [style.background]="s.color"></span>{{ s.label | t }}</span
+                ><sk-pulse [status]="s" column />{{ s.label | t }}</span
               >
               <span class="text-right font-mono text-[11.5px] text-mute2">{{
                 duration(r.deployment.startedAt, r.deployment.finishedAt)

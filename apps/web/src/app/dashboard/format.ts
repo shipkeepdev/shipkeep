@@ -1,5 +1,6 @@
 import { type Deployment, type ListedApplication } from '../delivery/delivery-api';
 import { type FleetNode } from '../fleet/fleet-api';
+import { type Pulse } from '../ui/pulse-line';
 
 /** Status colors of the design. */
 export const GREEN = 'oklch(0.78 0.13 155)';
@@ -12,6 +13,8 @@ export interface Status {
   /** English source text. */
   readonly label: string;
   readonly color: string;
+  /** Whether what it is about answers now. Absent for what only ends, such as a deployment. */
+  readonly pulse?: Pulse;
 }
 
 /**
@@ -26,6 +29,22 @@ export function leftLive(
   return (
     deployment?.state === 'succeeded' && !deployment.stop && deployment.maintenance !== 'enter'
   );
+}
+
+/** The deployment an application runs now, among its own, newest first. None once it is stopped. */
+export function servingDeployment(deployments: readonly Deployment[]): Deployment | undefined {
+  const success = deployments.find(({ state }) => state === 'succeeded');
+  return leftLive(success) ? success : undefined;
+}
+
+/**
+ * The state of a deployment in a list of them. Only the one its application runs now is live, and
+ * has its pulse; those before it succeeded, and are over.
+ */
+export function pastDeployment(deployment: Deployment, running: boolean): Status {
+  const status = deploymentStatus(deployment.state, deployment.stop, deployment.maintenance);
+  if (status.label !== 'live') return status;
+  return running ? { ...status, pulse: 'beats' } : { ...status, label: 'succeeded' };
 }
 
 /** What an application does now, with how its last deployment ended when that tells another story. */
@@ -55,15 +74,21 @@ export function applicationStatus(
   // The applications are read before their deployments, so a success in the list is the newer one.
   const success = deployments.find((deployment) => deployment.state === 'succeeded') ?? serving;
   const ended = ['failed', 'cancelled', 'rolled_back'].includes(latest.state);
-  if (!ended || !success) return { ...outcome, last: null };
+  if (!ended || !success) return { ...alive(outcome), last: null };
   // A failed recreate stopped the release before it (ADR 0038), and putting it back may have been
   // refused: nothing here says it serves again, so the failure is what shows.
-  if (latest.state === 'failed' && latest.recreate) return { ...outcome, last: null };
+  if (latest.state === 'failed' && latest.recreate) return { ...alive(outcome), last: null };
   return {
-    ...deploymentStatus('succeeded', success.stop, success.maintenance),
+    ...alive(deploymentStatus('succeeded', success.stop, success.maintenance)),
     last: outcome.label,
   };
 }
+
+/** The state of an application, from that of the deployment that left it so: only live answers. */
+const alive = (status: Status): Status => ({
+  ...status,
+  pulse: status.pulse ?? (status.label === 'live' ? 'beats' : 'flat'),
+});
 
 /**
  * The label of a deployment. A stop is a deployment too (it removes the replicas instead of
@@ -78,11 +103,13 @@ export function deploymentStatus(
   const unfinished =
     state !== 'succeeded' && state !== 'failed' && state !== 'cancelled' && state !== 'rolled_back';
   if (stop && state === 'succeeded') return { label: 'stopped', color: GREY };
-  if (stop && unfinished) return { label: 'stopping', color: BLUE };
+  if (stop && unfinished) return { label: 'stopping', color: BLUE, pulse: 'faint' };
   if (maintenance === 'enter' && state === 'succeeded')
     return { label: 'in maintenance', color: AMBER };
-  if (maintenance === 'enter' && unfinished) return { label: 'entering maintenance', color: BLUE };
-  if (maintenance === 'leave' && unfinished) return { label: 'leaving maintenance', color: BLUE };
+  if (maintenance === 'enter' && unfinished)
+    return { label: 'entering maintenance', color: BLUE, pulse: 'faint' };
+  if (maintenance === 'leave' && unfinished)
+    return { label: 'leaving maintenance', color: BLUE, pulse: 'faint' };
   switch (state) {
     case 'succeeded':
       return { label: 'live', color: GREEN };
@@ -94,11 +121,11 @@ export function deploymentStatus(
       return { label: 'rolled back', color: AMBER };
     case 'stopping':
       // Not the application: the release a `recreate` deployment replaces (ADR 0038).
-      return { label: 'stopping the previous release', color: BLUE };
+      return { label: 'stopping the previous release', color: BLUE, pulse: 'faint' };
     case 'health_checking':
-      return { label: 'health check', color: BLUE };
+      return { label: 'health check', color: BLUE, pulse: 'faint' };
     default:
-      return { label: state.replace('_', ' '), color: BLUE };
+      return { label: state.replace('_', ' '), color: BLUE, pulse: 'faint' };
   }
 }
 
@@ -107,25 +134,26 @@ export function deploymentStatus(
  * from the same list as the "n of m replicas running" line, so the two never disagree (#366).
  */
 export function servingStatus(running: number, replicas: number): Status {
-  if (running === 0) return { label: 'not running', color: RED };
-  if (running < replicas) return { label: 'degraded', color: AMBER };
-  return { label: 'live', color: GREEN };
+  if (running === 0) return { label: 'not running', color: RED, pulse: 'flat' };
+  if (running < replicas) return { label: 'degraded', color: AMBER, pulse: 'beats' };
+  return { label: 'live', color: GREEN, pulse: 'beats' };
 }
 
 export function nodeStatus(status: FleetNode['status']): Status {
   switch (status) {
     case 'ready':
-      return { label: 'ready', color: GREEN };
+      return { label: 'ready', color: GREEN, pulse: 'beats' };
     case 'suspect':
-      return { label: 'suspect', color: AMBER };
+      // Its heartbeats stopped coming: flat already, before anyone knows that it is down.
+      return { label: 'suspect', color: AMBER, pulse: 'flat' };
     case 'down':
-      return { label: 'down', color: RED };
+      return { label: 'down', color: RED, pulse: 'flat' };
     case 'draining':
-      return { label: 'draining', color: BLUE };
+      return { label: 'draining', color: BLUE, pulse: 'beats' };
     case 'enrolling':
-      return { label: 'enrolling', color: BLUE };
+      return { label: 'enrolling', color: BLUE, pulse: 'faint' };
     default:
-      return { label: 'removed', color: GREY };
+      return { label: 'removed', color: GREY, pulse: 'flat' };
   }
 }
 
@@ -151,12 +179,10 @@ export function replicaStatus(replica: {
 }): Status | null {
   if (!replica.state) return null;
   if (replica.stopReason === 'disk_limit' && ['exited', 'dead'].includes(replica.state))
-    return { label: 'stopped: disk limit', color: RED };
-  if (replica.state === 'running') return { label: 'running', color: GREEN };
-  return {
-    label: replica.state,
-    color: ['missing', 'dead', 'exited'].includes(replica.state) ? RED : AMBER,
-  };
+    return { label: 'stopped: disk limit', color: RED, pulse: 'flat' };
+  if (replica.state === 'running') return { label: 'running', color: GREEN, pulse: 'beats' };
+  const gone = ['missing', 'dead', 'exited'].includes(replica.state);
+  return { label: replica.state, color: gone ? RED : AMBER, pulse: gone ? 'flat' : 'faint' };
 }
 
 /** Seconds since a moment, for heartbeats. */

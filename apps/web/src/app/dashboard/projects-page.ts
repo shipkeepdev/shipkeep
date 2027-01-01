@@ -11,6 +11,7 @@ import { RouterLink } from '@angular/router';
 import { Icon } from '../shell/icon';
 import { ShellContext } from '../shell/shell-context';
 import { Count, T } from '../ui/i18n';
+import { PulseTrace } from '../ui/pulse';
 import { OverviewStore } from '../workspace/overview-store';
 import { type Environment, WorkspaceApi } from '../workspace/workspace-api';
 import { AMBER, GREEN, leftLive } from './format';
@@ -18,7 +19,7 @@ import { AMBER, GREEN, leftLive } from './format';
 /** 09 Projects: one card per project, with its environments and what runs in them. */
 @Component({
   selector: 'sk-projects-page',
-  imports: [Count, Icon, RouterLink, T],
+  imports: [Count, Icon, RouterLink, T, PulseTrace],
   providers: [OverviewStore],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -55,11 +56,9 @@ import { AMBER, GREEN, leftLive } from './format';
                     <span
                       class="flex items-center gap-[5px] rounded-full border border-ctl px-2 py-px text-[10.5px] font-normal whitespace-nowrap"
                       [style.color]="p.badgeColor"
-                      ><span
-                        class="size-[5px] rounded-full"
-                        [style.background]="p.badgeColor"
-                      ></span
-                      >{{ p.badge | t: { n: p.failing } }}</span
+                      ><sk-pulse [status]="{ color: p.badgeColor, pulse: p.badgePulse }" />{{
+                        p.badge | t: { n: p.failing }
+                      }}</span
                     >
                   }
                 </div>
@@ -114,6 +113,8 @@ export class ProjectsPage {
             ? 'live'
             : '',
         badgeColor: failing ? AMBER : GREEN,
+        // A failed deployment leaves the release before it running: a dot, which says neither.
+        badgePulse: failing ? undefined : ('beats' as const),
       };
     }),
   );

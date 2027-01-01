@@ -147,6 +147,7 @@ describe('server view (#264)', () => {
         values: { running: 2 },
       },
       color: 'oklch(0.78 0.13 155)',
+      pulse: 'beats',
       detail: null,
     });
   });

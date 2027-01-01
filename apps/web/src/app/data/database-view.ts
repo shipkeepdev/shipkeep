@@ -22,10 +22,17 @@ const settled = (
   label: string,
   color: string,
   ...actions: readonly DatabaseAction[]
-): DatabaseStateView => ({ label, color, underway: false, actions });
+): DatabaseStateView => ({
+  label,
+  color,
+  pulse: color === GREEN ? 'beats' : 'flat',
+  underway: false,
+  actions,
+});
 const underway = (label: string): DatabaseStateView => ({
   label,
   color: BLUE,
+  pulse: 'faint',
   underway: true,
   actions: [],
 });
@@ -78,14 +85,14 @@ export function databaseState({
   readonly updatedAt: string;
 }): DatabaseStateView {
   const known = STATES.get(state);
-  if (!known) return settled(state, GREY);
+  if (!known) return { ...settled(state, GREY), pulse: undefined };
   // It goes on, and nothing else may be asked until the restored data took over.
   if (restore?.inPlace && (restore.state === 'restoring' || restore.state === 'switching'))
     return { ...known, underway: true, actions: [] };
   // What its server reported since the last operation ended says more than the operation did.
   const since = container.observedAt !== null && container.observedAt >= updatedAt;
   return state === 'running' && since && container.state !== 'running'
-    ? { ...known, label: 'not running', color: RED, down: true }
+    ? { ...known, label: 'not running', color: RED, pulse: 'flat', down: true }
     : known;
 }
 

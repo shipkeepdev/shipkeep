@@ -16,6 +16,7 @@ import { ShellContext } from '../shell/shell-context';
 import { type Tab, Tabs } from '../shell/tabs';
 import { Brand } from '../ui/brand';
 import { T } from '../ui/i18n';
+import { PulseTrace } from '../ui/pulse';
 import { Collection } from '../workspace/collection';
 
 import { lastBackup } from './backup-view';
@@ -43,7 +44,7 @@ const UNDERWAY_MS = 3_000;
 /** 04 Databases: the managed databases of every environment this account reads (ADR 0038). */
 @Component({
   selector: 'sk-databases-page',
-  imports: [Brand, Icon, OrphanBackups, RouterLink, T, Tabs],
+  imports: [Brand, Icon, OrphanBackups, RouterLink, T, Tabs, PulseTrace],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="page">
@@ -112,8 +113,7 @@ const UNDERWAY_MS = 3_000;
                   class="flex items-center justify-between gap-3 border-t border-line pt-2.5 text-[12px]"
                 >
                   <span class="flex items-center gap-[7px]" [style.color]="r.state.color"
-                    ><span class="dot" [style.background]="r.state.color"></span
-                    >{{ r.state.label | t }}</span
+                    ><sk-pulse [status]="r.state" />{{ r.state.label | t }}</span
                   >
                   <span class="truncate font-mono text-[11.5px] text-mute">{{
                     r.database.server.name

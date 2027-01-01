@@ -15,6 +15,7 @@ import { size, volumeTitle, WARN_PERCENT } from '../delivery/volume-view';
 
 import { type FleetNode, type NodeReplica, runsApplications, type ServerVolume } from './fleet-api';
 import { type TextValue, type TextValues } from '../ui/i18n';
+import { type Pulse } from '../ui/pulse-line';
 
 /**
  * Text for the page: English source text with its values, translated by the page. `count` picks
@@ -61,6 +62,8 @@ export interface ApplicationRow {
   readonly state: Text;
   /** Of the replica in the worst state; null when that one was not reported yet. */
   readonly color: string | null;
+  /** It beats while one of them runs. */
+  readonly pulse?: Pulse;
   /** That state, when several replicas do not all run. */
   readonly detail: Text | null;
 }
@@ -278,6 +281,7 @@ function applicationRow(
           },
     // Green would say that all of them run.
     color: cut && running === n ? null : (worst?.color ?? null),
+    pulse: running > 0 ? 'beats' : worst?.pulse,
     detail: n > 1 && running < n ? said : null,
   };
 }

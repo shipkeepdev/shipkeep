@@ -5,6 +5,10 @@ import {
   diskUse,
   duration,
   leftLive,
+  nodeStatus,
+  pastDeployment,
+  replicaStatus,
+  servingDeployment,
   servingStatus,
 } from './format';
 
@@ -175,5 +179,72 @@ describe('how long something took', () => {
     // Still under way: until now. A clock that went back never gives a negative length.
     expect(duration(start, null, Date.parse(start) + 5000)).toBe('5 s');
     expect(after(-30)).toBe('0 s');
+  });
+});
+
+describe('the pulse of what runs', () => {
+  const over = { stop: false, maintenance: null };
+  const application = (state: Deployment['state'], serving: typeof over | null = over, more = {}) =>
+    applicationStatus([{ ...over, state, ...more }], serving)?.pulse;
+
+  it('beats only while an application is live, and is flat once nothing of it answers', () => {
+    expect(application('succeeded')).toBe('beats');
+    // The release before the failed one still serves.
+    expect(application('failed')).toBe('beats');
+    expect(application('failed', null)).toBe('flat');
+    expect(application('failed', over, { recreate: true })).toBe('flat');
+    expect(application('succeeded', over, { stop: true })).toBe('flat');
+    expect(application('succeeded', over, { maintenance: 'enter' })).toBe('flat');
+    expect(application('starting')).toBe('faint');
+  });
+
+  it('follows the replicas: one that runs is enough to answer', () => {
+    expect([servingStatus(3, 3), servingStatus(1, 3), servingStatus(0, 3)]).toMatchObject([
+      { pulse: 'beats' },
+      { pulse: 'beats' },
+      { pulse: 'flat' },
+    ]);
+  });
+
+  it('is absent from a deployment that ended: it is over, whatever became of the application', () => {
+    for (const state of ['succeeded', 'failed', 'cancelled', 'rolled_back'] as const)
+      expect(deploymentStatus(state).pulse).toBeUndefined();
+    expect(deploymentStatus('building').pulse).toBe('faint');
+  });
+
+  it('of a server is flat as soon as its heartbeats stop coming', () => {
+    const pulse = (status: Parameters<typeof nodeStatus>[0]) => nodeStatus(status).pulse;
+    expect(pulse('ready')).toBe('beats');
+    expect(pulse('suspect')).toBe('flat');
+    expect(pulse('down')).toBe('flat');
+  });
+
+  it('of a container beats only while it runs', () => {
+    const pulse = (state: string, stopReason: string | null = null) =>
+      replicaStatus({ state, stopReason })?.pulse;
+    expect(pulse('running')).toBe('beats');
+    expect(pulse('exited')).toBe('flat');
+    expect(pulse('exited', 'disk_limit')).toBe('flat');
+    expect(pulse('restarting')).toBe('faint');
+  });
+
+  it('belongs to the one deployment that runs now', () => {
+    const deployment = (id: string, state: string, stop = false) =>
+      ({ id, state, stop, maintenance: null }) as Deployment;
+    const [failed, second, first] = [
+      deployment('3', 'failed'),
+      deployment('2', 'succeeded'),
+      deployment('1', 'succeeded'),
+    ];
+    expect(servingDeployment([failed, second, first])?.id).toBe('2');
+    expect(servingDeployment([deployment('4', 'succeeded', true), second])).toBeUndefined();
+    expect(servingDeployment([])).toBeUndefined();
+
+    // The others are no longer live: they succeeded, and are over.
+    expect(pastDeployment(second, true)).toMatchObject({ label: 'live', pulse: 'beats' });
+    expect(pastDeployment(first, false)).toMatchObject({ label: 'succeeded' });
+    expect(pastDeployment(first, false).pulse).toBeUndefined();
+    expect(pastDeployment(failed, false)).toMatchObject({ label: 'failed' });
+    expect(pastDeployment(deployment('4', 'succeeded', true), false).label).toBe('stopped');
   });
 });

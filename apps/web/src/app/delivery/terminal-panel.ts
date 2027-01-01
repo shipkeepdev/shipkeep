@@ -9,9 +9,11 @@ import {
   untracked,
 } from '@angular/core';
 
+import { GREEN, GREY } from '../dashboard/format';
 import { Icon } from '../shell/icon';
 import { IdentityRequestError } from '../identity/identity-api';
 import { I18n, T } from '../ui/i18n';
+import { PulseTrace, type Traced } from '../ui/pulse';
 
 import { DeliveryApi, type EnvironmentRef } from './delivery-api';
 import {
@@ -32,7 +34,7 @@ type State = 'idle' | 'connecting' | 'open' | 'ended';
  */
 @Component({
   selector: 'sk-terminal',
-  imports: [Icon, T],
+  imports: [Icon, T, PulseTrace],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'flex min-w-0 flex-col gap-3' },
   template: `
@@ -56,7 +58,7 @@ type State = 'idle' | 'connecting' | 'open' | 'ended';
           @switch (state()) {
             @case ('open') {
               <span class="flex items-center gap-1.5"
-                ><span class="dot bg-green"></span>{{ 'shell connected' | t }}</span
+                ><sk-pulse [status]="connected" />{{ 'shell connected' | t }}</span
               >
               <button type="button" class="btn btn-sm" (click)="disconnect()">
                 {{ 'Disconnect' | t }}
@@ -66,7 +68,9 @@ type State = 'idle' | 'connecting' | 'open' | 'ended';
               <span role="status">{{ 'connecting…' | t }}</span>
             }
             @default {
-              <span>{{ 'not connected' | t }}</span>
+              <span class="flex items-center gap-1.5"
+                ><sk-pulse [status]="closed" />{{ 'not connected' | t }}</span
+              >
               <button type="button" class="btn btn-sm btn-primary" (click)="connect()">
                 {{ 'Connect' | t }}
               </button>
@@ -117,6 +121,8 @@ type State = 'idle' | 'connecting' | 'open' | 'ended';
   `,
 })
 export class TerminalPanel {
+  protected readonly connected: Traced = { color: GREEN, pulse: 'beats' };
+  protected readonly closed: Traced = { color: GREY, pulse: 'flat' };
   private readonly api = inject(DeliveryApi);
   private readonly i18n = inject(I18n);
   readonly environment = input.required<EnvironmentRef>();

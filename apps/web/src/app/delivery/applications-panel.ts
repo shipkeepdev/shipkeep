@@ -20,6 +20,7 @@ import { Icon } from '../shell/icon';
 import { IssueText } from '../ui/config-issue';
 import { I18n, T } from '../ui/i18n';
 import { Notice } from '../ui/notice';
+import { PulseTrace } from '../ui/pulse';
 import { Collection } from '../workspace/collection';
 import { recoverOnEdit } from '../workspace/form-recovery';
 
@@ -63,6 +64,7 @@ const UNFINISHED = (state: Deployment['state']): boolean =>
     ReactiveFormsModule,
     RouterLink,
     T,
+    PulseTrace,
   ],
   providers: [MutationRunner],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -134,11 +136,10 @@ const UNFINISHED = (state: Deployment['state']): boolean =>
                       @if (s) {
                         <span class="flex min-w-0 flex-col">
                           <span class="flex items-center gap-[7px]" [style.color]="s.color"
-                            ><span class="dot" [style.background]="s.color"></span
-                            >{{ s.label | t }}</span
+                            ><sk-pulse [status]="s" column />{{ s.label | t }}</span
                           >
                           @if (s.last; as outcome) {
-                            <span class="truncate pl-[14px] text-[11.5px] text-mute">{{
+                            <span class="truncate pl-[49px] text-[11.5px] text-mute">{{
                               'last deployment: {state}' | t: { state: (outcome | t) }
                             }}</span>
                           }

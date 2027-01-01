@@ -10,8 +10,10 @@ import {
   untracked,
 } from '@angular/core';
 
+import { GREEN, GREY } from '../dashboard/format';
 import { Icon } from '../shell/icon';
 import { LocalDate, T } from '../ui/i18n';
+import { PulseTrace, type Traced } from '../ui/pulse';
 
 import { DeliveryApi, type EnvironmentRef, type LogLine, type LogOwner } from './delivery-api';
 import {
@@ -39,7 +41,7 @@ const LIMIT = 200;
  */
 @Component({
   selector: 'sk-application-logs',
-  imports: [Icon, LocalDate, T],
+  imports: [Icon, LocalDate, T, PulseTrace],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'flex min-w-0 flex-col gap-3' },
   template: `
@@ -102,8 +104,7 @@ const LIMIT = 200;
             [attr.aria-pressed]="live()"
             (click)="live.set(!live())"
           >
-            <span class="dot" [class.bg-green]="live()" [class.bg-line]="!live()"></span
-            >{{ (live() ? 'live' : 'paused') | t }}
+            <sk-pulse [status]="live() ? flowing : paused" />{{ (live() ? 'live' : 'paused') | t }}
           </button>
         </div>
         <div
@@ -165,6 +166,8 @@ const LIMIT = 200;
   `,
 })
 export class LogsPanel {
+  protected readonly flowing: Traced = { color: GREEN, pulse: 'beats' };
+  protected readonly paused: Traced = { color: GREY, pulse: 'flat' };
   private readonly api = inject(DeliveryApi);
   readonly environment = input.required<EnvironmentRef>();
   readonly owner = input.required<LogOwner>();

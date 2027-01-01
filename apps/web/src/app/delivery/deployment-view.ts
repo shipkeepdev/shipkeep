@@ -1,4 +1,4 @@
-import { BLUE, deploymentStatus, RED, type Status } from '../dashboard/format';
+import { BLUE, deploymentStatus, pastDeployment, RED, type Status } from '../dashboard/format';
 import { type IconName } from '../shell/icons';
 
 import { agentActionRow, timestamp } from './agent-action-rows';
@@ -147,7 +147,8 @@ export function deploymentView(
   ].sort((a, b) => Date.parse(a.at) - Date.parse(b.at) || a.order - b.order);
 
   return {
-    status: deploymentStatus(deployment.state, deployment.stop, deployment.maintenance),
+    // Nothing here says whether its application still runs it: it succeeded, and that stays true.
+    status: pastDeployment(deployment, false),
     stats,
     lines: lines.map(({ order: _order, ...line }) => ({ ...line, at: clockSeconds(line.at) })),
     truncated: timeline.truncated,

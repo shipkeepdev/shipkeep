@@ -4,6 +4,7 @@ import { NgTemplateOutlet } from '@angular/common';
 import { Icon } from '../shell/icon';
 import { Brand } from '../ui/brand';
 import { I18n, T } from '../ui/i18n';
+import { PulseTrace } from '../ui/pulse';
 import { ScrollRegion } from '../ui/scroll-region';
 import { type Block, type Cell, type CellInput } from './screen-model';
 
@@ -11,7 +12,7 @@ const cell = (input: CellInput): Cell => (typeof input === 'string' ? { t: input
 /** One block of a section: fields, a table or a note. */
 @Component({
   selector: 'sk-block',
-  imports: [Icon, Brand, NgTemplateOutlet, ScrollRegion, T],
+  imports: [Icon, Brand, NgTemplateOutlet, ScrollRegion, T, PulseTrace],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'flex min-w-0 flex-col gap-2.5' },
   template: `
@@ -96,7 +97,9 @@ const cell = (input: CellInput): Cell => (typeof input === 'string' ? { t: input
           [class.font-mono]="x.mono"
           [style.color]="x.fg || (x.dim ? '#7E7E87' : '#C8C8CF')"
         >
-          @if (x.dot) {
+          @if (x.dot && x.pulse) {
+            <sk-pulse [status]="{ color: x.dot, pulse: x.pulse }" />
+          } @else if (x.dot) {
             <span class="dot" [style.background]="x.dot"></span>
           }
           @if (x.logo) {

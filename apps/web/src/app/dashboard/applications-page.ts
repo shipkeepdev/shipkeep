@@ -4,6 +4,7 @@ import { RouterLink } from '@angular/router';
 import { Icon } from '../shell/icon';
 import { ShellContext } from '../shell/shell-context';
 import { Count, T } from '../ui/i18n';
+import { PulseTrace } from '../ui/pulse';
 import { OverviewStore } from '../workspace/overview-store';
 import { applicationStatus, duration, shortDate } from './format';
 
@@ -13,7 +14,7 @@ const COLUMNS =
 /** Every application of the organization, across projects and environments. */
 @Component({
   selector: 'sk-applications-page',
-  imports: [Count, Icon, RouterLink, T],
+  imports: [Count, Icon, RouterLink, T, PulseTrace],
   providers: [OverviewStore],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -77,10 +78,10 @@ const COLUMNS =
                 @if (s) {
                   <span class="flex min-w-0 flex-col text-[12.5px]">
                     <span class="flex items-center gap-[7px]" [style.color]="s.color"
-                      ><span class="dot" [style.background]="s.color"></span>{{ s.label | t }}</span
+                      ><sk-pulse [status]="s" column />{{ s.label | t }}</span
                     >
                     @if (s.last; as outcome) {
-                      <span class="truncate pl-[14px] text-[11.5px] text-mute">{{
+                      <span class="truncate pl-[49px] text-[11.5px] text-mute">{{
                         'last deployment: {state}' | t: { state: (outcome | t) }
                       }}</span>
                     }

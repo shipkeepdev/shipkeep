@@ -12,16 +12,18 @@ import {
 import { GREEN, GREY, RED } from '../dashboard/format';
 import { MutationRunner } from '../identity/mutation-runner';
 import { I18n, LocalDate, T } from '../ui/i18n';
+import { PulseTrace, type Traced } from '../ui/pulse';
 import { ConfirmByName } from '../workspace/confirm-by-name';
 
 import { FleetApi, type UntrackedContainer } from './fleet-api';
 
-const STATE_COLORS: Readonly<Record<string, string>> = {
-  running: GREEN,
-  restarting: GREEN,
-  exited: RED,
-  dead: RED,
+const STATES: Readonly<Record<string, Traced>> = {
+  running: { color: GREEN, pulse: 'beats' },
+  restarting: { color: GREEN, pulse: 'faint' },
+  exited: { color: RED, pulse: 'flat' },
+  dead: { color: RED, pulse: 'flat' },
 };
+const OTHER: Traced = { color: GREY, pulse: 'flat' };
 
 /**
  * Untracked containers of a server (#501): what it runs for an application of this organization
@@ -30,7 +32,7 @@ const STATE_COLORS: Readonly<Record<string, string>> = {
  */
 @Component({
   selector: 'sk-untracked-containers',
-  imports: [ConfirmByName, LocalDate, T],
+  imports: [ConfirmByName, LocalDate, T, PulseTrace],
   providers: [MutationRunner],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -89,9 +91,8 @@ const STATE_COLORS: Readonly<Record<string, string>> = {
                 <div class="flex items-center gap-4">
                   <span
                     class="flex items-center gap-[7px] text-[12.5px]"
-                    [style.color]="color(c.state)"
-                    ><span class="dot" [style.background]="color(c.state)"></span
-                    >{{ c.state | t }}</span
+                    [style.color]="status(c.state).color"
+                    ><sk-pulse [status]="status(c.state)" column />{{ c.state | t }}</span
                   >
                   <button
                     type="button"
@@ -189,8 +190,8 @@ export class UntrackedContainers {
     }
   }
 
-  protected color(state: string): string {
-    return STATE_COLORS[state] ?? GREY;
+  protected status(state: string): Traced {
+    return STATES[state] ?? OTHER;
   }
 
   protected start(container: UntrackedContainer): void {

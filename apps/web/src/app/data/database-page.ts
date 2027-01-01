@@ -25,6 +25,7 @@ import { type IconName } from '../shell/icons';
 import { ShellContext } from '../shell/shell-context';
 import { Brand } from '../ui/brand';
 import { I18n, LocalDate, T } from '../ui/i18n';
+import { PulseTrace } from '../ui/pulse';
 
 import {
   type Database,
@@ -104,6 +105,7 @@ interface Field {
     LogsPanel,
     RouterLink,
     T,
+    PulseTrace,
   ],
   providers: [MutationRunner],
   changeDetection: ChangeDetectionStrategy.OnPush,

@@ -1,6 +1,7 @@
 import { type BrandName } from '../shell/brands';
 import { type IconName } from '../shell/icons';
 import { type TextValues } from '../ui/i18n';
+import { type Pulse } from '../ui/pulse-line';
 
 /** The building blocks of a section. Text is English source text; the renderer translates it. */
 export interface Cell {
@@ -9,6 +10,8 @@ export interface Cell {
   readonly dim?: boolean;
   readonly fg?: string;
   readonly dot?: string;
+  /** What the dot is about runs, or ran: its trace is drawn instead. */
+  readonly pulse?: Pulse;
   readonly logo?: BrandName;
   readonly icon?: IconName;
   /** Values for the placeholders of `t`, such as `{n}`. */
