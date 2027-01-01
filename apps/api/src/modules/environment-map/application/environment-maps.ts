@@ -12,8 +12,10 @@ import { MAP_TRANSACTION, type MapTarget, type MapTransaction } from './ports';
 
 export interface MapApplication extends Pick<
   PlacedApplication,
-  'id' | 'name' | 'source' | 'release' | 'asked' | 'deployment'
+  'id' | 'name' | 'source' | 'repository' | 'release' | 'asked' | 'deployment'
 > {
+  /** The image it declares; null when it is built from a repository. */
+  readonly image: string | null;
   readonly state: ApplicationState;
   readonly domains: readonly {
     readonly hostname: string;
@@ -95,7 +97,8 @@ export class EnvironmentMaps {
 }
 
 function mapped(application: PlacedApplication, volumes: readonly MapVolume[]): MapApplication {
-  const { id, name, source, release, asked, deployment, serving } = application;
+  const { id, name, source, repository, release, asked, deployment, serving } = application;
+  const { build } = application.config;
   const { domains, automatic, replicas } = application;
   const servers = new Map<string, { id: string; replicas: number; running: number }>();
   for (const replica of replicas) {
@@ -108,6 +111,8 @@ function mapped(application: PlacedApplication, volumes: readonly MapVolume[]): 
     id,
     name,
     source,
+    repository,
+    image: build?.type === 'image' ? (build.image ?? null) : null,
     release,
     asked,
     deployment,

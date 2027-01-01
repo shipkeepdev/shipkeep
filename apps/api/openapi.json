@@ -21622,6 +21622,22 @@
           "deletesData"
         ]
       },
+      "MapRepositoryDto": {
+        "type": "object",
+        "properties": {
+          "fullName": {
+            "type": "string",
+            "description": "`owner/name`, as GitHub names the repository."
+          },
+          "branch": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "fullName",
+          "branch"
+        ]
+      },
       "MapDomainDto": {
         "type": "object",
         "properties": {
@@ -21778,6 +21794,24 @@
               "git"
             ]
           },
+          "repository": {
+            "description": "What it is built from, with source git.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MapRepositoryDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "image": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The image its configuration names; null when it is built from a repository."
+          },
           "state": {
             "type": "string",
             "enum": [
@@ -21838,6 +21872,8 @@
           "id",
           "name",
           "source",
+          "repository",
+          "image",
           "state",
           "release",
           "asked",
@@ -21870,6 +21906,9 @@
           "major": {
             "type": "string"
           },
+          "diskBytes": {
+            "type": "integer"
+          },
           "state": {
             "type": "string",
             "enum": [
@@ -21895,6 +21934,9 @@
           "container": {
             "$ref": "#/components/schemas/DatabaseContainerDto"
           },
+          "volume": {
+            "$ref": "#/components/schemas/DatabaseVolumeDto"
+          },
           "backup": {
             "$ref": "#/components/schemas/DatabaseBackupsDto"
           },
@@ -21919,9 +21961,11 @@
           "name",
           "engine",
           "major",
+          "diskBytes",
           "state",
           "server",
           "container",
+          "volume",
           "backup",
           "restore",
           "updatedAt"

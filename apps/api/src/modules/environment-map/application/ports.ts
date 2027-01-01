@@ -30,6 +30,8 @@ export interface MapDeployment {
  */
 export interface StoredMapApplication extends LinkedApplication {
   readonly source: ApplicationSource;
+  /** What it is built from; null for an application that runs an image. */
+  readonly repository: { readonly fullName: string; readonly branch: string } | null;
   readonly config: ShipkeepConfig;
   /** Null while no deployment of it has succeeded. */
   readonly serving: ServingDeployment | null;

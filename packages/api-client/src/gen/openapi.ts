@@ -4447,9 +4447,13 @@ export type components = {
             readonly domains: readonly components["schemas"]["MapDomainDto"][];
             /** Format: uuid */
             readonly id: string;
+            /** @description The image its configuration names; null when it is built from a repository. */
+            readonly image: string | null;
             readonly name: string;
             /** @description The number of the release that serves, null when none does. */
             readonly release: number | null;
+            /** @description What it is built from, with source git. */
+            readonly repository: components["schemas"]["MapRepositoryDto"] | null;
             /** @description Where its replicas are. */
             readonly servers: readonly components["schemas"]["MapPlacementDto"][];
             /** @enum {string} */
@@ -4465,6 +4469,7 @@ export type components = {
         readonly MapDatabaseDto: {
             readonly backup: components["schemas"]["DatabaseBackupsDto"];
             readonly container: components["schemas"]["DatabaseContainerDto"];
+            readonly diskBytes: number;
             /** @enum {string} */
             readonly engine: "postgresql" | "mysql" | "mariadb" | "redis" | "mongodb";
             /** Format: uuid */
@@ -4481,6 +4486,7 @@ export type components = {
             readonly state: "creating" | "restoring" | "starting" | "restarting" | "stopping" | "updating" | "resizing" | "rotating" | "switching" | "deleting" | "running" | "stopped" | "failed";
             /** Format: date-time */
             readonly updatedAt: string;
+            readonly volume: components["schemas"]["DatabaseVolumeDto"];
         };
         readonly MapDeploymentDto: {
             /** Format: date-time */
@@ -4526,6 +4532,11 @@ export type components = {
             readonly replicas: number;
             /** @description How many of them are known to run. */
             readonly running: number;
+        };
+        readonly MapRepositoryDto: {
+            readonly branch: string;
+            /** @description `owner/name`, as GitHub names the repository. */
+            readonly fullName: string;
         };
         readonly MapServerDto: {
             /** Format: uuid */

@@ -17,6 +17,8 @@ interface ApplicationRow {
   readonly id: string;
   readonly name: string;
   readonly source: string;
+  readonly repository: string | null;
+  readonly branch: string | null;
   readonly stop: boolean | null;
   readonly maintenance: string | null;
   readonly release: number | null;
@@ -39,7 +41,7 @@ export class PrismaMapStore implements MapStore {
   async applications(target: MapTarget, limit: number): Promise<StoredMapApplication[]> {
     // One statement, so one snapshot: the replicas are those of the release read with them.
     const rows = await this.database.client.$queryRaw<ApplicationRow[]>`
-      SELECT app.id, app.name, app.source, serving.stop, serving.maintenance, serving.release,
+      SELECT app.id, app.name, app.source, app.repository, app.branch, serving.stop, serving.maintenance, serving.release,
         read.config, last.id AS last_id, last.state AS last_state, last.plan_stop AS last_stop,
         last.plan_maintenance AS last_maintenance, last.plan_recreate AS last_recreate,
         last.started_at AS last_started_at, last.finished_at AS last_finished_at,
@@ -112,6 +114,10 @@ function application(row: ApplicationRow): StoredMapApplication {
     id: row.id,
     name: row.name,
     source: known(APPLICATION_SOURCES, row.source),
+    repository:
+      row.repository === null || row.branch === null
+        ? null
+        : { fullName: row.repository, branch: row.branch },
     serving:
       row.stop === null ? null : { stop: row.stop, maintenance: maintenance(row.maintenance) },
     release: row.release,

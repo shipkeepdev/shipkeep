@@ -52,10 +52,26 @@ export class MapDeploymentDto {
   @ApiProperty({ format: 'date-time' }) startedAt!: string;
   @ApiProperty({ type: String, format: 'date-time', nullable: true }) finishedAt!: string | null;
 }
+export class MapRepositoryDto {
+  @ApiProperty({ description: '`owner/name`, as GitHub names the repository.' }) fullName!: string;
+  @ApiProperty() branch!: string;
+}
 export class MapApplicationDto {
   @ApiProperty({ format: 'uuid' }) id!: string;
   @ApiProperty() name!: string;
   @ApiProperty({ enum: APPLICATION_SOURCES }) source!: string;
+  @ApiProperty({
+    type: MapRepositoryDto,
+    nullable: true,
+    description: 'What it is built from, with source git.',
+  })
+  repository!: MapRepositoryDto | null;
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description: 'The image its configuration names; null when it is built from a repository.',
+  })
+  image!: string | null;
   @ApiProperty({
     enum: APPLICATION_STATES,
     description:
@@ -91,6 +107,8 @@ export class MapDatabaseDto extends PickType(DatabaseDto, [
   'state',
   'server',
   'container',
+  'diskBytes',
+  'volume',
   'backup',
   'restore',
   'updatedAt',
@@ -134,8 +152,9 @@ export class EnvironmentMapDto {
 export function environmentMapDto(map: EnvironmentMap): EnvironmentMapDto {
   return {
     applications: map.applications.map(
-      ({ domains, servers, volumes, deployment, ...application }) => ({
+      ({ domains, servers, volumes, deployment, repository, ...application }) => ({
         ...application,
+        repository: repository && { ...repository },
         domains: domains.map((domain) => ({ ...domain })),
         servers: servers.map((server) => ({ ...server })),
         volumes: volumes.map(({ lastBackupAt, ...volume }) => ({
@@ -150,9 +169,10 @@ export function environmentMapDto(map: EnvironmentMap): EnvironmentMapDto {
       }),
     ),
     databases: map.databases.map((view) => {
-      const { id, name, engine, major, state, server, container, backup, restore, updatedAt } =
-        databaseDto(view);
-      return { id, name, engine, major, state, server, container, backup, restore, updatedAt };
+      const { id, name, engine, major, state, server, container, ...rest } = databaseDto(view);
+      const { diskBytes, volume, backup, restore, updatedAt } = rest;
+      const placed = { server, container, diskBytes, volume };
+      return { id, name, engine, major, state, ...placed, backup, restore, updatedAt };
     }),
     servers: map.servers.map((server) => ({ ...server })),
     links: map.links.map(({ from, to, variables }) => ({ from, to, variables: [...variables] })),

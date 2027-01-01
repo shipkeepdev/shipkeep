@@ -151,6 +151,11 @@ describe('the map of an environment over HTTP', () => {
       deployment: { id: ids['failed'], state: 'failed', stop: false, recreate: false },
     });
     expect(shown(map, 'draft')).toMatchObject({ release: null, servers: [], deployment: null });
+    expect(shown(map, 'web')).toMatchObject({
+      source: 'image',
+      repository: null,
+      image: expect.stringMatching(/^ghcr.io\/acme\/web@sha256:/) as string,
+    });
     expect(map.truncated).toBe(false);
   });
 
