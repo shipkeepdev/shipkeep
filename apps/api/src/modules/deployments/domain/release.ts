@@ -85,7 +85,7 @@ export function releaseDraft(
  * Whether the previous release stops before the new one starts (ADR 0038): when the configuration
  * asks for it, and always with volumes, which have one writer at a time.
  */
-function strategy(config: ShipkeepConfig): Pick<DeploymentPlan, 'recreate'> {
+export function strategy(config: ShipkeepConfig): Pick<DeploymentPlan, 'recreate'> {
   return config.deploy?.strategy === 'recreate' || config.volumes?.length ? { recreate: true } : {};
 }
 

@@ -3,7 +3,6 @@ import {
   createEvent,
   isDomainError,
   type PlacementRejection,
-  type Resources,
   SYSTEM_ACTOR,
 } from '@shipkeep/domain';
 
@@ -32,7 +31,7 @@ import {
   REFERENCED_DATABASES,
   type ReferencedDatabases,
 } from './ports';
-import { placeRelease } from './release-placement';
+import { PlacedBefore, placeRelease } from './release-placement';
 import { WorkloadNetworks } from './workload-networks';
 
 function leftReason(why: PlacementRejection | undefined): LeftBehind['reason'] {
@@ -150,8 +149,7 @@ export class DatabaseApplications {
     };
     // What those before it in this list take: a deployment each, room, and private addresses.
     let following = 0;
-    const followed: { readonly nodeId: string; readonly resources: Resources }[] = [];
-    const addresses = new Map<string, number>();
+    const before = new PlacedBefore();
     for (const { id, name, away } of apart) {
       if (away !== null) {
         left.push({ id, name, ...onServerAway(away) });
@@ -171,29 +169,19 @@ export class DatabaseApplications {
         continue;
       }
       const { config } = release;
-      const load = new Map(
-        await this.pipeline.load(organizationId, {
-          applicationId: id,
-          // None of the stored ones: all of them make room for it.
-          releaseId: '',
-          recreate: rollbackDraft(release).plan.recreate === true,
-        }),
-      );
-      for (const { nodeId, resources } of followed) {
-        const held = load.get(nodeId) ?? { cpuMillis: 0, memoryBytes: 0, applications: [] };
-        load.set(nodeId, {
-          ...held,
-          cpuMillis: held.cpuMillis + resources.cpuMillis,
-          memoryBytes: held.memoryBytes + resources.memoryBytes,
-        });
-      }
+      const load = await this.pipeline.load(organizationId, {
+        applicationId: id,
+        // None of the stored ones: all of them make room for it.
+        releaseId: '',
+        recreate: rollbackDraft(release).plan.recreate === true,
+      });
       const placed = await placeRelease(
         { networks: this.networks, volumes: this.volumes, databases: this.databases },
         { id, organizationId, projectId, environmentId },
         config,
         config.scale?.replicas ?? 1,
-        { nodes, load, now },
-        { ...moved, addresses },
+        { nodes, load, now, before },
+        moved,
       );
       if ('failure' in placed) {
         const why = placed.rejections[place.nodeName] as PlacementRejection | undefined;
@@ -201,11 +189,7 @@ export class DatabaseApplications {
         continue;
       }
       following++;
-      for (const { id: nodeId } of placed.nodes) {
-        followed.push({ nodeId, resources: placed.resources });
-        if (placed.networks.get(nodeId)?.kind === 'routed')
-          addresses.set(nodeId, (addresses.get(nodeId) ?? 0) + 1);
-      }
+      before.add(placed);
     }
     return left;
   }

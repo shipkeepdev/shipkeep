@@ -8,10 +8,14 @@ import {
 } from '../../fleet/domain/wireguard';
 import { type Allocation, NETWORK_WAIT_MS } from '../domain/pipeline';
 import type { NodeView } from '../domain/placement';
-import { type ServerNetwork, serverNetwork } from '../domain/private-addresses';
+import {
+  type EnvironmentOnServer,
+  type ServerNetwork,
+  serverNetwork,
+} from '../domain/private-addresses';
 import { routedBlock } from '../domain/private-network-set';
 
-import { PIPELINE_STORE, type PipelineStore } from './ports';
+import { PIPELINE_STORE, type PipelineStore, type PlacementReading } from './ports';
 import { PrivateAddresses } from './private-addresses';
 
 /** An application or a managed database, which takes a network of its environment. */
@@ -50,6 +54,23 @@ export class WorkloadNetworks {
       workload.environmentId,
       workload.id,
     );
+    return this.onServers(nodes, on);
+  }
+
+  /** The same for each application of an environment, from one reading of it. */
+  async chooser(
+    environmentId: string,
+    nodes: readonly NodeView[],
+    reading: Pick<PlacementReading, 'networks'>,
+  ): Promise<(applicationId: string) => ReadonlyMap<string, ServerNetwork>> {
+    if (!this.pool || !(await this.store.zone(environmentId))) return () => new Map();
+    return (applicationId) => this.onServers(nodes, reading.networks(applicationId));
+  }
+
+  private onServers(
+    nodes: readonly NodeView[],
+    on: ReadonlyMap<string, EnvironmentOnServer>,
+  ): ReadonlyMap<string, ServerNetwork> {
     return new Map(
       nodes.map((node) => [node.id, serverNetwork(routedBlock(node, this.pool), on.get(node.id))]),
     );
