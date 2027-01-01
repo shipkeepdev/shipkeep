@@ -11,19 +11,22 @@ import { Icon } from '../shell/icon';
 import { type IconName } from '../shell/icons';
 import { ShellContext } from '../shell/shell-context';
 import { Count, I18n, T, type TextValues } from '../ui/i18n';
+import { PulseTrace } from '../ui/pulse';
 import { ScrollRegion } from '../ui/scroll-region';
-import { OverviewStore } from '../workspace/overview-store';
+import { type DeploymentRow, OverviewStore } from '../workspace/overview-store';
 import {
   ageSeconds,
   AMBER,
   bytes,
   clock,
-  deploymentStatus,
   diskUse,
   duration,
   GREEN,
   leftLive,
   nodeStatus,
+  pastDeployment,
+  servingDeployment,
+  type Status,
   percent,
   RED,
   shortDate,
@@ -60,7 +63,7 @@ const DAY = 24 * 60 * 60 * 1000;
 /** 01 Overview: what runs, what is wrong and what happened, for the whole organization. */
 @Component({
   selector: 'sk-overview-page',
-  imports: [Count, Icon, RequestsChart, RouterLink, ScrollRegion, T],
+  imports: [Count, Icon, RequestsChart, RouterLink, ScrollRegion, T, PulseTrace],
   providers: [OverviewStore],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './overview-page.html',
@@ -70,7 +73,12 @@ export class OverviewPage {
   protected readonly shell = inject(ShellContext);
   private readonly i18n = inject(I18n);
   protected readonly organizationId = computed(() => this.shell.organizationId() ?? '');
-  protected readonly status = deploymentStatus;
+  protected rowStatus({ application, deployment }: DeploymentRow): Status {
+    return pastDeployment(
+      deployment,
+      servingDeployment(application.deployments)?.id === deployment.id,
+    );
+  }
   protected readonly nodeStatus = nodeStatus;
   protected readonly duration = duration;
 

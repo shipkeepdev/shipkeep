@@ -16,17 +16,21 @@ import {
   clock,
   deploymentStatus,
   duration,
+  lastLive,
+  pastDeployment,
   servingStatus,
   shortDate,
   BLUE,
   GREEN,
   RED,
+  type Status,
 } from '../dashboard/format';
 import { PageCrumbs } from '../dashboard/page-crumbs';
 import { Icon } from '../shell/icon';
 import { Brand } from '../ui/brand';
 import { CurrentInSight } from '../ui/current-in-sight';
 import { Count, I18n, T } from '../ui/i18n';
+import { PulseTrace } from '../ui/pulse';
 import { WorkspaceApi, type Environment } from '../workspace/workspace-api';
 
 import { IdentityRequestError } from '../identity/identity-api';
@@ -135,6 +139,7 @@ const IDLE_POLL_MS = 60_000;
     RouterLink,
     T,
     Tabs,
+    PulseTrace,
   ],
   providers: [MutationRunner],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -147,7 +152,7 @@ const IDLE_POLL_MS = 60_000;
             <h1 class="page-title whitespace-nowrap">{{ current?.name ?? '…' }}</h1>
             @if (headline(); as h) {
               <span class="pill" [style.color]="h.color" [attr.role]="active() ? 'status' : null"
-                ><span class="dot" [style.background]="h.color"></span>{{ h.label | t }}</span
+                ><sk-pulse [status]="h" />{{ h.label | t }}</span
               >
             }
             <span class="pill"
@@ -395,7 +400,7 @@ const IDLE_POLL_MS = 60_000;
           class="flex flex-col gap-3.5"
         >
           @if (focus(); as d) {
-            @let st = status(d.state, d.stop, d.maintenance);
+            @let st = rowStatus(d);
             <div class="card p-5">
               <div class="mb-[18px] flex flex-wrap items-center justify-between gap-2.5">
                 <div class="flex items-baseline gap-2.5">
@@ -475,7 +480,7 @@ const IDLE_POLL_MS = 60_000;
               {{ 'Deployments' | t }}
             </h2>
             @for (d of deployments.items(); track d.id) {
-              @let st = status(d.state, d.stop, d.maintenance);
+              @let st = rowStatus(d);
               <div
                 class="grid grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)_minmax(0,0.9fr)_minmax(0,0.8fr)] items-center gap-3 border-t border-line2 px-5 py-[11px] text-[13px] max-sm:grid-cols-2"
               >
@@ -496,7 +501,7 @@ const IDLE_POLL_MS = 60_000;
                   }}</span>
                 </div>
                 <span class="flex items-center gap-[7px] text-[12.5px]" [style.color]="st.color"
-                  ><span class="dot" [style.background]="st.color"></span>{{ st.label | t }}</span
+                  ><sk-pulse [status]="st" column />{{ st.label | t }}</span
                 >
                 <span class="flex items-center justify-end gap-2 text-[12px] text-mute2">
                   {{ actor(d) }}
@@ -669,7 +674,6 @@ export class ApplicationPage {
       this.metrics()?.requests.find((series) => series.labels['status'] === '5xx')?.points ?? [],
   );
   protected readonly seconds = (at: string): number => Date.parse(at) / 1000;
-  protected readonly status = deploymentStatus;
   protected title(deployment: Deployment): string {
     return KIND_TITLE[deploymentKind(deployment)];
   }
@@ -784,14 +788,26 @@ export class ApplicationPage {
   protected readonly running = computed(
     () => this.replicas.items().filter((r) => r.state === 'running').length,
   );
-  protected readonly headline = computed(() => {
+  protected readonly headline = computed((): Status | null => {
     const latest = this.deployments.items().at(0);
     if (!latest) return null;
     const status = deploymentStatus(latest.state, latest.stop, latest.maintenance);
     // A succeeded deployment says live; the replicas say whether the application still runs.
-    if (status.label !== 'live' || this.replicas.state() !== 'ready') return status;
-    return servingStatus(this.running(), this.replicas.items().length);
+    if (this.replicas.state() !== 'ready') return status;
+    if (status.label === 'live') return servingStatus(this.running(), this.replicas.items().length);
+    // How the last deployment ended says nothing of the release before it, which may still run.
+    return status.pulse || this.running() > 0 ? status : { ...status, pulse: 'flat' };
   });
+  protected rowStatus(deployment: Deployment): Status {
+    // Another release may run: that of a deployment which failed once its replicas had started.
+    const runs = this.replicas
+      .items()
+      .some(({ releaseId, state }) => releaseId === deployment.releaseId && state === 'running');
+    return pastDeployment(
+      deployment,
+      runs && deployment.id === lastLive(this.deployments.items())?.id,
+    );
+  }
   /** The deployment the pipeline shows: the one asked for, the one running, or the latest. */
   protected readonly focus = computed(
     () =>

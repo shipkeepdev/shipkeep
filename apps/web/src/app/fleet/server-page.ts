@@ -8,6 +8,7 @@ import {
   input,
   signal,
   untracked,
+  viewChild,
 } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { NgTemplateOutlet } from '@angular/common';
@@ -21,6 +22,7 @@ import { type IconName } from '../shell/icons';
 import { CurrentInSight } from '../ui/current-in-sight';
 import { I18n, LocalDate, T } from '../ui/i18n';
 import { Notice } from '../ui/notice';
+import { PulseTrace } from '../ui/pulse';
 
 import { ApplicationDomainEditor } from './application-domain-editor';
 import { ControlPlaneUpgrades } from './control-plane-upgrades';
@@ -82,6 +84,7 @@ const COLUMNS =
     ServerVolumes,
     T,
     UntrackedContainers,
+    PulseTrace,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -118,8 +121,7 @@ const COLUMNS =
                 <div class="flex flex-wrap items-center gap-3">
                   <h1 class="page-title">{{ v.name }}</h1>
                   <span class="pill" [style.color]="v.status.color"
-                    ><span class="dot" [style.background]="v.status.color"></span
-                    >{{ v.status.label | t }}</span
+                    ><sk-pulse [status]="v.status" />{{ v.status.label | t }}</span
                   >
                   @if (v.panel) {
                     <span class="pill">{{ 'Runs the control plane, no application' | t }}</span>
@@ -267,10 +269,10 @@ const COLUMNS =
                               [style.color]="r.color"
                             >
                               @if (r.color) {
-                                <span
-                                  class="dot shrink-0 -translate-y-px"
-                                  [style.background]="r.color"
-                                ></span>
+                                <sk-pulse
+                                  class="self-start"
+                                  [status]="{ color: r.color, pulse: r.pulse }"
+                                />
                               }
                               <span class="flex min-w-0 flex-col">
                                 <span>{{ say(r.state) }}</span>
@@ -440,6 +442,7 @@ const COLUMNS =
 export class ServerPage {
   readonly organizationId = input.required<string>();
   readonly nodeId = input.required<string>();
+  private readonly untracked = viewChild(UntrackedContainers);
   private readonly api = inject(FleetApi);
   private readonly i18n = inject(I18n);
   private readonly crumbs = inject(PageCrumbs);
@@ -513,7 +516,9 @@ export class ServerPage {
     });
     const refresh = setInterval(() => {
       this.now.set(Date.now());
-      if (this.state() === 'ready') void this.load();
+      if (this.state() !== 'ready') return;
+      void this.load();
+      this.untracked()?.refresh();
     }, REFRESH_MS);
     const tick = setInterval(() => {
       this.now.set(Date.now());

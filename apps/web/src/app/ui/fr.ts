@@ -2135,6 +2135,7 @@ export const FR: Readonly<Record<string, string>> = {
   'is where it will run.': "est l'endroit où elle tournera.",
   'lease superseded': 'bail remplacé',
   live: 'en ligne',
+  succeeded: 'réussi',
   'not a scratch volume': "pas un volume d'essai",
   'not running': 'ne tourne pas',
   'lookup failed': 'résolution impossible',

@@ -64,6 +64,16 @@ The dashboard uses the red accent (`rose`, `coral`). The sign-in pages and the l
 - Content that scrolls inside its block, such as a table on a phone, carries `skScrollRegion` (`ui/scroll-region.ts`) with its name: the keyboard reaches it while it scrolls, and it is no tab stop while it fits.
 - Tables are grids; a row that opens something uses a stretched link on its name cell, so the link's name stays short.
 
+## The state of what runs
+
+Whatever runs (a server, an application, a database, a container, an open connection) shows its state with `<sk-pulse [status]="…">` (`ui/pulse.ts`), a heart monitor next to the word, never with a green dot:
+
+- it **beats** while the thing answers, in green, or in amber when a part of it does not;
+- it goes **flat** when it stops, from the right as on a monitor: red when it broke, gray when someone stopped it, amber when a server's heartbeats stopped coming;
+- it beats **faintly** while the outcome is not known: in blue during an operation, in amber for a container that restarts or is paused. A database whose restore is being prepared beside it still answers, and beats.
+
+`Status.pulse` carries it, set where the status is decided (`dashboard/format.ts`, `data/database-view.ts`), so no screen chooses by itself. A beat is a claim: what is over (a past deployment, a backup, a step) has none and keeps its dot, and only the deployment that runs now is called live. The trace moves only on the screen and while someone is there (30 seconds without the pointer or a key, and it rests), stands still for `prefers-reduced-motion`, and is hidden from screen readers: the word says it all. In a list, `column` keeps the states lined up.
+
 ## One page, one task
 
 A page holds what someone came to do or to read there, and nothing else.

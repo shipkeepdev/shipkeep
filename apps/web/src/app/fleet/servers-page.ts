@@ -12,6 +12,7 @@ import { RouterLink } from '@angular/router';
 
 import { ageSeconds, bytes, nodeStatus, percent } from '../dashboard/format';
 import { I18n, T } from '../ui/i18n';
+import { PulseTrace } from '../ui/pulse';
 import { Collection } from '../workspace/collection';
 
 import { AgentUpgrades } from './agent-upgrades';
@@ -21,7 +22,7 @@ import { OpenOrders } from './open-orders';
 
 /** On a phone: its name, its state and its capacity. The rest is on its page. */
 const COLUMNS =
-  'grid-cols-[minmax(0,1.5fr)_minmax(0,0.8fr)_minmax(130px,1.3fr)_minmax(0,1fr)_minmax(0,1fr)] max-sm:grid-cols-[minmax(0,1.5fr)_minmax(0,0.8fr)_minmax(0,1fr)]';
+  'grid-cols-[minmax(0,1.5fr)_minmax(0,0.8fr)_minmax(130px,1.3fr)_minmax(0,1fr)_minmax(0,1fr)] max-sm:grid-cols-[minmax(0,1.2fr)_112px_minmax(0,0.8fr)]';
 
 /**
  * 03 Servers: the list, with what waits for an answer about it. A server is added, changed and
@@ -29,7 +30,7 @@ const COLUMNS =
  */
 @Component({
   selector: 'sk-servers-page',
-  imports: [AgentUpgrades, NodeReadoptions, OpenOrders, RouterLink, T],
+  imports: [AgentUpgrades, NodeReadoptions, OpenOrders, RouterLink, T, PulseTrace],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="page">
@@ -114,8 +115,7 @@ const COLUMNS =
                       class="flex items-center gap-[7px] text-[12.5px]"
                       [style.color]="n.status.color"
                     >
-                      <span class="dot" [style.background]="n.status.color"></span
-                      >{{ n.status.label | t }}
+                      <sk-pulse [status]="n.status" column />{{ n.status.label | t }}
                     </div>
                     <div class="mt-0.5 text-[11px] text-dim">
                       @if (n.beat !== null) {
@@ -127,10 +127,10 @@ const COLUMNS =
                   </div>
                   <div class="flex flex-col gap-[5px]">
                     <div class="flex flex-col gap-[3px] text-[11px] text-mute2">
-                      <span class="whitespace-nowrap">{{ n.spec || '—' }}</span>
+                      <span class="sm:whitespace-nowrap">{{ n.spec || '—' }}</span>
                     </div>
                     <div class="flex flex-col gap-[3px] text-[11px] text-mute2">
-                      <span class="whitespace-nowrap"
+                      <span class="sm:whitespace-nowrap"
                         >{{ 'Disk' | t }} · {{ n.disk === null ? '—' : n.disk + ' %' }}</span
                       >
                       <div class="bar">
@@ -196,6 +196,8 @@ export class ServersPage {
           .join(' · '),
         spec: [cpu ? `${String(cpu)} CPU` : '', memory ? this.i18n.size(memory.bytes) : '']
           .filter(Boolean)
+          // On a phone it takes two lines: a number stays with its unit.
+          .map((part) => part.replaceAll(' ', '\u00a0'))
           .join(' · '),
         disk: disk ? percent(disk - free, disk) : null,
         os: [text('os'), text('os_version')].filter(Boolean).join(' '),

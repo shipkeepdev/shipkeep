@@ -18,6 +18,7 @@ import { PendingConfig } from '../launch/pending-config';
 import { Icon } from '../shell/icon';
 import { ShellContext } from '../shell/shell-context';
 import { I18n, T } from '../ui/i18n';
+import { PulseTrace } from '../ui/pulse';
 import { WorkspaceApi } from '../workspace/workspace-api';
 
 import {
@@ -40,7 +41,7 @@ const SETTLE_READS = 3;
 /** 15 Deployment (#265): what one deployment went through, step by step, live while it runs. */
 @Component({
   selector: 'sk-deployment-page',
-  imports: [ActionOutputPanel, Icon, PendingConfig, RouterLink, T],
+  imports: [ActionOutputPanel, Icon, PendingConfig, RouterLink, T, PulseTrace],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @switch (state()) {
@@ -76,8 +77,7 @@ const SETTLE_READS = 3;
                 <div class="flex flex-wrap items-center gap-3">
                   <h1 class="page-title">{{ title() }}</h1>
                   <span class="pill" [style.color]="v.status.color"
-                    ><span class="dot" [style.background]="v.status.color"></span
-                    >{{ v.status.label | t }}</span
+                    ><sk-pulse [status]="v.status" />{{ v.status.label | t }}</span
                   >
                   <span class="pill">{{ elapsed() }}</span>
                 </div>

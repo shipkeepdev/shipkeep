@@ -46,7 +46,9 @@ const state = (t: string, color: string): Cell => ({ t, fg: color, dot: color })
 /** What the agent last saw of a replica, or that it has not reported yet. */
 function observed(replica: Replica): Cell {
   const status = replicaStatus(replica);
-  return status ? state(status.label, status.color) : { t: 'not reported yet', dim: true };
+  return status
+    ? { ...state(status.label, status.color), pulse: status.pulse }
+    : { t: 'not reported yet', dim: true };
 }
 const note = (text: string): Block => ({ type: 'note', text });
 

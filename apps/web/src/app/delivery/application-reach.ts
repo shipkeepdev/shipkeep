@@ -10,9 +10,11 @@ import {
   untracked,
 } from '@angular/core';
 
+import { GREEN } from '../dashboard/format';
 import { closedTitle } from '../fleet/server-reach';
 import { Icon } from '../shell/icon';
 import { T } from '../ui/i18n';
+import { PulseTrace, type Traced } from '../ui/pulse';
 
 import { DeliveryApi, type DomainReach, type EnvironmentRef } from './delivery-api';
 
@@ -23,7 +25,7 @@ import { DeliveryApi, type DomainReach, type EnvironmentRef } from './delivery-a
  */
 @Component({
   selector: 'sk-application-reach',
-  imports: [Icon, T],
+  imports: [Icon, T, PulseTrace],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (closed(); as ports) {
@@ -49,7 +51,7 @@ import { DeliveryApi, type DomainReach, type EnvironmentRef } from './delivery-a
       </div>
     } @else if (opened()) {
       <div class="note items-center" role="status">
-        <span class="dot shrink-0 text-green"></span>
+        <sk-pulse [status]="answers" />
         <span class="min-w-0 flex-1">{{
           'It answers from the internet now: visitors reach the application.' | t
         }}</span>
@@ -58,6 +60,7 @@ import { DeliveryApi, type DomainReach, type EnvironmentRef } from './delivery-a
   `,
 })
 export class ApplicationReach {
+  protected readonly answers: Traced = { color: GREEN, pulse: 'beats' };
   private readonly api = inject(DeliveryApi);
   readonly environment = input.required<EnvironmentRef>();
   readonly applicationId = input.required<string>();

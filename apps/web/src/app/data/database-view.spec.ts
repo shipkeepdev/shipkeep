@@ -18,6 +18,18 @@ import { DATABASE } from './database-view.spec-helpers';
 describe('what a database can do in each state (ADR 0038)', () => {
   const actions = (state: string) => databaseState({ ...DATABASE, state }).actions;
 
+  it('has a pulse that beats only while it runs', () => {
+    const pulse = (state: string, more = {}) =>
+      databaseState({ ...DATABASE, state, ...more }).pulse;
+    expect(pulse('running')).toBe('beats');
+    expect(pulse('stopped')).toBe('flat');
+    expect(pulse('failed')).toBe('flat');
+    expect(pulse('restarting')).toBe('faint');
+    // Its container stopped by itself after the last operation.
+    const container = { state: 'exited', observedAt: '2100-01-01T00:00:00Z' };
+    expect(pulse('running', { container })).toBe('flat');
+  });
+
   it('offers what the control plane accepts, and nothing while an operation is under way', () => {
     expect(actions('running')).toEqual([
       'restart',

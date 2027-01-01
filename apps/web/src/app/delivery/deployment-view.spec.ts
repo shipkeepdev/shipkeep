@@ -107,6 +107,8 @@ describe('deployment view (#265)', () => {
       { steps, actions: [], truncated: false },
     );
     expect(live.lines.at(-1)?.parts).toEqual([{ t: 'live' }]);
+    // The application may run another one since.
+    expect(live.status.label).toBe('succeeded');
     expect(deploymentView({ ...deployment, stop: true }, timeline).lines.at(-1)?.parts).toEqual([
       { t: 'failed' },
       { t: 'The image could not be pulled.' },
