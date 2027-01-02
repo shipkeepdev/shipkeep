@@ -398,7 +398,7 @@ describe('the values of the variables of a container', () => {
     const store = {
       apply: (_org: string, _node: string, _id: string, change: AgentActionChange) =>
         Promise.resolve(changes ? { ...row, ...change } : undefined),
-      findById: () => Promise.resolve(row),
+      lockById: () => Promise.resolve(row),
       expire: () => Promise.resolve([row]),
       replacePayload: (_org: string, _id: string, payload: Uint8Array, held: boolean) =>
         Promise.resolve(void Object.assign(row, { payload, holdsSecrets: held })),

@@ -400,7 +400,11 @@ export interface AgentActionStore {
     after: string | undefined,
     limit: number,
   ): Promise<{ id: string; nodeId: string }[]>;
-  findById(
+  /**
+   * One action of a node, locked until the transaction ends: what replaces its payload starts from
+   * the last one written, never from a copy that still has a secret another transaction took out.
+   */
+  lockById(
     organizationId: string,
     nodeId: string,
     id: string,

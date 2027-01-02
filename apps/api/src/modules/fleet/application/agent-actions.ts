@@ -435,7 +435,7 @@ export class AgentActions {
         // One that expired and never ran stays expired, which changes nothing but ends it.
         const ended =
           changed ??
-          (await this.store.findById(identity.organizationId, identity.nodeId, update.actionId));
+          (await this.store.lockById(identity.organizationId, identity.nodeId, update.actionId));
         if (ended) await this.forgetSecrets(ended);
       }
       if (changed && isTerminalAction(changed.state))
@@ -536,7 +536,7 @@ export class AgentActions {
         );
         for (const { id, nodeId } of page) {
           try {
-            const record = await this.store.findById(organizationId, nodeId, id);
+            const record = await this.store.lockById(organizationId, nodeId, id);
             if (record) await this.forget(record, 'forget');
             done.forgotten++;
           } catch (error: unknown) {

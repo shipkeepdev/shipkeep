@@ -343,7 +343,20 @@ export class PrismaAgentActionStore implements AgentActionStore {
     return updated.count === 1;
   }
 
-  async findById(
+  async lockById(
+    organizationId: string,
+    nodeId: string,
+    id: string,
+  ): Promise<AgentActionRecord | undefined> {
+    await this.database.client.$queryRaw`
+      SELECT id FROM agent_actions
+      WHERE id = ${id}::uuid AND organization_id = ${organizationId}::uuid
+        AND node_id = ${nodeId}::uuid
+      FOR UPDATE`;
+    return this.findById(organizationId, nodeId, id);
+  }
+
+  private async findById(
     organizationId: string,
     nodeId: string,
     id: string,

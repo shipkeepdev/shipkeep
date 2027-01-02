@@ -1,4 +1,10 @@
-import { create, fromBinary, type MessageInitShape, toJsonString } from '@bufbuild/protobuf';
+import {
+  create,
+  fromBinary,
+  type MessageInitShape,
+  toBinary,
+  toJsonString,
+} from '@bufbuild/protobuf';
 import { ActionRequestSchema, ActionUpdateSchema, OperationState } from '@shipkeep/proto-ts';
 import { Client } from 'pg';
 
@@ -140,6 +146,54 @@ describe('the secrets of finished actions with PostgreSQL', () => {
     await actions.forgetFinished();
     expect(await stored(recent)).toMatchObject({ holds: true, whole: true });
     expect(await stored(old)).toMatchObject({ holds: false, whole: false });
+  });
+
+  it('do not come back with an answer repeated while the Git token of a build is cleared', async () => {
+    const id = await queued({
+      case: 'buildImage',
+      value: { repoUrl: 'https://github.com/acme/api', gitToken: VALUE },
+    });
+    const answer = () =>
+      actions.record(
+        { organizationId: fixture.organizationId, nodeId, serial: '' },
+        create(ActionUpdateSchema, { actionId: id, state: OperationState.SUCCEEDED }),
+      );
+    await answer();
+    expect(await stored(id)).toMatchObject({ holds: true, whole: true });
+
+    const cleared = await fixture.app
+      .get(EnvelopeService)
+      .encryptFor(
+        `organization:${fixture.organizationId}`,
+        `agent_action:${id}`,
+        Buffer.from(
+          toBinary(
+            ActionRequestSchema,
+            create(ActionRequestSchema, { action: { case: 'buildImage', value: {} } }),
+          ),
+        ),
+      );
+    // As the deployment clears it, its transaction still open when the same answer comes again.
+    await admin.query('BEGIN');
+    await admin.query(
+      'UPDATE agent_actions SET payload_enc = $2, holds_secrets = false WHERE id = $1',
+      [id, cleared],
+    );
+    const { rows } = await admin.query<{ pid: number }>('SELECT pg_backend_pid() AS pid');
+    const again = answer();
+    try {
+      await vi.waitFor(async () => {
+        const blocked = await admin.query(
+          'SELECT 1 FROM pg_stat_activity WHERE $1 = ANY (pg_blocking_pids(pid))',
+          [rows.at(0)?.pid],
+        );
+        expect(blocked.rowCount).toBe(1);
+      }, 5_000);
+    } finally {
+      await admin.query('COMMIT');
+      await again;
+    }
+    expect(await stored(id)).toMatchObject({ holds: false, whole: false });
   });
 
   it('leave the others when one cannot be decrypted, and the worker does it at start', async () => {
