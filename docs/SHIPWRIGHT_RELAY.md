@@ -37,7 +37,9 @@ request holds a command: `/shipwright` or `@shipwrightbot`, one space, then
   team holds nobody who reviews, and has read access only: it makes the reviewer
   selectable, which GitHub offers for people and teams but not for an App. It stays listed
   after the review, because GitHub ignores an App that withdraws the request. To
-  ask again, remove the team and choose it again, or comment.
+  ask again, remove the team and choose it again, or comment. GitHub runs no
+  workflow on a pull request that has merge conflicts: choosing the team does
+  nothing there, and a comment works.
 - A command starts it on any pull request, a draft or a fork included, when the
   comment is written by an owner, a member or a collaborator. Asking for the
   review of someone else's pull request is their decision to make. A comment

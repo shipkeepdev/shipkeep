@@ -1,5 +1,6 @@
 # Someone chose the team "shipwright" under Reviewers on a pull request. Untrusted signal only:
-# the branch's author can rewrite this file, so shipwright-review.yml checks every fact again.
+# the branch's author can rewrite this file, so shipwright-review.yml checks every fact again. It
+# also reads the variable that turns reviews off: GitHub passes none to the pull request of a fork.
 name: Shipwright review requested
 'on':
   pull_request:
@@ -11,7 +12,6 @@ jobs:
       github.repository == 'shipkeepdev/shipkeep' &&
       github.repository_id == '1444096955' &&
       github.repository_owner_id == '353710982' &&
-      vars.SHIPWRIGHT_REVIEW_ENABLED == 'true' &&
       github.event.requested_team.slug == 'shipwright'
     runs-on: ubuntu-24.04
     timeout-minutes: 2

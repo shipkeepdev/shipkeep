@@ -538,7 +538,8 @@ class RelayTests(unittest.TestCase):
         on = {"SHIPWRIGHT_REVIEW_ENABLED": "true"}
         team = {**event, "event": {"requested_team": {"slug": "shipwright"}}}
         self.assertTrue(github_if(signal["jobs"]["signal"]["if"], {"github": team, "vars": on}))
-        self.assertFalse(github_if(signal["jobs"]["signal"]["if"], {"github": team, "vars": {}}))
+        # GitHub passes no variable to the pull request of a fork: the job below reads it instead.
+        self.assertTrue(github_if(signal["jobs"]["signal"]["if"], {"github": team, "vars": {}}))
         for other in ({"requested_team": {"slug": "docs"}}, {"requested_reviewer": {"login": "shipwright"}}):
             self.assertFalse(github_if(signal["jobs"]["signal"]["if"], {"github": {**event, "event": other}, "vars": on}))
 
