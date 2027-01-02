@@ -20,6 +20,11 @@ export class MemoryDataKeyStore implements DataKeyStore {
     this.keys.set(key.scope, key);
     return Promise.resolve();
   }
+
+  scopes(prefix: string, after: string | undefined, limit: number): Promise<string[]> {
+    const found = [...this.keys.keys()].filter((scope) => scope.startsWith(prefix)).sort();
+    return Promise.resolve(found.filter((scope) => !after || scope > after).slice(0, limit));
+  }
 }
 
 export class MemoryInstallationKeyStore implements InstallationKeyStore {

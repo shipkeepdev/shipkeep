@@ -207,7 +207,7 @@ describe('the images a node holds (#217)', () => {
   });
 });
 
-describe('the passwords of a ConfigureDatabase (ADR 0038)', () => {
+describe('the secrets of an action leave the queue', () => {
   const PASSWORD = 'fakePasswordOfLettersAndDigits0123456789abc';
   const ADMINISTRATOR = 'fakePasswordOfTheAdministrator0123456789abc';
   const record = {
@@ -216,6 +216,8 @@ describe('the passwords of a ConfigureDatabase (ADR 0038)', () => {
     nodeId: NODE,
     kind: 'configureDatabase',
     idempotencyKey: 'db:1:configure',
+    error: null,
+    holdsSecrets: true,
     payload: toBinary(
       ActionRequestSchema,
       create(ActionRequestSchema, {
@@ -237,7 +239,8 @@ describe('the passwords of a ConfigureDatabase (ADR 0038)', () => {
       apply: (_org: string, _node: string, _id: string, change: AgentActionChange) =>
         Promise.resolve({ ...stored, ...change }),
       expire: () => Promise.resolve(expired),
-      replacePayload: (_org: string, _id: string, payload: Uint8Array) => {
+      replacePayload: (_org: string, _id: string, payload: Uint8Array, held: boolean) => {
+        expect(held).toBe(false);
         kept.push(payload);
         return Promise.resolve();
       },
@@ -265,7 +268,7 @@ describe('the passwords of a ConfigureDatabase (ADR 0038)', () => {
     ['succeeded', OperationState.SUCCEEDED],
     ['failed', OperationState.FAILED],
     ['compensated', OperationState.COMPENSATED],
-  ])('leave the queue once it has %s, and nothing else does', async (_what, state) => {
+  ])('once it has %s, and nothing else does', async (_what, state) => {
     const { actions, texts } = queue();
     const identity = { organizationId: ORG, nodeId: NODE, serial: '01' };
     for (const running of [OperationState.PENDING, OperationState.RUNNING])
@@ -281,8 +284,8 @@ describe('the passwords of a ConfigureDatabase (ADR 0038)', () => {
     expect(texts()[0]).toContain('"name":"app"');
   });
 
-  it('leave it when its server never answered in time', async () => {
-    const { actions, texts } = queue([record]);
+  it('once it expired, when its server is not sent it again', async () => {
+    const { actions, texts } = queue([{ ...record, state: 'expired' }]);
     await actions.expireOverdue(ORG, NODE, new Date());
     expect(texts()).toHaveLength(1);
     expect(texts()[0]).not.toContain(PASSWORD);
@@ -358,6 +361,107 @@ describe('the passwords of a ConfigureDatabase (ADR 0038)', () => {
       expect(text).not.toContain('c'.repeat(64));
       expect(text).toContain('"objectKey":"a/b"');
     }
+  });
+});
+
+describe('the values of the variables of a container', () => {
+  const VALUE = 'fake-secret-value';
+  const container = {
+    id: ACTION,
+    organizationId: ORG,
+    nodeId: NODE,
+    kind: 'createContainer',
+    idempotencyKey: 'd:1:create',
+    state: 'expired',
+    error: null,
+    holdsSecrets: true,
+    payload: toBinary(
+      ActionRequestSchema,
+      create(ActionRequestSchema, {
+        action: {
+          case: 'createContainer',
+          value: {
+            spec: {
+              name: 'sk-api-1',
+              secrets: [{ name: 'API_KEY', version: 3, value: new TextEncoder().encode(VALUE) }],
+            },
+          },
+        },
+      }),
+    ),
+  } as unknown as AgentActionRecord;
+  const identity = { organizationId: ORG, nodeId: NODE, serial: '01' };
+
+  /** A queue of this one action, as the store keeps it. */
+  function queue(stored: AgentActionRecord, changes: boolean) {
+    const row = { ...stored };
+    const store = {
+      apply: (_org: string, _node: string, _id: string, change: AgentActionChange) =>
+        Promise.resolve(changes ? { ...row, ...change } : undefined),
+      lockById: () => Promise.resolve(row),
+      expire: () => Promise.resolve([row]),
+      replacePayload: (_org: string, _id: string, payload: Uint8Array, held: boolean) =>
+        Promise.resolve(void Object.assign(row, { payload, holdsSecrets: held })),
+    } as unknown as AgentActionStore;
+    const actions = new AgentActions(
+      store,
+      new MemoryNodeStore(),
+      {
+        runTenant: <T>(_organizationId: string, work: () => Promise<T>) => work(),
+      } as unknown as FleetTransaction,
+      { publish: () => Promise.resolve() } as unknown as DomainEventBus,
+      {} as OrganizationSuspensions,
+      {} as NodeImageStore,
+    );
+    return { actions, row };
+  }
+
+  it('leave the queue with its end, their names and versions stay', async () => {
+    const { actions, row } = queue({ ...container, state: 'running' }, true);
+    await actions.record(
+      identity,
+      create(ActionUpdateSchema, { actionId: ACTION, state: OperationState.SUCCEEDED }),
+    );
+    expect(row.holdsSecrets).toBe(false);
+    expect(Buffer.from(row.payload).includes(VALUE)).toBe(false);
+    expect(
+      toJsonString(ActionRequestSchema, fromBinary(ActionRequestSchema, row.payload)),
+    ).toContain('{"name":"API_KEY","version":3}');
+  });
+
+  // The agent's journal knows the action by the hash of what it was sent: without the values, it
+  // would refuse the same action, and never undo it (#484, #850).
+  it('stay while an expired one may still be sent, then leave with its answer', async () => {
+    const { actions, row } = queue(container, true);
+    await actions.expireOverdue(ORG, NODE, new Date());
+    expect(row.payload).toEqual(container.payload);
+    await actions.record(
+      identity,
+      create(ActionUpdateSchema, { actionId: ACTION, state: OperationState.COMPENSATED }),
+    );
+    expect(row.holdsSecrets).toBe(false);
+  });
+
+  it('leave an expired one that its server never ran, whose state does not change', async () => {
+    const { actions, row } = queue({ ...container, error: 'action deadline exceeded' }, false);
+    await actions.record(
+      identity,
+      create(ActionUpdateSchema, {
+        actionId: ACTION,
+        state: OperationState.FAILED,
+        error: 'action deadline exceeded',
+      }),
+    );
+    expect(row.holdsSecrets).toBe(false);
+  });
+
+  it('stay when a late answer to an action still under way changes nothing', async () => {
+    const { actions, row } = queue({ ...container, state: 'running' }, false);
+    await actions.record(
+      identity,
+      create(ActionUpdateSchema, { actionId: ACTION, state: OperationState.FAILED }),
+    );
+    expect(row.holdsSecrets).toBe(true);
   });
 });
 

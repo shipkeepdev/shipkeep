@@ -89,6 +89,7 @@ describe('EnvelopeService', () => {
     const down = new EnvelopeService(configWith(await kekFile()), {
       find: () => Promise.reject(new Error('connection lost')),
       insert: () => Promise.reject(new Error('connection lost')),
+      scopes: () => Promise.reject(new Error('connection lost')),
     });
     await down.onModuleInit();
     const lost = await down

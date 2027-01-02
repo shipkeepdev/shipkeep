@@ -357,7 +357,7 @@ export interface RegistryTokenKeyProvider {
   signRegistryToken(input: Uint8Array): Promise<Uint8Array>;
 }
 
-/** Every method runs inside `runTenant` for the action's organization. */
+/** Every method runs inside `runTenant` for the action's organization, but `organizations`. */
 export interface AgentActionStore {
   /** False when the node already has an action with this idempotency key. */
   insert(record: AgentActionRecord): Promise<boolean>;
@@ -377,8 +377,38 @@ export interface AgentActionStore {
    * transaction ends. A deployment's keys name it (`d:<deployment>:…`), so they are its own.
    */
   lockByKey(organizationId: string, key: string): Promise<AgentActionRecord | undefined>;
-  /** Replaces an action's payload, encrypted as when it was queued. */
-  replacePayload(organizationId: string, id: string, payload: Uint8Array): Promise<void>;
+  /** Replaces an action's payload, encrypted as when it was queued; `held` when a secret is left. */
+  replacePayload(
+    organizationId: string,
+    id: string,
+    payload: Uint8Array,
+    held: boolean,
+  ): Promise<void>;
+  /**
+   * The ids of organizations that ever queued an action, in order, after `after`. Outside
+   * `runTenant`: they are read from the names of the data keys, which belong to the installation.
+   */
+  organizations(after: string | undefined, limit: number): Promise<string[]>;
+  /**
+   * Actions that hold a secret nothing needs any more, in order, after `after`: those that are over
+   * (`isOver`), and every one of a removed server, which is sent nothing. A build counts once it was
+   * queued before `buildsBefore`: until then its deployment may have its Git token to revoke.
+   */
+  holdingSecrets(
+    organizationId: string,
+    buildsBefore: Date,
+    after: string | undefined,
+    limit: number,
+  ): Promise<{ id: string; nodeId: string }[]>;
+  /**
+   * One action of a node, locked until the transaction ends: what replaces its payload starts from
+   * the last one written, never from a copy that still has a secret another transaction took out.
+   */
+  lockById(
+    organizationId: string,
+    nodeId: string,
+    id: string,
+  ): Promise<AgentActionRecord | undefined>;
   /** Records that an unfinished action of one of these kinds was given up, the first time only. */
   requestCancel(
     organizationId: string,

@@ -30,4 +30,13 @@ export class PrismaDataKeyStore implements DataKeyStore {
       },
     });
   }
+  async scopes(prefix: string, after: string | undefined, limit: number): Promise<string[]> {
+    const rows = await this.prisma.dataEncryptionKey.findMany({
+      where: { scope: { startsWith: prefix, ...(after ? { gt: after } : {}) } },
+      orderBy: { scope: 'asc' },
+      take: limit,
+      select: { scope: true },
+    });
+    return rows.map(({ scope }) => scope);
+  }
 }

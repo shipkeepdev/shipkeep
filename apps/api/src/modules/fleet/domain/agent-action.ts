@@ -25,6 +25,21 @@ export function isTerminalAction(state: AgentActionState): boolean {
   return terminal.has(state);
 }
 
+/**
+ * The kinds with nothing to undo on their server: once expired, they are not sent again, as every
+ * other expired action is until its agent says how it ended (#484).
+ */
+export const WITHOUT_RECOVERY = ['configureDatabase', 'restoreDatabase', 'restoreVolume'] as const;
+
+/**
+ * Whether an action has ended for good: no server is sent it again. An expired one still is, whole,
+ * until its agent answers: its journal knows it by the hash of everything it was sent.
+ */
+export function isOver(action: Pick<AgentActionRecord, 'kind' | 'state' | 'error'>): boolean {
+  if (action.state !== 'expired') return isTerminalAction(action.state);
+  return action.error !== null || (WITHOUT_RECOVERY as readonly string[]).includes(action.kind);
+}
+
 export const IDEMPOTENCY_KEY = /^[A-Za-z0-9._:-]{1,128}$/;
 /** Longest deadline a queued action may have. */
 export const MAX_ACTION_LIFETIME_MS = 24 * 3600_000;
@@ -37,6 +52,8 @@ export interface AgentActionRecord {
   readonly idempotencyKey: string;
   /** Plaintext ActionRequest (action only) in protobuf binary; encrypted at rest by the store. */
   readonly payload: Uint8Array;
+  /** Whether the payload still holds a secret, which leaves it once the action is over. */
+  readonly holdsSecrets: boolean;
   readonly leaseEpoch: number;
   readonly deadline: Date;
   readonly state: AgentActionState;

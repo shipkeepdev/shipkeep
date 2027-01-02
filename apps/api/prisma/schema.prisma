@@ -720,6 +720,9 @@ model AgentAction {
   kind           String    @db.VarChar(64)
   idempotencyKey String    @map("idempotency_key") @db.VarChar(128)
   payloadEnc     Bytes     @map("payload_enc")
+  /// Whether the payload still holds a secret. True until it is known, so that no secret is
+  /// forgotten; agent_actions_holding_secrets_idx, a partial index, is in the migration SQL.
+  holdsSecrets   Boolean   @default(true) @map("holds_secrets")
   leaseEpoch     Int       @map("lease_epoch")
   deadline       DateTime  @db.Timestamptz(6)
   state          String    @db.VarChar(16)

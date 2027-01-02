@@ -59,6 +59,11 @@ export class EnvelopeService implements OnModuleInit {
     }
   }
 
+  /** The scopes that start with `prefix` and have a data key, in order, after `after`. */
+  scopes(prefix: string, after: string | undefined, limit: number): Promise<string[]> {
+    return this.store.scopes(prefix, after, limit);
+  }
+
   private async dataKey(scope: string): Promise<Secret<Buffer>> {
     const cached = this.dekCache.get(scope);
     if (cached) return cached;

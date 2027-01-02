@@ -25,6 +25,7 @@ import { ExternalOperationsWorker } from './modules/operations/infrastructure/op
 import { PushWorker } from './modules/deployments/infrastructure/push-worker';
 import { ServerImagesQueue } from './modules/deployments/infrastructure/server-images-queue';
 import { ExecSessionChecks } from './modules/fleet/infrastructure/exec-session-checks';
+import { ActionSecretsWorker } from './modules/fleet/infrastructure/action-secrets-worker';
 import { AgentUpgradeWorker } from './modules/fleet/infrastructure/agent-upgrade-worker';
 import { MeshPeersQueue } from './modules/fleet/infrastructure/mesh-peers-queue';
 import { CommitStatusQueue } from './modules/deployments/infrastructure/commit-status-queue';
@@ -98,6 +99,7 @@ async function startJobs(app: INestApplication): Promise<void> {
   // Runs the purges that are due once at start too: after a restore, before anything reads them.
   await app.get(PurgeWorker).start();
   await app.get(IdentityRetentionWorker).start();
+  await app.get(ActionSecretsWorker).start();
   // Before the API listens: no exec session of this process exists yet (issue #489).
   await app.get(ExecSessionChecks).start();
 }
