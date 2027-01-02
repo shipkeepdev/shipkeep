@@ -27,6 +27,17 @@ request holds a command: `/shipwright` or `@shipwrightbot`, one space, then
   its head, is not a draft, comes from a branch of this repository and was opened
   by an owner, a member or a collaborator. A draft, a fork or a bot author is
   never reviewed on an event, and no token is minted for them.
+- Choosing the team `shipwright` under Reviewers starts it on any pull request, a
+  draft or a fork included. A second signal, `shipwright-request-signal.yml`, runs
+  on that event, also with no secret and no permission. Whoever wrote the branch
+  can forge it, so the job asks for a review only when exactly one open pull
+  request has the signalled commit as its head, the team is asked for a review of
+  it at that moment, and the account that caused the run may write to this
+  repository. A contributor who pushes while the team is asked gets nothing. The
+  team holds nobody who reviews, and has read access only: it makes the reviewer
+  selectable, which GitHub offers for people and teams but not for an App. It stays listed
+  after the review, because GitHub ignores an App that withdraws the request. To
+  ask again, remove the team and choose it again, or comment.
 - A command starts it on any pull request, a draft or a fork included, when the
   comment is written by an owner, a member or a collaborator. Asking for the
   review of someone else's pull request is their decision to make. A comment
@@ -43,8 +54,8 @@ when there is one; it holds the App key and reads nothing.
 
 A pull request event asks for a review only when repository variable
 `SHIPWRIGHT_REVIEW_AUTOMATIC` is `true`. Unset, or anything else, reviews are
-asked for only by a command (`/shipwright review`), which this variable does not
-affect. When automatic reviews are on, the first review of a pull request is
+asked for only by a person, with a command (`/shipwright review`) or through the
+team, and this variable affects neither. When automatic reviews are on, the first review of a pull request is
 asked for at once. Once the reviewer has
 written on a pull request, a push asks for the next review only after the pull
 request has been quiet for ten minutes: `ask` waits, and the next push cancels it
@@ -57,17 +68,18 @@ to 1800; unset, or anything else, it is 600. A command is never delayed. To know
 whether the reviewer has written on the pull request, `request` lists its
 comments and looks at who wrote each one, never at its text. It reads the first
 hundred; if that page is full or cannot be read, the review is asked for after
-the wait.
+the wait. For a review asked of the team, it reads instead the open pull requests,
+the requested reviewers of one and the permission of the account that asked.
 
 Neither job checks out anything or runs code from the pull request. When there is
 something to ask for, `ask` mints a token of the relay App, valid for Actions on
 the private repository only, and dispatches the fixed workflow `direct-review.yml`
-there with three inputs: the pull request number, a fixed reason (`push` or
-`comment`) and, for a command, the id of the comment. No title, branch name or
+there with three inputs: the pull request number, a fixed reason (`push`,
+`comment` or `request`) and, for a command, the id of the comment. No title, branch name or
 description reaches a script, the text of a comment is never read, and none of it
 leaves the workflow. The reviewer reads
-the pull request and the comment again through the API and decides by itself
-whether to review, so a forged dispatch can at most ask for a review that a
+the pull request and the comment or the requested team again through the API and
+decides by itself whether to review, so a forged dispatch can at most ask for a review that a
 maintainer could ask for. It uses the same variables and secret as the relays:
 `SHIPWRIGHT_RELAY_CLIENT_ID` and `SHIPWRIGHT_RELAY_PRIVATE_KEY`.
 
