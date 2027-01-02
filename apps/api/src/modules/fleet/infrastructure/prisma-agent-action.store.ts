@@ -5,11 +5,12 @@ import { EnvelopeService } from '../../../platform/crypto/envelope.service';
 import type { AgentAction, Prisma } from '../../../platform/prisma/generated/client';
 import { PrismaUnitOfWork } from '../../../platform/prisma/prisma-unit-of-work';
 import type { AgentActionStore } from '../application/ports';
-import type {
-  AgentActionChange,
-  AgentActionEntry,
-  AgentActionRecord,
-  AgentActionState,
+import {
+  type AgentActionChange,
+  type AgentActionEntry,
+  type AgentActionRecord,
+  type AgentActionState,
+  WITHOUT_RECOVERY,
 } from '../domain/agent-action';
 import type { ControlPlaneUpgradeAction } from '../domain/control-plane-upgrade';
 
@@ -57,7 +58,12 @@ export class PrismaAgentActionStore implements AgentActionStore {
     return row ? this.record(row) : undefined;
   }
 
-  async replacePayload(organizationId: string, id: string, payload: Uint8Array): Promise<void> {
+  async replacePayload(
+    organizationId: string,
+    id: string,
+    payload: Uint8Array,
+    held: boolean,
+  ): Promise<void> {
     const payloadEnc = await this.envelope.encryptFor(
       scope(organizationId),
       purpose(id),
@@ -65,7 +71,41 @@ export class PrismaAgentActionStore implements AgentActionStore {
     );
     await this.database.client.agentAction.updateMany({
       where: { id, organizationId },
-      data: { payloadEnc: new Uint8Array(payloadEnc) },
+      data: { payloadEnc: new Uint8Array(payloadEnc), holdsSecrets: held },
+    });
+  }
+
+  async organizations(after: string | undefined, limit: number): Promise<string[]> {
+    const scopes = await this.envelope.scopes(scope(''), after && scope(after), limit);
+    return scopes.map((found) => found.slice(scope('').length));
+  }
+
+  async holdingSecrets(
+    organizationId: string,
+    buildsBefore: Date,
+    after: string | undefined,
+    limit: number,
+  ): Promise<{ id: string; nodeId: string }[]> {
+    return this.database.client.agentAction.findMany({
+      where: {
+        organizationId,
+        holdsSecrets: true,
+        ...(after ? { id: { gt: after } } : {}),
+        AND: [
+          {
+            OR: [
+              { state: { notIn: [...UNFINISHED, 'expired'] } },
+              { state: 'expired', error: { not: null } },
+              { state: 'expired', kind: { in: [...WITHOUT_RECOVERY] } },
+              { node: { status: 'removed' } },
+            ],
+          },
+          { OR: [{ kind: { not: 'buildImage' } }, { createdAt: { lt: buildsBefore } }] },
+        ],
+      },
+      orderBy: { id: 'asc' },
+      take: limit,
+      select: { id: true, nodeId: true },
     });
   }
 
@@ -190,13 +230,9 @@ export class PrismaAgentActionStore implements AgentActionStore {
           // Expired, and the agent has not said how it ended: delivered for recovery only, since an
           // agent never starts an action past its deadline (issue #484). However long its server was
           // away: one that the agent holds unfinished in its journal stays so until it comes again
-          // (#850), and every answer ends it here. Setting a database's logins has nothing to undo,
-          // nor has a restore, and their secrets are gone by then.
-          {
-            state: 'expired',
-            error: null,
-            kind: { notIn: ['configureDatabase', 'restoreDatabase', 'restoreVolume'] },
-          },
+          // (#850), and every answer ends it here. What has nothing to undo is not sent again, and its
+          // secrets are gone by then (`isOver`).
+          { state: 'expired', error: null, kind: { notIn: [...WITHOUT_RECOVERY] } },
         ],
       },
       orderBy: { id: 'asc' },
@@ -256,7 +292,7 @@ export class PrismaAgentActionStore implements AgentActionStore {
   ): Promise<AgentActionRecord | undefined> {
     const terminal = !UNFINISHED.includes(change.state);
     if (terminal && (await this.settleExpired(organizationId, nodeId, id, change)))
-      return this.find(organizationId, nodeId, id);
+      return this.findById(organizationId, nodeId, id);
     const updated = await this.database.client.agentAction.updateMany({
       where: { id, organizationId, nodeId, state: { in: UNFINISHED } },
       data: {
@@ -270,7 +306,7 @@ export class PrismaAgentActionStore implements AgentActionStore {
       },
     });
     if (updated.count !== 1) return undefined;
-    return this.find(organizationId, nodeId, id);
+    return this.findById(organizationId, nodeId, id);
   }
 
   /**
@@ -307,7 +343,7 @@ export class PrismaAgentActionStore implements AgentActionStore {
     return updated.count === 1;
   }
 
-  private async find(
+  async findById(
     organizationId: string,
     nodeId: string,
     id: string,

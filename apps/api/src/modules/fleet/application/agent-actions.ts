@@ -22,6 +22,7 @@ import {
 } from '@shipkeep/proto-ts';
 import { v7 as uuidv7 } from 'uuid';
 
+import { ValueDecryptionError } from '../../../platform/crypto/envelope';
 import { DomainEventBus } from '../../../platform/events/domain-event-bus';
 import { OrganizationSuspensions } from '../../organizations/application/organization-suspensions';
 import {
@@ -30,6 +31,7 @@ import {
   type AgentActionView,
   actionView,
   IDEMPOTENCY_KEY,
+  isOver,
   isTerminalAction,
   MAX_ACTION_LIFETIME_MS,
 } from '../domain/agent-action';
@@ -38,6 +40,7 @@ import { sanitizeFacts } from '../domain/node';
 import { pinnedByDigest } from '../domain/node-images';
 import type { NodeIdentity } from '../domain/node-identity';
 
+import { holdsSecrets, withoutSecrets } from './action-secrets';
 import { factsFromProto } from './node-facts';
 import {
   AGENT_ACTION_STORE,
@@ -89,14 +92,13 @@ function storedResult(result: ActionResult): ActionResult {
   return stored;
 }
 
-/** The actions whose payload holds a password or a key, which leaves the queue with their end. */
-const WITH_SECRETS: ReadonlySet<string> = new Set([
-  'configureDatabase',
-  'dumpDatabase',
-  'restoreDatabase',
-  'backupVolume',
-  'restoreVolume',
-]);
+/** Finished actions whose secrets are forgotten in one transaction. */
+const FORGET_BATCH = 100;
+/**
+ * A Git token lives an hour (ADR 0030): past a day, no deployment has anything to revoke, and one
+ * that never cleared it, because it was deleted for instance, will not.
+ */
+const GIT_TOKEN_KEPT_MS = 24 * 3600_000;
 
 /**
  * Durable action queue between the control plane and its agents (PLAN M1.4a2). Delivery is at
@@ -150,6 +152,7 @@ export class AgentActions {
       !(lifetime > 0 && lifetime <= MAX_ACTION_LIFETIME_MS)
     )
       throw new InvalidInputError('invalid_agent_action', 'Invalid agent action request.');
+    const request = create(ActionRequestSchema, { action: input.action });
     return this.transaction.runTenant(input.organizationId, async () => {
       if (!input.origin && !input.underway && !WHILE_SUSPENDED.has(kind))
         await this.suspensions.assertNotSuspended(input.organizationId);
@@ -175,10 +178,8 @@ export class AgentActions {
         nodeId: input.nodeId,
         kind,
         idempotencyKey: input.idempotencyKey,
-        payload: toBinary(
-          ActionRequestSchema,
-          create(ActionRequestSchema, { action: input.action }),
-        ),
+        payload: toBinary(ActionRequestSchema, request),
+        holdsSecrets: holdsSecrets(request),
         leaseEpoch: node.leaseEpoch,
         deadline: input.deadline,
         state: 'queued',
@@ -277,12 +278,8 @@ export class AgentActions {
   async clearBuildToken(organizationId: string, deploymentId: string): Promise<boolean> {
     const request = await this.endedBuild(organizationId, deploymentId);
     if (!request) return false;
-    request.action.value.gitToken = '';
-    await this.store.replacePayload(
-      organizationId,
-      request.id,
-      toBinary(ActionRequestSchema, request.decoded),
-    );
+    const { payload, held } = withoutSecrets(request.payload, { gitToken: 'forget' });
+    await this.store.replacePayload(organizationId, request.id, payload, held);
     return true;
   }
 
@@ -291,13 +288,11 @@ export class AgentActions {
     if (!isTenantId(deploymentId)) return undefined;
     const stored = await this.store.lockByKey(organizationId, `d:${deploymentId}:build`);
     if (!stored || !isTerminalAction(stored.state)) return undefined;
-    const decoded = fromBinary(ActionRequestSchema, stored.payload);
-    const action = decoded.action;
+    const { action } = fromBinary(ActionRequestSchema, stored.payload);
     if (action.case !== 'buildImage' || action.value.gitToken === '') return undefined;
     return {
       id: stored.id,
-      decoded,
-      action,
+      payload: stored.payload,
       gitToken: action.value.gitToken,
       queuedAt: stored.createdAt,
     };
@@ -436,7 +431,13 @@ export class AgentActions {
         );
       if (changed?.state === 'succeeded' && update.result?.result.case === 'imageRemoval')
         await this.imageAnswered(changed, update.result.result.value.outcome, now);
-      if (changed && isTerminalAction(changed.state)) await this.forgetSecrets(changed);
+      if (isTerminalAction(state)) {
+        // One that expired and never ran stays expired, which changes nothing but ends it.
+        const ended =
+          changed ??
+          (await this.store.findById(identity.organizationId, identity.nodeId, update.actionId));
+        if (ended) await this.forgetSecrets(ended);
+      }
       if (changed && isTerminalAction(changed.state))
         await this.events.publish([
           this.event(
@@ -485,43 +486,73 @@ export class AgentActions {
   }
 
   /**
-   * Takes the passwords out of a `ConfigureDatabase` that has ended, the administrator's password and
-   * the random bytes out of a backup, and the target's key and both passwords out of a restore with
-   * them, in the transaction that ends it (ADR 0038, sections 4, 6 and 7): the queue keeps its history,
-   * encrypted, and no secret with it. An expired `ConfigureDatabase` or restore is not sent again, since
-   * it has nothing to undo (`deliverable`); an expired backup is, as it was.
+   * Takes every secret out of an action that is over, in the transaction that ends it (SPEC section
+   * 9): the queue keeps its history, encrypted, and no secret with it. An expired action that its
+   * server may still be sent keeps them until it answers (`isOver`).
    */
   private async forgetSecrets(record: AgentActionRecord): Promise<void> {
-    if (!WITH_SECRETS.has(record.kind)) return;
-    const request = fromBinary(ActionRequestSchema, record.payload);
-    const { action } = request;
-    switch (action.case) {
-      case 'configureDatabase':
-        for (const login of action.value.logins) login.password = '';
-        action.value.administratorPassword = '';
-        break;
-      case 'restoreDatabase':
-        if (action.value.login) action.value.login.password = '';
-        action.value.administratorPassword = '';
-        if (action.value.s3Target) forgetArchive(action.value.s3Target);
-        break;
-      case 'restoreVolume':
-        if (action.value.s3Target) forgetArchive(action.value.s3Target);
-        break;
-      case 'dumpDatabase':
-      case 'backupVolume':
-        if (record.state === 'expired') return;
-        if (action.value.s3Target) action.value.s3Target.firstLine = '';
-        if (action.case === 'dumpDatabase') action.value.administratorPassword = '';
-        break;
-      default:
-        return;
-    }
-    await this.store.replacePayload(
-      record.organizationId,
-      record.id,
-      toBinary(ActionRequestSchema, request),
-    );
+    if (record.holdsSecrets && isOver(record)) await this.forget(record, 'keep');
+  }
+
+  /**
+   * Takes their secrets out of every finished action that still holds some: those of a release that
+   * kept them, those of a server that was removed before it answered, and the Git token of a build
+   * whose deployment never cleared it. One that cannot be decrypted is left as it is, and counted.
+   */
+  async forgetFinished(
+    now = new Date(),
+  ): Promise<{ forgotten: number; unreadable: number; failed: number }> {
+    const total = { forgotten: 0, unreadable: 0, failed: 0 };
+    let last: string | undefined;
+    do {
+      const page = await this.store.organizations(last, FORGET_BATCH);
+      for (const organizationId of page) {
+        if (!isTenantId(organizationId)) continue;
+        try {
+          const { forgotten, unreadable } = await this.forgetFinishedOf(organizationId, now);
+          total.forgotten += forgotten;
+          total.unreadable += unreadable;
+        } catch {
+          // Its data key cannot be read, for instance: the others do not wait for it.
+          total.failed++;
+        }
+      }
+      last = page.at(-1);
+    } while (last !== undefined);
+    return total;
+  }
+
+  private async forgetFinishedOf(organizationId: string, now: Date) {
+    const done = { forgotten: 0, unreadable: 0 };
+    const buildsBefore = new Date(now.getTime() - GIT_TOKEN_KEPT_MS);
+    let last: string | undefined;
+    do {
+      last = await this.transaction.runTenant(organizationId, async () => {
+        const page = await this.store.holdingSecrets(
+          organizationId,
+          buildsBefore,
+          last,
+          FORGET_BATCH,
+        );
+        for (const { id, nodeId } of page) {
+          try {
+            const record = await this.store.findById(organizationId, nodeId, id);
+            if (record) await this.forget(record, 'forget');
+            done.forgotten++;
+          } catch (error: unknown) {
+            if (!(error instanceof ValueDecryptionError)) throw error;
+            done.unreadable++;
+          }
+        }
+        return page.at(-1)?.id;
+      });
+    } while (last !== undefined);
+    return done;
+  }
+
+  private async forget(record: AgentActionRecord, gitToken: 'keep' | 'forget'): Promise<void> {
+    const { payload, held } = withoutSecrets(record.payload, { gitToken });
+    await this.store.replacePayload(record.organizationId, record.id, payload, held);
   }
 
   private event(
@@ -538,10 +569,4 @@ export class AgentActions {
       payload: { nodeId: record.nodeId, kind: record.kind as ActionKind, ...payload },
     });
   }
-}
-
-/** What opens an archive, and what tells it from any other. */
-function forgetArchive(target: { identity: string; firstLine: string }): void {
-  target.identity = '';
-  target.firstLine = '';
 }

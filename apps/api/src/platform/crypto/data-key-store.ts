@@ -10,6 +10,8 @@ export interface DataKeyStore {
   find(scope: string): Promise<StoredDataKey | undefined>;
   /** Inserts the key. Must fail when the scope already exists so two writers never race. */
   insert(key: StoredDataKey & { id: string }): Promise<void>;
+  /** The scopes that start with `prefix`, in order, after `after`. */
+  scopes(prefix: string, after: string | undefined, limit: number): Promise<string[]>;
 }
 
 export const DATA_KEY_STORE = Symbol('DataKeyStore');

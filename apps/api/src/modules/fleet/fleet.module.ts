@@ -95,6 +95,7 @@ import {
   parseWireGuardPool,
 } from './domain/wireguard';
 import type { ParsedConfig } from '../../platform/config/config.schema';
+import { ActionSecretsWorker } from './infrastructure/action-secrets-worker';
 import { AgentUpgradeQueue } from './infrastructure/agent-upgrade-queue';
 import { AgentUpgradeWorker } from './infrastructure/agent-upgrade-worker';
 import { ControlPlaneUpgrades } from './application/control-plane-upgrades';
@@ -222,6 +223,7 @@ import { LegalModule } from '../legal/legal.module';
     { provide: AGENT_ACTION_STORE, useClass: PrismaAgentActionStore },
     { provide: NODE_IMAGE_STORE, useClass: PrismaNodeImageStore },
     AgentActions,
+    ActionSecretsWorker,
     NodeImages,
     { provide: AGENT_UPGRADE_STORE, useClass: PrismaAgentUpgradeStore },
     { provide: AGENT_RELEASES, useFactory: () => new GithubAgentReleases() },
@@ -250,6 +252,7 @@ import { LegalModule } from '../legal/legal.module';
     AuthenticateNode,
     RenewNodeCertificate,
     AgentActions,
+    ActionSecretsWorker,
     // Whether the servers of an application answer from the internet (#973).
     WebReach,
     // The pairing of a server ordered at a provider (ADR 0044).
