@@ -3,7 +3,10 @@ import test from 'node:test';
 
 import { contributors, withFaces } from './readme-contributors.mjs';
 
-const pull = (login, id, merged_at, type = 'User') => ({ merged_at, user: { login, id, type } });
+const pull = (login, id, merged_at, type = 'User') => ({
+  pull_request: { merged_at },
+  user: { login, id, type },
+});
 
 test('everyone merged once, in order of arrival, without bots nor maintainers', () => {
   const people = contributors([
@@ -13,7 +16,7 @@ test('everyone merged once, in order of arrival, without bots nor maintainers', 
     pull('closed', 4, null),
     pull('renovate[bot]', 5, '2026-12-02T00:00:00Z', 'Bot'),
     pull('samuelmbabhazi', 6, '2026-12-02T00:00:00Z'),
-    { merged_at: '2026-12-02T00:00:00Z', user: null },
+    { pull_request: { merged_at: '2026-12-02T00:00:00Z' }, user: null },
   ]);
   assert.deepEqual(people, [
     { id: 1, login: 'first-again' },

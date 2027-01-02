@@ -5,8 +5,12 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
-const PULLS = 'https://api.github.com/repos/shipkeepdev/shipkeep/pulls?state=closed&per_page=100';
-const MAINTAINERS = new Set(['samuelmbabhazi']);
+const MAINTAINERS = ['samuelmbabhazi'];
+const MERGED = `https://api.github.com/search/issues?per_page=100&q=${encodeURIComponent(
+  ['repo:shipkeepdev/shipkeep is:pr is:merged', ...MAINTAINERS.map((one) => `-author:${one}`)].join(
+    ' ',
+  ),
+)}`;
 const START = '<!-- contributors:start, written by tools/docs/readme-contributors.mjs -->';
 const END = '<!-- contributors:end -->';
 
@@ -14,10 +18,11 @@ const END = '<!-- contributors:end -->';
 export function contributors(pulls) {
   const people = new Map();
   const merged = pulls
-    .filter((pull) => pull.merged_at && pull.user?.type === 'User')
-    .sort((a, b) => a.merged_at.localeCompare(b.merged_at));
+    .map(({ user, pull_request }) => ({ user, at: pull_request?.merged_at }))
+    .filter(({ user, at }) => at && user?.type === 'User')
+    .sort((a, b) => a.at.localeCompare(b.at));
   for (const { user } of merged) {
-    if (MAINTAINERS.has(user.login.toLowerCase())) continue;
+    if (MAINTAINERS.includes(user.login.toLowerCase())) continue;
     if (!/^[a-z0-9-]{1,39}$/i.test(user.login) || !Number.isSafeInteger(user.id))
       throw new Error('GitHub answered with an unexpected account');
     // The login of today: an account that was renamed keeps its id.
@@ -37,7 +42,7 @@ export function withFaces(readme, people) {
   return `${readme.slice(0, start)}${START}\n<p>\n${faces.join('\n')}\n</p>\n${readme.slice(end)}`;
 }
 
-async function closedPulls() {
+async function mergedPulls() {
   const token = process.env.GITHUB_TOKEN;
   const headers = {
     Accept: 'application/vnd.github+json',
@@ -46,17 +51,19 @@ async function closedPulls() {
   };
   const pulls = [];
   for (let page = 1; ; page++) {
-    const response = await fetch(`${PULLS}&page=${page}`, { headers });
+    const response = await fetch(`${MERGED}&page=${page}`, { headers });
     if (!response.ok) throw new Error(`GitHub answered ${response.status}`);
-    const found = await response.json();
-    pulls.push(...found);
-    if (found.length < 100) return pulls;
+    const { items, total_count: total, incomplete_results: partial } = await response.json();
+    // A search gives a thousand results at most: nobody is left out without a word.
+    if (partial || total > 1000) throw new Error('GitHub did not give every pull request');
+    pulls.push(...items);
+    if (pulls.length >= total || !items.length) return pulls;
   }
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const path = new URL('../../README.md', import.meta.url);
-  const people = contributors(await closedPulls());
+  const people = contributors(await mergedPulls());
   await writeFile(path, withFaces(await readFile(path, 'utf8'), people));
   console.log(`${people.length} contributors in the README`);
 }
