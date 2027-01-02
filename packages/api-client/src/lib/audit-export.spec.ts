@@ -66,4 +66,43 @@ describe('parseAuditExport', () => {
       expect((caught as Error).message).toMatch(/line 1/i);
     }
   });
+
+  it('preserves physical line 3 on CRLF exports for malformed JSON and non-object entries', () => {
+    const first = JSON.stringify(makeEvent('00000000-0000-0000-0000-000000000010', 'app.created'));
+    const second = JSON.stringify(
+      makeEvent('00000000-0000-0000-0000-000000000011', 'app.deployed'),
+    );
+
+    for (const badThirdLine of ['{broken', 'null']) {
+      for (const suffix of ['', '\r\n']) {
+        const payload = `${[first, second, badThirdLine].join('\r\n')}${suffix}`;
+        let caught: unknown;
+        try {
+          parseAuditExport(payload);
+        } catch (error) {
+          caught = error;
+        }
+        expect(caught).toBeInstanceOf(AuditExportParseError);
+        expect((caught as AuditExportParseError).line).toBe(3);
+        expect((caught as Error).message).toMatch(/line 3/i);
+      }
+    }
+  });
+
+  it('accepts one trailing CRLF and reports a second trailing CRLF as a blank record on line 2', () => {
+    const first = makeEvent('00000000-0000-0000-0000-000000000010', 'app.created');
+    const serialized = JSON.stringify(first);
+
+    expect(parseAuditExport(`${serialized}\r\n`)).toEqual([first]);
+
+    let caught: unknown;
+    try {
+      parseAuditExport(`${serialized}\r\n\r\n`);
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(AuditExportParseError);
+    expect((caught as AuditExportParseError).line).toBe(2);
+    expect((caught as Error).message).toMatch(/line 2/i);
+  });
 });
