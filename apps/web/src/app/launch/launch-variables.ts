@@ -12,6 +12,7 @@ import {
 import { Icon } from '../shell/icon';
 import { Count, T } from '../ui/i18n';
 import { Reveal } from '../ui/reveal';
+import { SecretText, secretValue } from '../ui/secret-text';
 import { SELECT_PARTS } from '../ui/select';
 
 import { inputText } from './field-text';
@@ -32,7 +33,7 @@ import { LaunchStore } from './launch-store';
  */
 @Component({
   selector: 'sk-launch-variables',
-  imports: [Count, Icon, Reveal, T, ...SELECT_PARTS],
+  imports: [Count, Icon, Reveal, SecretText, T, ...SELECT_PARTS],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section class="card px-5 pt-4 pb-4" aria-labelledby="variables-title">
@@ -143,14 +144,13 @@ import { LaunchStore } from './launch-store';
                   </p>
                 } @else if (variable.source === 'secret') {
                   <sk-reveal>
-                    <input
+                    <textarea
+                      skSecretText
                       [id]="id"
-                      type="password"
                       class="input py-2 font-mono text-[12.5px]"
-                      autocomplete="off"
                       [value]="variable.value"
                       (input)="change(variable, { value: inputText($event) })"
-                    />
+                    ></textarea>
                   </sk-reveal>
                 } @else if (variable.source === 'plain') {
                   <input
@@ -269,6 +269,8 @@ export class LaunchVariables {
     const databases = this.databases();
     this.change(variable, {
       source,
+      // Only a secret's field shows the line break that its value may end with.
+      ...(source === 'plain' ? { value: secretValue(variable.value) } : {}),
       // The only one there is, once a person says that it comes from a database.
       ...(source === 'database' && databases.length === 1 ? { database: databases[0] } : {}),
     });

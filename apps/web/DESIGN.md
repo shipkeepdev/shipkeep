@@ -59,6 +59,7 @@ The dashboard uses the red accent (`rose`, `coral`). The sign-in pages and the l
 
 - Frame: `dashboard/dashboard-layout.*` (sidebar with counts, projects and profile; top bar with breadcrumb, language switch and agent count; drawer under 1024 px; Cmd+K palette). `shell/public-frame.ts` for pages without an organization.
 - Configuration sections: a section is data (`dashboard/screen-model.ts`) drawn by `block-view.ts`: fields, tables and notes.
+- A password goes in `<sk-reveal><input type="password"></sk-reveal>`. The value of a secret, which may be a key of several lines, goes in `<sk-reveal><textarea skSecretText></textarea></sk-reveal>` (`ui/secret-text.ts`) and is read with `secretValue()`: a password field drops line breaks.
 - Classes for repeated parts in `styles.css`: `.card`, `.btn` (`-primary`, `-sm`, `-danger`), `.pill`, `.dot`, `.seg`, `.tabbar`, `.sidenav-item`, `.field-row`, `.check` with `.check-label`, `.note`, `.alert`, `.code-box`.
 - Open tabs and sections live in the URL (`?tab=`, `?section=`), so reload and shared links keep them.
 - Content that scrolls inside its block, such as a table on a phone, carries `skScrollRegion` (`ui/scroll-region.ts`) with its name: the keyboard reaches it while it scrolls, and it is no tab stop while it fits.

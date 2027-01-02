@@ -269,6 +269,38 @@ describe('deploying a repository', () => {
     );
   });
 
+  it('sends a secret of several lines with its line breaks', async () => {
+    await open();
+    await click('3000');
+    await type('launch-variable-STRIPE_KEY', 'first line\nsecond line\n');
+    await click('Deploy');
+    expect(sent(LAUNCH)[0].body).toMatchObject({
+      secrets: [{ name: 'STRIPE_KEY', value: 'first line\nsecond line' }],
+    });
+  });
+
+  // The field is hidden: a line break lost on the way would not be seen.
+  it('loses no line break of a secret that is typed in several times', async () => {
+    await open();
+    await click('3000');
+    const field = () => element().querySelector<HTMLTextAreaElement>('#launch-variable-STRIPE_KEY');
+    await type('launch-variable-STRIPE_KEY', 'first line\n');
+    expect(field()?.value).toBe('first line\n');
+    for (const added of ['\n', 'third line', '\n'])
+      await type('launch-variable-STRIPE_KEY', `${field()?.value ?? ''}${added}`);
+    await click('Deploy');
+    expect(sent(LAUNCH)[0].body).toMatchObject({
+      secrets: [{ name: 'STRIPE_KEY', value: 'first line\n\nthird line' }],
+    });
+  });
+
+  it('asks for a secret that is a line break and nothing else', async () => {
+    await open();
+    await click('3000');
+    await type('launch-variable-STRIPE_KEY', '\n');
+    expect(element().textContent).toContain('Fill in or leave out 1 variable.');
+  });
+
   it('keeps the answers after a refusal, and the next try is another request', async () => {
     await open();
     await click('3000');

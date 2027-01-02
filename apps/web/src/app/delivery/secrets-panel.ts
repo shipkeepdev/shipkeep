@@ -4,6 +4,7 @@ import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angula
 import { MutationRunner } from '../identity/mutation-runner';
 import { T } from '../ui/i18n';
 import { Reveal } from '../ui/reveal';
+import { SecretText, secretValue } from '../ui/secret-text';
 import { Collection } from '../workspace/collection';
 import { recoverOnEdit } from '../workspace/form-recovery';
 import { required } from '../workspace/validators';
@@ -13,7 +14,7 @@ import { DeliveryApi, type EnvironmentRef, type SecretMetadata } from './deliver
 /** Write-only secrets (SPEC 9): names and versions are listed, values are never shown. */
 @Component({
   selector: 'sk-secrets-panel',
-  imports: [Reveal, ReactiveFormsModule, T],
+  imports: [Reveal, ReactiveFormsModule, SecretText, T],
   providers: [MutationRunner],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -81,7 +82,7 @@ import { DeliveryApi, type EnvironmentRef, type SecretMetadata } from './deliver
         <div>
           <label for="secret-value">{{ 'Value' | t }}</label>
           <sk-reveal>
-            <input id="secret-value" type="password" formControlName="value" autocomplete="off" />
+            <textarea id="secret-value" skSecretText formControlName="value"></textarea>
           </sk-reveal>
         </div>
         <div>
@@ -109,7 +110,10 @@ export class SecretsPanel {
       nonNullable: true,
       validators: [required, Validators.pattern(/^[A-Z_][A-Z0-9_]{0,127}$/)],
     }),
-    value: new FormControl('', { nonNullable: true, validators: [required] }),
+    value: new FormControl('', {
+      nonNullable: true,
+      validators: [({ value }) => (secretValue(String(value)) ? null : { required: true })],
+    }),
   });
 
   constructor() {
@@ -124,7 +128,7 @@ export class SecretsPanel {
     const { name, value } = this.form.getRawValue();
     // The value never enters the retry fingerprint or any log: only the name does.
     const outcome = await this.runner.run({ set: name }, () =>
-      this.api.setSecret(this.environment(), name, value),
+      this.api.setSecret(this.environment(), name, secretValue(value)),
     );
     this.form.controls.value.reset();
     if (!outcome.ok) return;

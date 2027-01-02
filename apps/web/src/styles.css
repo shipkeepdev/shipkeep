@@ -202,6 +202,18 @@
   .sk-reveal-button[aria-pressed='true'] {
     @apply text-fg2;
   }
+  /* The field of a secret (ui/secret-text.ts): hidden like a password, as high as its text. */
+  .sk-secret-text {
+    @apply block max-h-[calc(8lh+1.375rem)] resize-none overflow-auto break-all whitespace-pre-wrap;
+    field-sizing: content;
+    -webkit-text-security: disc;
+  }
+  .sk-secret-shown {
+    -webkit-text-security: none;
+  }
+  .sk-secret-text ~ .sk-reveal-button {
+    @apply top-0 h-full max-h-10 translate-y-0;
+  }
   /* The design's select (ui/select.ts): a button, then the list it opens above the page. */
   .sk-select-field {
     @apply flex items-center gap-2 text-left;

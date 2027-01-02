@@ -1,6 +1,7 @@
 import { type ShipkeepConfig } from '@shipkeep/config-schema';
 
 import { parseCommand } from '../delivery/config-form';
+import { secretValue } from '../ui/secret-text';
 
 import { type LaunchRequest, type RepositoryProposal } from './launch-api';
 
@@ -152,7 +153,7 @@ export function portOf(text: string): number | null {
 export function unanswered(variable: DraftVariable, facts: PlaceFacts): boolean {
   switch (variable.source) {
     case 'secret':
-      return !variable.value && !facts.secrets.has(variable.name);
+      return !secretValue(variable.value) && !facts.secrets.has(variable.name);
     case 'database':
       return !facts.databases.includes(variable.database);
     case 'plain':
@@ -222,8 +223,9 @@ export function openQuestions(
 /** The secrets to store: those with a value that the environment does not have yet. */
 function secretsOf(draft: LaunchDraft, facts: PlaceFacts): { name: string; value: string }[] {
   return draft.variables
-    .filter(({ source, name, value }) => source === 'secret' && value && !facts.secrets.has(name))
-    .map(({ name, value }) => ({ name, value }));
+    .filter(({ source, name }) => source === 'secret' && !facts.secrets.has(name))
+    .map(({ name, value }) => ({ name, value: secretValue(value) }))
+    .filter(({ value }) => value);
 }
 
 /** The shipkeep.yml of the answers so far: what is not answered yet is not in it. */
