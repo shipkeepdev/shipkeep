@@ -87,6 +87,49 @@ func TestDatabasesAreListedAndShown(t *testing.T) {
 	}
 }
 
+func TestDatabaseListDistinguishesUnmeasuredDiskUsageFromZero(t *testing.T) {
+	t.Parallel()
+	unmeasured := aDatabase("running", nil)
+	unmeasured["name"] = "unmeasured-db"
+	unmeasured["volume"] = map[string]any{}
+
+	empty := aDatabase("running", nil)
+	empty["name"] = "empty-db"
+	empty["volume"] = map[string]any{"usedBytes": 0}
+
+	measured := aDatabase("running", nil)
+	measured["name"] = "measured-db"
+	measured["volume"] = map[string]any{"usedBytes": 4 << 30}
+
+	h := newHarness(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != base+"/databases" {
+			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+			return
+		}
+		answer(w, http.StatusOK, map[string]any{"items": []any{unmeasured, empty, measured}})
+	})
+	if code := h.run(dbArgs("list")...); code != 0 {
+		t.Fatalf("exit %d: %s", code, h.err.String())
+	}
+	if len(h.requests) != 1 || h.requests[0] != "GET "+base+"/databases" {
+		t.Fatalf("requests = %v", h.requests)
+	}
+	lines := strings.Split(strings.TrimSpace(h.out.String()), "\n")
+	want := []string{
+		"unmeasured-db postgresql 18 running - of 10Gi edge-1 2026-12-19 02:01 UTC",
+		"empty-db postgresql 18 running 0Mi of 10Gi edge-1 2026-12-19 02:01 UTC",
+		"measured-db postgresql 18 running 4Gi of 10Gi edge-1 2026-12-19 02:01 UTC",
+	}
+	if len(lines) != 1+len(want) {
+		t.Fatalf("list = %q", h.out.String())
+	}
+	for i, expected := range want {
+		if got := strings.Join(strings.Fields(lines[i+1]), " "); got != expected {
+			t.Fatalf("row %d = %q, want %q", i+1, got, expected)
+		}
+	}
+}
+
 func TestEnginesAreTheOnesTheControlPlaneOffers(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, func(w http.ResponseWriter, r *http.Request) {
