@@ -1,6 +1,6 @@
 # ADR 0045: The map of an environment
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2027-01-01
 - Builds on: ADR 0034 (private networks), ADR 0038 (volumes, databases and backups)
 
