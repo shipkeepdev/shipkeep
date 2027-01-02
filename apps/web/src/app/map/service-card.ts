@@ -229,6 +229,8 @@ export class ServiceCard {
     return rateText(rate, this.i18n);
   });
   protected readonly used = computed(() => {
+    // Offline in the simulation: it would use nothing.
+    if (this.loss()?.stops) return '';
     const { memory = null, cpu = null } = this.measure() ?? {};
     return [
       memory === null ? null : this.i18n.size(memory),

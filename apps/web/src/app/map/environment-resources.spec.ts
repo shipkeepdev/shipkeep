@@ -264,8 +264,13 @@ describe('what an environment holds', () => {
 
     it('starts with the one that holds the most, and stops nothing', async () => {
       await open();
+      measured('a-api', measure);
+      measured('a-web', measure);
       await press(ask);
       expect(api.without).toHaveBeenCalledExactlyOnceWith(REF, FSN.id);
+      // What would be offline would use nothing, and what would still answer does.
+      expect(card('api').textContent).not.toContain('MiB');
+      expect(card('web').textContent).toContain('256 MiB');
       expect(text()).toContain('Simulation: nothing is stopped');
       expect(text()).toContain('1 address out of 3 no longer answers');
       expect(root().querySelector('sk-server-loss-panel')).not.toBeNull();

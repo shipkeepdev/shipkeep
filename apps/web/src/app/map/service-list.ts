@@ -101,8 +101,10 @@ export class ServiceList {
   protected readonly firstFigure = this.titles.indexOf('Memory');
   protected readonly rows = computed(() =>
     this.services().map((service) => {
-      const { memory = null, cpu = null } = this.measures().get(service.id) ?? {};
-      const status: Status = this.loss()?.services.get(service.id)?.status ?? service.status;
+      const loss = this.loss()?.services.get(service.id);
+      const measure = loss?.stops ? undefined : this.measures().get(service.id);
+      const { memory = null, cpu = null } = measure ?? {};
+      const status: Status = loss?.status ?? service.status;
       return {
         service,
         status,

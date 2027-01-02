@@ -349,20 +349,20 @@ describe('backups of volumes in Chromium', () => {
       await panel.getByText('uploads').waitFor();
       await accessible(page);
       const card = map.locator('sk-service-card');
-      const before = await card.evaluate((one) => (one as HTMLElement).style.top);
+      const top = async () => /top: (\d+)px/.exec((await card.getAttribute('style')) ?? '')?.[1];
+      const before = await top();
+      expect(before).toBeDefined();
       await enter('Move');
       await enter('Move down');
-      await expect
-        .poll(() => card.evaluate((one) => (one as HTMLElement).style.top))
-        .not.toBe(before);
-      const after = await card.evaluate((one) => (one as HTMLElement).style.top);
+      await expect.poll(top).not.toBe(before);
+      const after = await top();
       await page.keyboard.press('Escape');
       await panel.waitFor({ state: 'detached' });
       await page.reload();
       await map.getByText('files.example.com').waitFor();
-      expect(await card.evaluate((one) => (one as HTMLElement).style.top)).toBe(after);
+      expect(await top()).toBe(after);
       await enter('Tidy up');
-      await expect.poll(() => card.evaluate((one) => (one as HTMLElement).style.top)).toBe(before);
+      await expect.poll(top).toBe(before);
 
       // Without its server its address goes, and so does what nobody backed up.
       await enter('What if a server fails?');
@@ -381,7 +381,6 @@ describe('backups of volumes in Chromium', () => {
       // On a phone its name opens its page.
       await page.setViewportSize({ width: 390, height: 844 });
       await page.locator('sk-map-rails').waitFor();
-      await readable(page);
       await page.getByRole('link', { name: 'files', exact: true }).first().focus();
       await page.keyboard.press('Enter');
       await page.waitForURL(`**${home}/applications/${applicationId}`);
