@@ -117,6 +117,12 @@ describe('the problems of a draft', () => {
     expect(
       problemOf(added('BIG', 'x'.repeat(32_769), { kind: 'plain' }), new Set(), FACTS)?.at,
     ).toBe('value');
+    // The limits are in bytes, as the API and the file's schema count them.
+    expect(problemOf(added('BIG', 'é'.repeat(32_769)), new Set(), FACTS)?.at).toBe('value');
+    expect(problemOf(added('BIG', 'é'.repeat(32_768)), new Set(), FACTS)).toBeNull();
+    expect(
+      problemOf(added('BIG', 'é'.repeat(16_385), { kind: 'plain' }), new Set(), FACTS)?.at,
+    ).toBe('value');
     expect(problemOf(added('DB', 'other', { kind: 'database' }), new Set(), FACTS)?.text).toBe(
       'Choose a database.',
     );
@@ -179,6 +185,43 @@ describe('a file that changed meanwhile', () => {
   it('asks nothing when they made the same change', () => {
     const theirs = applyRows(CONFIG, [change('LOG_LEVEL', { value: 'debug' })]);
     expect(rebase([change('LOG_LEVEL', { value: 'debug' })], theirs).moved).toEqual([]);
+  });
+
+  it('takes their value for a variable that is only open', () => {
+    const theirs = applyRows(CONFIG, [
+      change('LOG_LEVEL', { value: 'warn' }),
+      change('PUBLIC_URL', { value: 'https://example.com' }),
+    ]);
+    const { rows, moved } = rebase(
+      [change('LOG_LEVEL', { value: 'debug' }), change('PUBLIC_URL', {})],
+      theirs,
+    );
+    expect(moved).toEqual(['LOG_LEVEL']);
+    expect(rows.filter(isChange).map(({ name }) => name)).toEqual(['LOG_LEVEL']);
+    expect(applyRows(theirs, rows).env?.['PUBLIC_URL']).toBe('https://example.com');
+    const without = applyRows(CONFIG, [change('PUBLIC_URL', { removed: true })]);
+    expect(rebase([change('PUBLIC_URL', {})], without)).toEqual({ rows: [], moved: [] });
+    expect(rebase([change('PUBLIC_URL', { removed: true })], without)).toEqual({
+      rows: [],
+      moved: [],
+    });
+  });
+
+  it('keeps a variable that the draft removes and adds again', () => {
+    const again = [change('STRIPE_KEY', { removed: true }), added('STRIPE_KEY', 'another')];
+    const theirs = applyRows(CONFIG, [change('LOG_LEVEL', { value: 'warn' })]);
+    const { rows, moved } = rebase([...again, change('LOG_LEVEL', { value: 'debug' })], theirs);
+    expect(moved).toEqual(['LOG_LEVEL']);
+    expect(applyRows(theirs, rows).secrets).toContain('STRIPE_KEY');
+  });
+
+  it('holds a name that the draft removes and adds again, as its last row says', () => {
+    const rows = [
+      change('LOG_LEVEL', { removed: true }),
+      added('LOG_LEVEL', 'debug', { kind: 'plain' }),
+    ];
+    expect(holds(applyRows(CONFIG, rows), rows)).toBe(true);
+    expect(holds(CONFIG, rows)).toBe(false);
   });
 
   it('holds the draft only once it has every change of it', () => {
@@ -292,5 +335,20 @@ describe('a pasted .env', () => {
       ['PUBLIC_URL', 'https://example.com', 'plain', false],
     ]);
     expect(problemsOf(VARIABLES, next, FACTS).size).toBe(0);
+  });
+
+  it('never writes in the file the value of what is a secret there', () => {
+    for (const rows of [[], [change('STRIPE_KEY', { removed: true })]]) {
+      // Alone, this value would start as a plain one.
+      const { lines } = readPasted('STRIPE_KEY=production', VARIABLES, rows);
+      expect(lines).toMatchObject([{ kind: 'secret', secret: true }]);
+      const forced = lines.map((line) => ({ ...line, kind: 'plain' as const }));
+      const next = applyRows(
+        CONFIG,
+        takePasted(VARIABLES, rows, forced, () => 'new-1'),
+      );
+      expect(next.env).not.toHaveProperty('STRIPE_KEY');
+      expect(next.secrets).toContain('STRIPE_KEY');
+    }
   });
 });

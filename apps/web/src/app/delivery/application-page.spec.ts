@@ -72,6 +72,8 @@ interface Held {
   releases(): readonly Release[];
   environmentInfo(): { name: string } | null;
   application(): Application | null;
+  deployedAt(): string | null;
+  deployingAt(): string | null;
 }
 
 interface MountOptions {
@@ -287,6 +289,33 @@ describe('the application page refresh', () => {
     // The grey text of a disabled button would disappear on this lighter ground.
     expect(button?.style.background).toBe('rgb(139, 139, 147)');
     expect(button?.style.color).toBe('rgb(0, 0, 0)');
+  });
+
+  it('counts no maintenance and no stop as the start of containers with the new secrets', async () => {
+    const ended = (day: string, maintenance: string | null = null, stop = false) => ({
+      ...RUNNING,
+      id: `01900000-0000-7000-8000-0000000000${day}`,
+      state: 'succeeded',
+      startedAt: `2026-11-${day}T00:00:00.000Z`,
+      stop,
+      maintenance,
+    });
+    let items: readonly unknown[] = [];
+    const { show, page, reconnect } = mount({ deployments: () => Promise.resolve(items) });
+    show(ENV_A, APP_A);
+    const read = async (...deployments: readonly unknown[]) => {
+      items = deployments;
+      reconnect();
+      await vi.advanceTimersByTimeAsync(0);
+      return [page.deployedAt(), page.deployingAt()];
+    };
+    await vi.advanceTimersByTimeAsync(0);
+    const [deployed, entered, left] = [ended('10'), ended('11', 'enter'), ended('12', 'leave')];
+    expect(await read(left, entered, deployed)).toEqual([deployed.startedAt, null]);
+    expect(await read(RUNNING, deployed)).toEqual([deployed.startedAt, RUNNING.startedAt]);
+    for (const other of [{ stop: true }, { maintenance: 'enter' }, { maintenance: 'leave' }])
+      expect(await read({ ...RUNNING, ...other }, deployed)).toEqual([deployed.startedAt, null]);
+    expect(await read(ended('13', null, true), deployed)).toEqual([null, null]);
   });
 
   it('runs one refresh at a time, and one more for the calls made meanwhile', async () => {

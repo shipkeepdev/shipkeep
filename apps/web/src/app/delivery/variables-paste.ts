@@ -83,7 +83,9 @@ const FINDINGS: Readonly<Record<Finding, string>> = {
                   (valueChange)="choose(line, $event)"
                 >
                   <sk-option value="secret" [label]="'Secret' | t" />
-                  <sk-option value="plain" [label]="'Plain value' | t" />
+                  @if (!line.secret) {
+                    <sk-option value="plain" [label]="'Plain value' | t" />
+                  }
                   <sk-option value="out" [label]="'Left out' | t" />
                 </sk-select>
               } @else {
@@ -99,7 +101,7 @@ const FINDINGS: Readonly<Record<Finding, string>> = {
           <button
             type="button"
             class="btn btn-sm btn-primary"
-            [disabled]="!taken()"
+            [disabled]="!taken() || busy()"
             (click)="take()"
           >
             {{ taken() | count: 'Take {n} variable' : 'Take {n} variables' }}
@@ -146,6 +148,8 @@ export class VariablesPaste {
   private readonly injector = inject(Injector);
   readonly closed = output();
   protected readonly findings = FINDINGS;
+  /** A draft being saved takes nothing: the lines wait here. */
+  protected readonly busy = this.store.busy;
   protected readonly read = signal<{ readonly refused: number } | null>(null);
   protected readonly lines = signal<readonly PastedLine[]>([]);
   protected readonly nothing = signal(false);
@@ -185,6 +189,7 @@ export class VariablesPaste {
   }
 
   protected take(): void {
+    if (this.busy()) return;
     this.store.take(
       takePasted(this.store.variables(), this.store.rows(), this.lines(), () => this.store.newId()),
     );

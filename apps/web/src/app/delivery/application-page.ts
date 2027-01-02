@@ -351,7 +351,7 @@ const IDLE_POLL_MS = 60_000;
                   [held]="held()"
                   [servers]="servers()"
                   [deployedAt]="deployedAt()"
-                  [deployingAt]="active()?.startedAt ?? null"
+                  [deployingAt]="deployingAt()"
                   (saved)="application.set($event)"
                   (deployed)="refresh()"
                 />
@@ -801,10 +801,17 @@ export class ApplicationPage {
   protected readonly servers = computed(() => [
     ...new Set(this.replicas.items().map(({ nodeName }) => nodeName)),
   ]);
-  /** When the release in service started to deploy: a secret set since is not in it. */
-  protected readonly deployedAt = computed(
-    () => lastLive(this.deployments.items())?.startedAt ?? null,
+  /** The deployments that start or stop containers: a maintenance only changes the routes. */
+  private readonly ofContainers = computed(() =>
+    this.deployments.items().filter(({ maintenance }) => !maintenance),
   );
+  /** When the release in service started to deploy: a secret set since is not in it. */
+  protected readonly deployedAt = computed(() => lastLive(this.ofContainers())?.startedAt ?? null);
+  /** When the one under way did, if it starts containers, with the secrets of that moment. */
+  protected readonly deployingAt = computed(() => {
+    const active = this.active();
+    return active && !active.stop && !active.maintenance ? active.startedAt : null;
+  });
   /** What the last check from the internet said of its addresses (#973). */
   protected readonly reach = signal<readonly DomainReach[]>([]);
   /**

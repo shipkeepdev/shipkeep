@@ -82,7 +82,12 @@ function setup(options: Options = {}) {
       return Promise.resolve(latest);
     }),
     repositoryConfig: vi.fn(() =>
-      Promise.resolve({ blobSha: 'd'.repeat(40), text: configYaml(file), valid: true }),
+      Promise.resolve({
+        blobSha: 'd'.repeat(40),
+        text: configYaml(file),
+        valid: true,
+        applied: configYaml(file) === configYaml(latest.config as unknown as ShipkeepConfig),
+      }),
     ),
     previewRepositoryConfig: vi.fn((_environment: unknown, _id: string, config: ShipkeepConfig) =>
       Promise.resolve({
@@ -179,6 +184,10 @@ function setup(options: Options = {}) {
     fixture,
     setFile: (config: ShipkeepConfig) => {
       file = config;
+      latest = { ...latest, config } as unknown as Application;
+    },
+    /** What Shipkeep has of it, when its push has not come, or has. */
+    setApplication: (config: ShipkeepConfig) => {
       latest = { ...latest, config } as unknown as Application;
     },
     text: () => root.textContent.replace(/\s+/g, ' ').trim(),
@@ -294,6 +303,35 @@ describe('the variables of an application', () => {
     expect(page.calls).toEqual(['set SENTRY_DSN', 'save', 'deploy api']);
   });
 
+  it('stores a value once, even typed again, and another one again', async () => {
+    const page = setup();
+    await page.settle();
+    await add(page, 'SENTRY_DSN', 'fake-dsn');
+    page.api.updateConfig.mockRejectedValue(refusal(503, 'unavailable', 'temporarily unavailable'));
+    await page.press('Save and deploy');
+    await page.type('Value of SENTRY_DSN', 'fake-dsn');
+    await page.press('Save and deploy');
+    expect(page.calls).toEqual(['set SENTRY_DSN']);
+    await page.type('Value of SENTRY_DSN', 'fake-dsn-2');
+    await page.press('Save and deploy');
+    expect(page.calls).toEqual(['set SENTRY_DSN', 'set SENTRY_DSN']);
+  });
+
+  it('shows what is saved when the answer of the save was lost', async () => {
+    const page = setup();
+    await page.settle();
+    await add(page, 'SENTRY_DSN', 'fake-dsn');
+    const save = page.api.updateConfig.getMockImplementation();
+    page.api.updateConfig.mockImplementationOnce((...sent) => {
+      void save?.(...sent);
+      return Promise.reject(refusal(503, 'unavailable', 'temporarily unavailable'));
+    });
+    await page.press('Save and deploy');
+    await page.press('Save and deploy');
+    expect(page.calls).toEqual(['set SENTRY_DSN', 'save', 'deploy api']);
+    expect(page.button('Replace SENTRY_DSN')).toBeDefined();
+  });
+
   it('stops before anything is sent when a field is wrong, and goes to it', async () => {
     const page = setup();
     await page.settle();
@@ -326,6 +364,23 @@ describe('the variables of an application', () => {
     expect(page.api.updateConfig.mock.calls[0]?.[3]).toMatchObject({
       env: { LOG_LEVEL: 'debug', REGION: 'eu' },
     });
+  });
+
+  it('asks it too when the change was made elsewhere in this page', async () => {
+    const page = setup();
+    await page.settle();
+    await page.press('Change LOG_LEVEL');
+    await page.type('Value of LOG_LEVEL', 'debug');
+    const config = { ...CONFIG, env: { LOG_LEVEL: 'warn' } };
+    page.setFile(config);
+    const edited = { ...IMAGE, config, configSha: 'c'.repeat(64) } as unknown as Application;
+    page.fixture.componentRef.setInput('application', edited);
+    await page.settle();
+    expect(page.text()).toContain(
+      'Changed in shipkeep.yml since you opened this page: LOG_LEVEL. Look at them again, then save.',
+    );
+    await page.press('Save and deploy');
+    expect(page.calls).toEqual(['save', 'deploy api']);
   });
 
   it('removes a variable from the file, and keeps the value of its secret', async () => {
@@ -439,6 +494,72 @@ describe('the variables of a Git application', () => {
     expect(page.text()).toContain('Saved. The deployment has started.');
   });
 
+  describe('in a protected environment', () => {
+    const open = async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const page = setup({ application: GIT, held: true });
+      const settle = async (ms = 10) => {
+        await vi.advanceTimersByTimeAsync(ms);
+        page.fixture.detectChanges();
+      };
+      await settle();
+      page.button('Change LOG_LEVEL')?.click();
+      await settle();
+      const input = page.field('Value of LOG_LEVEL');
+      input.value = 'debug';
+      input.dispatchEvent(new Event('input'));
+      await settle();
+      return { page, settle };
+    };
+    const theirs = { ...CONFIG, env: { LOG_LEVEL: 'debug', REGION: 'eu' } };
+
+    it('wait for the file itself, not for an older one with the same values', async () => {
+      const { page, settle } = await open();
+      // Shipkeep has LOG_LEVEL=debug from before, without the region that the branch has.
+      page.setFile({ ...CONFIG, env: { LOG_LEVEL: 'info', REGION: 'eu' } });
+      const write = page.api.changeRepositoryConfig.getMockImplementation();
+      if (!write) throw new Error('no write');
+      page.api.changeRepositoryConfig.mockImplementationOnce((...sent) => {
+        const written = write(...sent);
+        page.setApplication({ ...CONFIG, env: { LOG_LEVEL: 'debug' } });
+        return written;
+      });
+      page.button('Save and deploy')?.click();
+      await settle();
+      await settle(2000);
+      expect(page.calls).toEqual(['write']);
+      page.setApplication(theirs);
+      await settle(2000);
+      expect(page.calls).toEqual(['write', 'deploy api']);
+    });
+
+    it('wait for a file that an earlier attempt wrote already', async () => {
+      const { page, settle } = await open();
+      // The commit was made, its answer lost, and GitHub has not announced it.
+      page.setFile(theirs);
+      page.setApplication(CONFIG);
+      page.button('Save and deploy')?.click();
+      await settle();
+      expect(page.calls).toEqual([]);
+      expect(page.text()).toContain('Committed. Waiting for GitHub to announce it…');
+      page.setApplication(theirs);
+      await settle(2000);
+      expect(page.calls).toEqual(['deploy api']);
+    });
+  });
+
+  it('leave to its push a file that an earlier attempt wrote already', async () => {
+    const page = setup({ application: GIT });
+    await page.settle();
+    await page.press('Change LOG_LEVEL');
+    await page.type('Value of LOG_LEVEL', 'debug');
+    page.setFile({ ...CONFIG, env: { LOG_LEVEL: 'debug' } });
+    page.setApplication(CONFIG);
+    await page.press('Save and deploy');
+    expect(page.calls).toEqual([]);
+    expect(page.text()).toContain('Committed to main. Its push deploys the change.');
+  });
+
   it('go in a pull request where the project asks for one', async () => {
     const page = setup({ application: GIT, writeMode: 'pull_request', applications: [WORKER] });
     await page.settle();
@@ -537,5 +658,46 @@ describe('a pasted .env', () => {
     const written = page.api.updateConfig.mock.calls[0]?.[3] as ShipkeepConfig;
     expect(parseShipkeepConfig(configYaml(written)).ok).toBe(true);
     expect(written.env).toEqual({ LOG_LEVEL: 'info', NODE_ENV: 'production' });
+  });
+
+  it('offers no plain value for a secret, and is not lost while a save runs', async () => {
+    const page = setup();
+    await page.settle();
+    await page.press('Change LOG_LEVEL');
+    await page.type('Value of LOG_LEVEL', 'debug');
+    await page.press('Paste a .env');
+    await page.type(
+      'The content of your .env. It is read in this page, and nothing is sent before you save.',
+      `STRIPE_KEY=${VALUE}\nSENTRY_DSN=fake-dsn\n`,
+    );
+    await page.press('Read the variables');
+    const choices = async (name: string) => {
+      page.root.querySelector<HTMLElement>(`[aria-label="What ${name} becomes"]`)?.click();
+      await page.settle();
+      const found = [...document.querySelectorAll('[role="option"]')].map((one) =>
+        one.textContent.trim(),
+      );
+      document.activeElement?.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      );
+      await page.settle();
+      return found;
+    };
+    expect(await choices('STRIPE_KEY')).toEqual(['Secret', 'Left out']);
+    expect(await choices('SENTRY_DSN')).toEqual(['Secret', 'Plain value', 'Left out']);
+    let answer: () => void = () => undefined;
+    page.api.application.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          answer = () => {
+            resolve(IMAGE);
+          };
+        }),
+    );
+    await page.press('Save and deploy');
+    expect(page.button('Take 2 variables')?.disabled).toBe(true);
+    answer();
+    await page.settle();
+    expect(page.button('Take 2 variables')?.disabled).toBe(false);
   });
 });

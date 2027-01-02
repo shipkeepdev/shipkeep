@@ -83,8 +83,8 @@ export class VariablesStore {
   private revision = 0;
   private destroyed = false;
   private added = 0;
-  /** The rows whose value is stored already: a later attempt does not make another version. */
-  private stored = new WeakSet<DraftRow>();
+  /** The value this draft stored last under each name: a later attempt makes no other version. */
+  private readonly stored = new Map<string, string>();
 
   readonly secrets = signal<readonly SecretMetadata[] | null>(null);
   /** The secrets could not be listed: none is then said to be missing. */
@@ -136,8 +136,10 @@ export class VariablesStore {
     this.environment = environment;
     this.shown.set(application);
     if (!other) {
-      // While a save runs, its own reading of the file is the one that counts.
-      if (!untracked(this.busy)) this.rows.update((rows) => rebase(rows, application.config).rows);
+      // While a save runs, its own reading of the file is the one that counts. And the same
+      // configuration says nothing new: the draft may be on a later one, from the repository.
+      if (!untracked(this.busy) && before.configSha !== application.configSha)
+        this.follow(untracked(this.rows), application.config);
       return;
     }
     this.revision++;
@@ -204,7 +206,7 @@ export class VariablesStore {
       const writes = await this.prepare(rows, current);
       if (!writes || !current()) return;
       if (!(await this.storeValues(rows, current))) return;
-      const written = writes === 'file' ? await this.write(current) : 'nothing';
+      const written = writes === 'file' ? await this.write(current) : writes;
       if (!written || !current()) return;
       await this.finish(rows, written, options, current);
     });
@@ -235,23 +237,35 @@ export class VariablesStore {
   }
 
   /**
+   * Puts the draft on another version of the file. False when someone else changed one of its
+   * variables: the page says which, and the next attempt writes over it.
+   */
+  private follow(rows: readonly DraftRow[], config: Partial<ShipkeepConfig>): boolean {
+    const { rows: now, moved } = rebase(rows, config);
+    this.rows.set(now);
+    if (!moved.length) return true;
+    this.fail({
+      text: 'Changed in shipkeep.yml since you opened this page: {names}. Look at them again, then save.',
+      values: { names: moved.join(', ') },
+    });
+    return false;
+  }
+
+  /**
    * Reads the file as it is now, and makes the change on it: what someone else changed meanwhile
-   * stays. 'file' when there is something to write, null when a problem was said.
+   * stays. 'file' when there is something to write, 'there' when the file says it all already,
+   * 'values' when it is not concerned, null when a problem was said.
    */
   private async prepare(
     rows: readonly DraftRow[],
     current: () => boolean,
-  ): Promise<'file' | 'values' | null> {
+  ): Promise<'file' | 'there' | 'values' | null> {
     if (!rows.some(changesFile)) return 'values';
     const base = await this.base(current);
     if (!base || !current()) return null;
-    const { rows: now, moved } = rebase(this.rows(), base);
-    if (moved.length) {
-      this.rows.set(now);
-      return this.fail({
-        text: 'Changed in shipkeep.yml since you opened this page: {names}. Look at them again, then save.',
-        values: { names: moved.join(', ') },
-      });
+    if (rebase(rows, base).moved.length) {
+      this.follow(this.rows(), base);
+      return null;
     }
     const editor = this.editor();
     editor.edit(configYaml(applyRows(base, rows)));
@@ -262,9 +276,9 @@ export class VariablesStore {
         ...editor.issues().map(({ path, message }) => ({ text: `${path} ${message}` })),
       );
     if (this.runner.problem() || editor.conflict()) return this.refused(editor.conflict());
-    // Someone wrote the same change already: the file says it, and nothing is left to write.
+    // Someone wrote the same change already, or an attempt whose answer was lost.
     const writes = this.shown()?.repository ? !!this.git.preview() : this.image.diff().length > 0;
-    return writes ? 'file' : 'values';
+    return writes ? 'file' : 'there';
   }
 
   private editor(): RepositoryConfigStore | ConfigurationEditorStore {
@@ -301,19 +315,22 @@ export class VariablesStore {
   /** The values of the secrets, one request each: none of them enters a retry's fingerprint. */
   private async storeValues(rows: readonly DraftRow[], current: () => boolean): Promise<boolean> {
     const environment = this.environment;
-    const values = rows.filter((row) => storesValue(row) && !this.stored.has(row));
+    const values = rows
+      .filter(storesValue)
+      .map(({ name, value }) => ({ name, value: secretValue(value) }))
+      .filter(({ name, value }) => this.stored.get(name) !== value);
     if (!environment || !values.length) return !!environment;
     this.stage.set('storing');
-    for (const row of values) {
-      const outcome = await this.runner.run({ set: row.name }, () =>
-        this.api.setSecret(environment, row.name, secretValue(row.value)),
+    for (const { name, value } of values) {
+      const outcome = await this.runner.run({ set: name }, () =>
+        this.api.setSecret(environment, name, value),
       );
       if (!current()) return false;
       if (!outcome.ok) {
         this.refused(false);
         return false;
       }
-      this.stored.add(row);
+      this.stored.set(name, value);
       const kept = outcome.value;
       this.secrets.update((secrets) => [
         ...(secrets ?? []).filter(({ name }) => name !== kept.name),
@@ -337,21 +354,36 @@ export class VariablesStore {
     if (!current()) return null;
     const after = this.image.current();
     if (!after || after === before) return this.refused(this.image.conflict());
-    this.shown.set(after);
-    this.latest.set(after);
+    this.publish(after);
     return 'saved';
+  }
+
+  /** The application as Shipkeep has it now, for this page and for the one around it. */
+  private publish(application: Application): void {
+    this.shown.set(application);
+    this.latest.set(application);
   }
 
   /** The last step, and what the page says of it all. The draft is over: everything is saved. */
   private async finish(
     rows: readonly DraftRow[],
-    written: { via: 'commit' | 'pull_request'; url: string; number?: number } | 'saved' | 'nothing',
+    written:
+      | { via: 'commit' | 'pull_request'; url: string; number?: number }
+      | 'saved'
+      | 'there'
+      | 'values',
     { deploy, held, others }: SaveOptions,
     current: () => boolean,
   ): Promise<void> {
     const application = this.shown();
     if (!application) return;
     const commit = typeof written === 'object' ? written : null;
+    const there = written === 'there';
+    const fresh = this.image.current();
+    if (there && !application.repository && fresh) this.publish(fresh);
+    // The branch has the change, and its push has not reached Shipkeep.
+    const coming =
+      commit?.via === 'commit' || (there && !!application.repository && !this.git.file()?.applied);
     const branch = application.repository?.branch ?? '';
     const renewed = this.others().filter(({ id }) => others.includes(id));
     const own = { id: application.id, name: application.name };
@@ -365,18 +397,21 @@ export class VariablesStore {
           : 'Pull request #{number} opened. Merging it into {branch} deploys the change.',
         values: { number: commit.number ?? 0, branch },
       };
-    } else if (commit && !held) {
+    } else if (coming && !held) {
       pushed = true;
       message = { text: 'Committed to {branch}. Its push deploys the change.', values: { branch } };
     } else if (!deploy) {
       asked = [];
-      message = commit
+      message = coming
         ? {
             text: 'Committed to {branch}. Press Deploy when you are ready to apply it.',
             values: { branch },
           }
         : { text: 'Saved. Press Deploy when you are ready to apply it.' };
-    } else if (commit && !(await this.pushArrived(rows, current))) {
+    } else if (
+      (commit || (there && application.repository)) &&
+      !(await this.pushArrived(rows, current))
+    ) {
       if (!current()) return;
       message = {
         text: 'Committed to {branch}, and GitHub has not announced it to Shipkeep yet. Press Deploy once it has.',
@@ -397,18 +432,25 @@ export class VariablesStore {
     if (started) this.deployed.update((count) => count + 1);
   }
 
-  /** Whether the commit made here reached Shipkeep: what is deployed is the file it holds. */
+  /** Whether the branch's file reached Shipkeep: what is deployed is the one it holds. */
   private async pushArrived(rows: readonly DraftRow[], current: () => boolean): Promise<boolean> {
     const environment = this.environment;
-    const application = this.shown();
-    if (!environment || !application) return false;
+    const id = this.shown()?.id;
+    if (!environment || !id) return false;
+    const read = () => this.api.application(environment, id).catch(() => null);
+    const arrived = async () => {
+      const seen = await read();
+      if (!seen || !holds(seen.config, rows)) return null;
+      // An older file may have these values too, and differ elsewhere.
+      const file = await this.api.repositoryConfig(environment, id).catch(() => null);
+      return file?.applied ? read() : null;
+    };
     this.stage.set('waiting');
     for (let waited = 0; waited <= PUSH_WAIT_MS; waited += PUSH_POLL_MS) {
-      const now = await this.api.application(environment, application.id).catch(() => null);
+      const now = await arrived();
       if (!current()) return false;
-      if (now && holds(now.config, rows)) {
-        this.shown.set(now);
-        this.latest.set(now);
+      if (now) {
+        this.publish(now);
         return true;
       }
       await new Promise((resolve) => setTimeout(resolve, PUSH_POLL_MS));
@@ -475,7 +517,7 @@ export class VariablesStore {
 
   private clear(): void {
     this.rows.set([]);
-    this.stored = new WeakSet();
+    this.stored.clear();
     this.tried.set(false);
     this.touched();
   }

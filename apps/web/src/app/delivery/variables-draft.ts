@@ -33,8 +33,8 @@ export interface EnvironmentFacts {
   readonly databases: readonly string[];
 }
 
-/** What one value takes, in the API and in the file's schema. */
-const MAX_LENGTH: Readonly<Record<VariableKind, number>> = {
+/** What one value takes in bytes, in the API and in the file's schema; a database by its name. */
+const MAX_BYTES: Readonly<Record<VariableKind, number>> = {
   secret: 65_536,
   plain: 32_768,
   database: 40,
@@ -106,7 +106,8 @@ export function problemOf(
     };
   if (others.has(row.name)) return { at: 'name', text: 'This variable is in the list already.' };
   const value = row.kind === 'secret' ? secretValue(row.value) : row.value;
-  if (value.length > MAX_LENGTH[row.kind]) return { at: 'value', text: 'This value is too long.' };
+  if (new TextEncoder().encode(value).length > MAX_BYTES[row.kind])
+    return { at: 'value', text: 'This value is too long.' };
   if (row.kind === 'database' && !facts.databases.includes(value))
     return { at: 'value', text: 'Choose a database.' };
   if (row.kind === 'secret' && !value) {
@@ -182,16 +183,22 @@ function settled({ removed, kind, value }: DraftRow, now: Variable | null): bool
   return now?.kind === kind && (kind === 'secret' || now.value === value);
 }
 
-/** Whether a configuration holds every change of the draft: its file reached Shipkeep. */
+/** Whether the draft adds again, maybe from another source, the name that this row removes. */
+const addedAgain = (rows: readonly DraftRow[], { name, removed }: DraftRow): boolean =>
+  removed && rows.some((row) => !row.removed && row.name === name);
+
+/** Whether a configuration holds every change of the draft. */
 export function holds(config: Partial<ShipkeepConfig>, rows: readonly DraftRow[]): boolean {
   const now = new Map(variablesOf(config).map((variable) => [variable.name, variable]));
-  return rows.filter(changesFile).every((row) => settled(row, now.get(row.name) ?? null));
+  return rows
+    .filter((row) => changesFile(row) && !addedAgain(rows, row))
+    .every((row) => settled(row, now.get(row.name) ?? null));
 }
 
 /**
  * The draft against another version of the file. `moved` names the variables that someone else
  * changed meanwhile, to another end than the draft's: they are to be looked at again before they
- * are written over.
+ * are written over. A row that changes nothing follows the file.
  */
 export function rebase(
   rows: readonly DraftRow[],
@@ -199,11 +206,15 @@ export function rebase(
 ): { readonly rows: readonly DraftRow[]; readonly moved: readonly string[] } {
   const now = new Map(variablesOf(config).map((variable) => [variable.name, variable]));
   const moved: string[] = [];
-  const next = rows.map((row) => {
+  const next = rows.flatMap((row): readonly DraftRow[] => {
     const current = now.get(row.name) ?? null;
-    if (same(current, row.was)) return row;
-    if (isChange(row) && !settled(row, current)) moved.push(row.name);
-    return { ...row, was: current };
+    if (same(current, row.was)) return [row];
+    // What is there is what the draft removes first: this row still adds the name.
+    if (!row.was && rows.some(({ name, removed }) => removed && name === row.name)) return [row];
+    if (!isChange(row)) return current ? [editedRow(current)] : [];
+    if (row.removed && !current) return [];
+    if (!settled(row, current)) moved.push(row.name);
+    return [{ ...row, was: current }];
   });
   return { rows: next, moved };
 }
@@ -271,6 +282,8 @@ export interface PastedLine {
   readonly finding: Finding;
   /** The database that gives this variable already. */
   readonly database: string | null;
+  /** The file has it as a secret, maybe removed in the draft: it is never written there in clear. */
+  readonly secret: boolean;
   /** What it becomes, as its select says; null for one left out. */
   readonly kind: Exclude<VariableKind, 'database'> | null;
 }
@@ -285,6 +298,9 @@ const NUMBERED = /(?:^|_)(?:PORT|TIMEOUT|LIMIT|SIZE|COUNT|TTL|WORKERS|CONCURRENC
 export const startsAs = (name: string, value: string): 'secret' | 'plain' =>
   SETTING.test(value) || (NUMBERED.test(name) && /^\d{1,9}$/.test(value)) ? 'plain' : 'secret';
 
+const secretsOf = (variables: readonly Variable[]): ReadonlySet<string> =>
+  new Set(variables.filter(({ kind }) => kind === 'secret').map(({ name }) => name));
+
 /** A pasted `.env`, read in the page: each line with what it does to the variables there are. */
 export function readPasted(
   text: string,
@@ -298,14 +314,16 @@ export function readPasted(
       .map((variable) => [variable.name, variable] as const),
     ...rows.filter(({ removed }) => !removed).map((row) => [row.name, row] as const),
   ]);
+  const secrets = secretsOf(variables);
   const { values, refused } = readEnvFile(text);
   const lines = [...values].map(([name, value]): PastedLine => {
     const now = present.get(name);
-    const line = { name, value, database: null };
+    const secret = secrets.has(name);
+    const line = { name, value, database: null, secret };
     if (now?.kind === 'database')
       return { ...line, finding: 'database', database: now.value, kind: null };
     if (!value) return { ...line, finding: 'empty', kind: null };
-    if (!now) return { ...line, finding: 'new', kind: startsAs(name, value) };
+    if (!now) return { ...line, finding: 'new', kind: secret ? 'secret' : startsAs(name, value) };
     // A secret cannot be compared: its value never comes back here.
     if (now.kind === 'plain' && now.value === value)
       return { ...line, finding: 'same', kind: null };
@@ -321,8 +339,10 @@ export function takePasted(
   lines: readonly PastedLine[],
   newId: () => string,
 ): readonly DraftRow[] {
-  return lines.reduce((draft, { name, value, kind }) => {
-    if (!kind) return draft;
+  const secrets = secretsOf(variables);
+  return lines.reduce((draft, { name, value, kind: chosen }) => {
+    if (!chosen) return draft;
+    const kind = secrets.has(name) ? 'secret' : chosen;
     const row = draft.find((one) => one.name === name && !one.removed);
     if (row) return draft.map((one) => (one === row ? { ...one, value, kind } : one));
     const removed = draft.find((one) => one.id === name);
