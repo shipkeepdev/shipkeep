@@ -43,6 +43,7 @@ describe('the links between the services of an environment', () => {
     'https://user:p,a@SHOP.example.com./',
     'shop.example.com',
     'shop.example.com:443',
+    'https://login.example.org/?next=shop.example.com',
     'https://elsewhere.example.org,https://www.shop.example.com',
     '{"target":"https://shop.example.com/hook"}',
     'http://web:3000',
@@ -72,6 +73,8 @@ describe('the links between the services of an environment', () => {
     // A user, a password, a path or a scheme that has the name of one.
     'postgresql://web:web@db.example.org/web',
     'web://db.example.org',
+    'https://u:p,shop.example.com,x@db.example.org/',
+    'https://db.example.org/shop.example.com',
     // The same names in another environment.
     'http://web.staging.shop.internal:3000',
     '10.210.3.4:5432',
@@ -105,6 +108,8 @@ describe('the links between the services of an environment', () => {
     expect(to('https://shop.example.com')).toEqual(['web']);
     expect(to('https://a.b.example.com')).toEqual([]);
     expect(to('https://example.com')).toEqual([]);
+    // A cookie's domain: the label is missing.
+    expect(to('.example.com')).toEqual([]);
   });
 
   it('gives the variable and never its value', () => {

@@ -164,7 +164,11 @@ export interface ReferencedDatabases {
 /** Read once, and answered for each application in turn. */
 export interface PlacementReading {
   /** As `PipelineStore.load`, but that the last servers of a stopped application are not marked. */
-  load(replacing?: ReplacingRelease): Map<string, NodeLoad>;
+  load(
+    replacing?: ReplacingRelease,
+    /** Applications placed in thought before it: what is stored of them has been replaced. */
+    replaced?: ReadonlySet<string>,
+  ): Map<string, NodeLoad>;
   /** As `PipelineStore.environmentNetworks`. */
   networks(applicationId: string): Map<string, EnvironmentOnServer>;
 }

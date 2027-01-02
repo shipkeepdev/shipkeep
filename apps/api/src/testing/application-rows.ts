@@ -19,6 +19,8 @@ interface ReplicaRow {
   readonly state: string | null;
   readonly hosts?: readonly string[];
   readonly tls?: string;
+  /** What is reserved for it there. */
+  readonly memoryBytes?: number;
 }
 export interface ApplicationRows {
   /** Its id. */
@@ -85,7 +87,8 @@ export function applicationRows(
         updated_at: at,
         ...columns,
       });
-      for (const [replica, { node, state, hosts = [], tls = 'auto' }] of replicas.entries()) {
+      for (const [replica, { node, state, ...given }] of replicas.entries()) {
+        const { hosts = [], tls = 'auto', memoryBytes = 2 ** 27 } = given;
         const allocation = uuidv7();
         await insertRow(admin, 'allocations', {
           id: allocation,
@@ -99,7 +102,7 @@ export function applicationRows(
           route_hosts: hosts,
           route_tls: tls,
           cpu_millis: 100,
-          memory_bytes: 2 ** 27,
+          memory_bytes: memoryBytes,
           state: 'placed',
           created_at: at,
           updated_at: at,

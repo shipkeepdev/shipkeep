@@ -55,25 +55,30 @@ export function serviceLinks(
 
 /** By its own name, or by the wildcard that covers it: one label, as Caddy serves it. */
 function named(names: ReadonlyMap<string, string>, host: string): string | undefined {
-  return names.get(host) ?? names.get(`*${host.slice(Math.max(host.indexOf('.'), 0))}`);
+  const dot = host.indexOf('.');
+  // The label is there: `.example.com`, the domain of a cookie, names no host.
+  return names.get(host) ?? (dot > 0 ? names.get(`*${host.slice(dot)}`) : undefined);
 }
 
 /**
  * The hosts a value names: those of its addresses (`scheme://[user@]host[:port][,host…]`), and those
- * written without a scheme. It reads the value a fixed number of times, however it is made.
+ * written without a scheme, outside what comes before the path of an address: a password is there. It reads the value a fixed number of times, however it is made.
  */
 function hostsIn(value: string): { addressed: string[]; bare: string[] } {
-  const addresses = value.split('://').slice(1);
+  const [before, ...addresses] = value.split('://');
+  const outside = [before];
   const addressed = addresses.flatMap((rest, index) => {
     const [authority] = rest.split(/[\s/?#"'<>|]/, 1);
+    outside.push(rest.slice(authority.length));
     const hosts = authority.slice(authority.lastIndexOf('@') + 1).split(',');
     // `http://a,http://b`: nothing ends the first address but the scheme of the next one.
     if (authority === rest && index < addresses.length - 1) hosts.pop();
     return hosts.map(hostname);
   });
-  const bare = value
+  const bare = outside
+    .join('://')
     .split(/[\s,;|"'<>()[\]{}=]/)
-    // With an `@` it is a mailbox, or the rest of an address read above.
+    // With an `@` it is a mailbox; with a `://`, the scheme or the path of an address read above.
     .filter((word) => word.includes('.') && !word.includes('://') && !word.includes('@'))
     .map(hostname);
   return { addressed, bare };

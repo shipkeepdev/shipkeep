@@ -465,11 +465,13 @@ export class PrismaPipelineStore implements PipelineStore {
     ];
     return {
       running: new Set(rows.map(({ applicationId }) => applicationId)),
-      load: (replacing) =>
-        withVolumes(nodeLoads(reserved, replacing), [
+      load: (replacing, replaced) => {
+        const left = reserved.filter(({ applicationId: id }) => id === null || !replaced?.has(id));
+        return withVolumes(nodeLoads(left, replacing), [
           ...stored,
           ...unrecordedVolumes(replicas, volumes, replacing?.applicationId),
-        ]),
+        ]);
+      },
     };
   }
 

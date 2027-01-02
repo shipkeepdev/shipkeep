@@ -38,7 +38,7 @@ export class MapVolumeDto {
     type: String,
     format: 'date-time',
     nullable: true,
-    description: 'When its last backup that succeeded ended; null when none ever did.',
+    description: 'When the last successful backup that is kept ended; null when none is.',
   })
   lastBackupAt!: string | null;
 }
@@ -75,7 +75,7 @@ export class MapApplicationDto {
   @ApiProperty({
     enum: APPLICATION_STATES,
     description:
-      'What it does now, from its replicas. `running`: all those asked for; `degraded`: some of them; `down`: none; `unknown`: no server has looked at them yet; `stopped` and `maintenance`: someone asked for it; `not_deployed`: no deployment succeeded yet.',
+      'What it does now, from its replicas. `running`: some run, and none of those asked for is missing, though a server may not have looked at all of them yet; `degraded`: some run, others are missing; `down`: none runs; `unknown`: none is known to run, and a server has not looked at all of them yet; `stopped` and `maintenance`: someone asked for it; `not_deployed`: no deployment succeeded yet.',
   })
   state!: string;
   @ApiProperty({
