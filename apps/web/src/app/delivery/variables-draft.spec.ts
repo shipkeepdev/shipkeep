@@ -207,6 +207,21 @@ describe('a file that changed meanwhile', () => {
     });
   });
 
+  it('never writes in clear a variable that someone made a secret', () => {
+    const theirs = applyRows(CONFIG, [change('LOG_LEVEL', { kind: 'secret', value: 'x' })]);
+    const again = [
+      change('LOG_LEVEL', { removed: true }),
+      added('LOG_LEVEL', 'debug', { kind: 'plain' }),
+    ];
+    for (const mine of [[change('LOG_LEVEL', { value: 'debug' })], again]) {
+      const { rows, moved } = rebase(mine, theirs);
+      expect(moved).toEqual(['LOG_LEVEL']);
+      expect(rows.filter(storesValue)).toMatchObject([{ name: 'LOG_LEVEL', value: 'debug' }]);
+      expect(applyRows(theirs, rows).env).not.toHaveProperty('LOG_LEVEL');
+      expect(applyRows(theirs, rows).secrets).toContain('LOG_LEVEL');
+    }
+  });
+
   it('keeps a variable that the draft removes and adds again', () => {
     const again = [change('STRIPE_KEY', { removed: true }), added('STRIPE_KEY', 'another')];
     const theirs = applyRows(CONFIG, [change('LOG_LEVEL', { value: 'warn' })]);
@@ -350,5 +365,17 @@ describe('a pasted .env', () => {
       expect(next.env).not.toHaveProperty('STRIPE_KEY');
       expect(next.secrets).toContain('STRIPE_KEY');
     }
+  });
+
+  it('never does for a secret that only the repository has yet', () => {
+    // The page still shows the older file, where this variable is a plain one.
+    const theirs = applyRows(CONFIG, [change('LOG_LEVEL', { kind: 'secret', value: 'x' })]);
+    const { rows } = rebase([change('LOG_LEVEL', { value: 'debug' })], theirs);
+    const { lines } = readPasted('LOG_LEVEL=trace', VARIABLES, rows);
+    expect(lines).toMatchObject([{ kind: 'secret', secret: true }]);
+    const forced = lines.map((line) => ({ ...line, kind: 'plain' as const }));
+    const next = takePasted(VARIABLES, rows, forced, () => 'new-1');
+    expect(next).toMatchObject([{ name: 'LOG_LEVEL', value: 'trace', kind: 'secret' }]);
+    expect(applyRows(theirs, next).env).not.toHaveProperty('LOG_LEVEL');
   });
 });

@@ -95,7 +95,9 @@ export class VariablesStore {
   /** The problems show once someone tried to save. */
   private readonly tried = signal(false);
   readonly stage = signal<Stage | null>(null);
-  readonly failure = signal<readonly Message[]>([]);
+  private readonly said = signal<readonly Message[]>([]);
+  /** The variables that someone else changed under the draft, until a save writes over them. */
+  private readonly moved = signal<ReadonlySet<string>>(new Set());
   readonly saved = signal<Saved | null>(null);
   /** The lines that the changes give the file, once asked for. */
   readonly lines = signal<readonly ShownLine[] | null>(null);
@@ -115,6 +117,22 @@ export class VariablesStore {
   readonly stopped = signal(0);
   readonly problems = computed(() => (this.tried() ? this.found() : new Map<string, never>()));
   readonly plan = computed(() => planOf(this.rows()));
+  /** What stands in the way, as the page says it. */
+  readonly failure = computed((): readonly Message[] => {
+    const moved = this.changes().filter(({ name }) => this.moved().has(name));
+    const names = [...new Set(moved.map(({ name }) => name))].join(', ');
+    return [
+      ...(names
+        ? [
+            {
+              text: 'Changed in shipkeep.yml since you opened this page: {names}. Look at them again, then save.',
+              values: { names },
+            },
+          ]
+        : []),
+      ...this.said(),
+    ];
+  });
   /** The applications that keep the old value of a secret until they are deployed too. */
   readonly others = computed(() =>
     otherUsers(this.applications(), this.shown()?.id ?? '', this.rows(), this.facts().stored),
@@ -202,6 +220,8 @@ export class VariablesStore {
   /** Saves the changes, and brings them into service when `deploy` says so. */
   async save(options: SaveOptions): Promise<void> {
     await this.work(async (current) => {
+      // The page said whose change this writes over, and they saved.
+      this.moved.set(new Set());
       const rows = this.changes();
       const writes = await this.prepare(rows, current);
       if (!writes || !current()) return;
@@ -220,7 +240,7 @@ export class VariablesStore {
   private async work(steps: (current: () => boolean) => Promise<void>): Promise<void> {
     if (this.busy() || this.runner.cooldown()) return;
     this.tried.set(true);
-    this.failure.set([]);
+    this.said.set([]);
     if (this.found().size) {
       this.stopped.update((count) => count + 1);
       return;
@@ -237,18 +257,13 @@ export class VariablesStore {
   }
 
   /**
-   * Puts the draft on another version of the file. False when someone else changed one of its
-   * variables: the page says which, and the next attempt writes over it.
+   * Puts the draft on another version of the file. The page says which of its variables someone else
+   * changed, whatever is done next, until a save writes over them.
    */
-  private follow(rows: readonly DraftRow[], config: Partial<ShipkeepConfig>): boolean {
+  private follow(rows: readonly DraftRow[], config: Partial<ShipkeepConfig>): void {
     const { rows: now, moved } = rebase(rows, config);
     this.rows.set(now);
-    if (!moved.length) return true;
-    this.fail({
-      text: 'Changed in shipkeep.yml since you opened this page: {names}. Look at them again, then save.',
-      values: { names: moved.join(', ') },
-    });
-    return false;
+    this.moved.update((names) => new Set([...names, ...moved]));
   }
 
   /**
@@ -511,19 +526,20 @@ export class VariablesStore {
 
   /** What was said of the draft is about another one now. */
   private touched(): void {
-    this.failure.set([]);
+    this.said.set([]);
     this.lines.set(null);
   }
 
   private clear(): void {
     this.rows.set([]);
     this.stored.clear();
+    this.moved.set(new Set());
     this.tried.set(false);
     this.touched();
   }
 
   private fail(...messages: readonly Message[]): null {
-    this.failure.set(messages);
+    this.said.set(messages);
     return null;
   }
 

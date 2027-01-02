@@ -198,7 +198,8 @@ export function holds(config: Partial<ShipkeepConfig>, rows: readonly DraftRow[]
 /**
  * The draft against another version of the file. `moved` names the variables that someone else
  * changed meanwhile, to another end than the draft's: they are to be looked at again before they
- * are written over. A row that changes nothing follows the file.
+ * are written over. A row that changes nothing follows the file, and a value typed for a variable
+ * that became a secret is a secret's: it is never written in clear.
  */
 export function rebase(
   rows: readonly DraftRow[],
@@ -209,12 +210,15 @@ export function rebase(
   const next = rows.flatMap((row): readonly DraftRow[] => {
     const current = now.get(row.name) ?? null;
     if (same(current, row.was)) return [row];
+    const safe: DraftRow =
+      current?.kind === 'secret' && row.kind === 'plain' ? { ...row, kind: 'secret' } : row;
     // What is there is what the draft removes first: this row still adds the name.
-    if (!row.was && rows.some(({ name, removed }) => removed && name === row.name)) return [row];
+    const first = row.was ? null : rows.find(({ name, removed }) => removed && name === row.name);
+    if (first) return [same(current, first.was) ? row : safe];
     if (!isChange(row)) return current ? [editedRow(current)] : [];
     if (row.removed && !current) return [];
     if (!settled(row, current)) moved.push(row.name);
-    return [{ ...row, was: current }];
+    return [{ ...safe, was: current }];
   });
   return { rows: next, moved };
 }
@@ -298,8 +302,16 @@ const NUMBERED = /(?:^|_)(?:PORT|TIMEOUT|LIMIT|SIZE|COUNT|TTL|WORKERS|CONCURRENC
 export const startsAs = (name: string, value: string): 'secret' | 'plain' =>
   SETTING.test(value) || (NUMBERED.test(name) && /^\d{1,9}$/.test(value)) ? 'plain' : 'secret';
 
-const secretsOf = (variables: readonly Variable[]): ReadonlySet<string> =>
-  new Set(variables.filter(({ kind }) => kind === 'secret').map(({ name }) => name));
+/** The names of the secrets, in the file shown and in the later one that the draft may be on. */
+const secretsOf = (
+  variables: readonly Variable[],
+  rows: readonly DraftRow[],
+): ReadonlySet<string> =>
+  new Set(
+    [...variables, ...rows.flatMap(({ was }) => was ?? [])]
+      .filter(({ kind }) => kind === 'secret')
+      .map(({ name }) => name),
+  );
 
 /** A pasted `.env`, read in the page: each line with what it does to the variables there are. */
 export function readPasted(
@@ -314,7 +326,7 @@ export function readPasted(
       .map((variable) => [variable.name, variable] as const),
     ...rows.filter(({ removed }) => !removed).map((row) => [row.name, row] as const),
   ]);
-  const secrets = secretsOf(variables);
+  const secrets = secretsOf(variables, rows);
   const { values, refused } = readEnvFile(text);
   const lines = [...values].map(([name, value]): PastedLine => {
     const now = present.get(name);
@@ -339,7 +351,7 @@ export function takePasted(
   lines: readonly PastedLine[],
   newId: () => string,
 ): readonly DraftRow[] {
-  const secrets = secretsOf(variables);
+  const secrets = secretsOf(variables, rows);
   return lines.reduce((draft, { name, value, kind: chosen }) => {
     if (!chosen) return draft;
     const kind = secrets.has(name) ? 'secret' : chosen;

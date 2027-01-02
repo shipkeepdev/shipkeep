@@ -383,6 +383,27 @@ describe('the variables of an application', () => {
     expect(page.calls).toEqual(['save', 'deploy api']);
   });
 
+  it('says it until someone saves over it, whatever else they change', async () => {
+    const page = setup();
+    await page.settle();
+    await page.press('Change LOG_LEVEL');
+    await page.type('Value of LOG_LEVEL', 'debug');
+    page.setFile({ ...CONFIG, env: { LOG_LEVEL: 'warn' } });
+    await page.press('Save and deploy');
+    const said = 'Changed in shipkeep.yml since you opened this page: LOG_LEVEL.';
+    await add(page, 'SENTRY_DSN', 'fake-dsn');
+    expect(page.text()).toContain(said);
+    await page.press('See the lines');
+    expect(page.text()).toContain(said);
+    // Their value, put back: nothing is written over any more.
+    await page.type('Value of LOG_LEVEL', 'warn');
+    expect(page.text()).not.toContain(said);
+    await page.type('Value of LOG_LEVEL', 'debug');
+    expect(page.text()).toContain(said);
+    await page.press('Save and deploy');
+    expect(page.calls).toEqual(['set SENTRY_DSN', 'save', 'deploy api']);
+  });
+
   it('removes a variable from the file, and keeps the value of its secret', async () => {
     const page = setup();
     await page.settle();
