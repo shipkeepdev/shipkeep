@@ -21,6 +21,11 @@ export class MemoryDataKeyStore implements DataKeyStore {
     return Promise.resolve();
   }
 
+  latest(): Promise<StoredDataKey | undefined> {
+    const byVersion = [...this.keys.values()].sort((a, b) => b.kekVersion - a.kekVersion);
+    return Promise.resolve(byVersion[0]);
+  }
+
   scopes(prefix: string, after: string | undefined, limit: number): Promise<string[]> {
     const found = [...this.keys.keys()].filter((scope) => scope.startsWith(prefix)).sort();
     return Promise.resolve(found.filter((scope) => !after || scope > after).slice(0, limit));

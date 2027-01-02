@@ -100,6 +100,20 @@ export function unwrapDataKey(
   return dek;
 }
 
+/** Whether this KEK is the one a stored DEK is wrapped under. */
+export function opensDataKey(
+  kek: Buffer,
+  stored: { scope: string; wrappedKey: Buffer; kekVersion: number },
+): boolean {
+  try {
+    unwrapDataKey(kek, stored.wrappedKey, stored.scope, stored.kekVersion);
+    return true;
+  } catch (error: unknown) {
+    if (error instanceof DecryptionError) return false;
+    throw error;
+  }
+}
+
 /** Constant-time buffer comparison. */
 export function keysEqual(a: Buffer, b: Buffer): boolean {
   return a.length === b.length && timingSafeEqual(a, b);

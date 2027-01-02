@@ -474,7 +474,7 @@ It asks you to type `replace`, then:
 
 1. stops the control plane;
 2. restores the database into a new one, and checks it against what the archive says: the schema it was at, at least one account, and no audit event more than five minutes later than the backup. A database that does not match is dropped, and nothing else changes. An archive made before this check names the newest migration of the image that made it, not its database's: when it was taken during an upgrade, as [Upgrade](#upgrade) says to, its database is behind that migration, and the check accepts it, as long as the database is not ahead. Then it records the restore in each organization's audit log (`instance.restored`, with the archive's name and creation time), and the new database takes the place of the current one. The current one is kept as `shipkeep_before_restore_…`, to drop once you are satisfied (the script prints the command);
-3. replaces the key-encryption key, keeping the previous one beside it, and keeps backing up to the identity you restored with;
+3. replaces the key-encryption key, keeping the previous one beside it (and the one of a rotation that was cut short), and keeps backing up to the identity you restored with;
 4. starts everything again, which applies the migrations of this version.
 
 Restore an archive under the name it was created with. The archive records that name. Before it changes anything, the restore checks the whole archive, and refuses one that was changed, one that the server of this identity did not make, and one created under another name. Someone who can write where archives are kept can therefore not put another archive in the requested one's place: every archive's name is its own, since `create` adds the time and a random part to it, to a file as to an object in S3. Archives made before that (`v0.1.0-alpha.8` and earlier) kept the name given, so an older one under a name used again passes. An archive renamed since is refused: give it back its name. Archives made before this check (`v0.1.0-alpha.7` and earlier) have no name, and this protection does not apply to them: the restore warns that it cannot tell which archive it is, and prints the time it was made. Check that it is the one you meant.
@@ -504,6 +504,30 @@ docker compose run --rm --no-deps -T kek node -e "process.stdout.write(require('
 ```
 
 Store the output in a password manager or another place that is not this server. Do not put it in a file next to the database backups.
+
+### Replace the key-encryption key
+
+Replace it when someone who could read it should not any more: a person who administered this server has left, or a copy of the key was lost. Run this from the installation directory:
+
+```sh
+sudo ./backup.sh rotate-key
+```
+
+The web interface closes for a moment, and applications keep running. Every secret is then under the new key, and nothing is typed again. If the command is stopped, it starts the control plane again: run it once more to finish. After a power cut, the web interface stays closed until you do.
+
+Then:
+
+1. Make a [backup](#back-up-and-restore). The archives made before still open with your identity: each holds the key of its time.
+2. If you keep a copy of the key alone, replace it, as [above](#back-up-the-key-encryption-key).
+3. The previous key stays beside the new one, as `/var/lib/shipkeep/kek.before-rotation-<time>` in the `keys` volume. It opens only the copies of the database made before, outside `backup.sh`. Once you need none, delete it, with the name the command printed:
+
+   ```sh
+   sudo docker compose run --rm --no-deps -T kek rm /var/lib/shipkeep/kek.before-rotation-<time>
+   ```
+
+For 7 days after an upgrade, the command refuses: the upgrade can still be undone, with a copy of the database that only the previous key opens. It says how to go on without waiting.
+
+**If the key and a copy of the database leaked together,** a new key does not take back what was read: also replace the secrets themselves, at the services they open, then in Shipkeep.
 
 ## Upgrade
 

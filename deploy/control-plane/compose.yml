@@ -206,6 +206,20 @@ services:
     network_mode: none
     restart: 'no'
 
+  # Replaces the key-encryption key (SPEC section 9): `./backup.sh rotate-key` runs it, never `up`,
+  # while the control plane is stopped. It encrypts the data keys again as the database's
+  # administrator, since the control plane's own login can only read and add them.
+  rotate-key:
+    <<: *shipkeep
+    profiles: [backup]
+    command: ['node', 'rotate-key.js']
+    environment:
+      SHIPKEEP_KEK_FILE: /var/lib/shipkeep/kek
+      MIGRATION_DATABASE_URL: *admin-url
+    volumes:
+      - keys:/var/lib/shipkeep
+    restart: 'no'
+
   # Moves encrypted archives to and from an S3-compatible storage (ADR 0026). It has the network
   # the storage needs and no volume: it never sees the key-encryption key, nor anything in clear.
   backup-transfer:

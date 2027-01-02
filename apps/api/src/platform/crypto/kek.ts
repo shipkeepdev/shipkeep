@@ -4,8 +4,13 @@ import { Secret } from '@shipkeep/domain';
 
 import { KEY_BYTES } from './envelope';
 
-/** Current version of the key-encryption key. Rotation (a later admin command) increments it. */
+/** The version of an installation's first key-encryption key. Each rotation adds one. */
 export const KEK_VERSION = 1;
+
+/** Where a rotation (`rotate-kek.ts`) keeps the key that takes over, until it has. */
+export function nextKekPath(path: string): string {
+  return `${path}.next`;
+}
 
 export class KekError extends Error {
   constructor(message: string) {

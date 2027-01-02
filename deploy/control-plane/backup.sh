@@ -11,6 +11,9 @@
 #                                               once the archive is stored. A purge waits for such
 #                                               a backup. The nightly timer uses it
 #   ./backup.sh list | check                    the archives in that destination | test its settings
+#   ./backup.sh rotate-key                      replaces the key-encryption key with a new one (SPEC
+#                                               section 9); the web interface closes meanwhile. Run
+#                                               again, it finishes a rotation that was cut short
 #   ./backup.sh restore ARCHIVE IDENTITY_FILE   into a fresh installation, same version or later;
 #                                               ARCHIVE is a file, or s3:NAME from the destination
 #   ./backup.sh drill IDENTITY_FILE [ARCHIVE]   the restore drill (ADR 0037), on a machine that holds
@@ -34,8 +37,9 @@ fail() {
 # keygen must not leave the identity on this server. So is the directory an archive fetched from
 # S3 waits in, and the drill's throwaway PostgreSQL with its volume. A signal becomes an exit,
 # which runs the trap.
-partial='' work='' throwaway=''
+partial='' work='' throwaway='' closed=0
 cleanup() {
+  ! ((closed)) || reopen
   [[ -z $partial ]] || rm -f -- "$partial"
   if [[ -n $throwaway ]]; then
     docker rm --force --volumes "$throwaway" >/dev/null 2>&1 || true
@@ -44,13 +48,29 @@ cleanup() {
   fi
   [[ -z $work ]] || rm -rf -- "$work"
 }
+# A rotation that a signal stopped does not leave the control plane stopped. What is left of it goes
+# first: it can be finished later, while a control plane that runs must not see its keys change.
+# Nobody may be there to read what is said, which then stops nothing.
+reopen() {
+  local container
+  trap '' HUP INT TERM
+  while IFS= read -r container; do
+    [[ -z $container ]] || docker rm --force "$container" >/dev/null 2>&1 || true
+  done <<<"$(docker ps --quiet --filter label=com.docker.compose.project=shipkeep \
+    --filter label=com.docker.compose.service=rotate-key 2>/dev/null)"
+  if compose up -d >/dev/null 2>&1; then
+    printf 'The rotation was stopped, and the control plane is started again: run ./backup.sh rotate-key again to finish it.\n' >&2 || true
+  else
+    printf 'The rotation was stopped, and the control plane did not start again: run docker compose up -d, then ./backup.sh rotate-key again to finish it.\n' >&2 || true
+  fi
+}
 trap cleanup EXIT
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
 usage() {
-  fail 'Usage: ./backup.sh keygen IDENTITY_FILE | create ARCHIVE | create --s3 [--record] | list | check | restore ARCHIVE|s3:NAME IDENTITY_FILE [--replace-this-installation] | drill IDENTITY_FILE [ARCHIVE|s3:NAME]'
+  fail 'Usage: ./backup.sh keygen IDENTITY_FILE | create ARCHIVE | create --s3 [--record] | list | check | rotate-key | restore ARCHIVE|s3:NAME IDENTITY_FILE [--replace-this-installation] | drill IDENTITY_FILE [ARCHIVE|s3:NAME]'
 }
 
 directory=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
@@ -64,6 +84,14 @@ if [[ -d $directory/upgrades ]]; then
   exec 8>>"$directory/upgrades/lock"
   flock --shared --timeout 7200 8 || fail 'An upgrade of the control plane is still running. Try again once it has ended.'
 fi
+
+# An archive holds a copy of the database and the key that opens it, read one after the other, and a
+# restore puts them in place the same way: no rotation of that key comes in between. Backups share
+# this lock; a rotation and a restore each hold it alone.
+key_lock() {
+  exec 7<"$directory/compose.yml"
+  flock "$1" --timeout 7200 7 || fail "$2"
+}
 
 # The compose files the installation was started with, as Docker Compose recorded them on its
 # containers: on a single machine (ADR 0021) the override is one of them, and `up` must keep it.
@@ -193,6 +221,7 @@ case ${1:-} in
     else
       (($# == 2)) || usage
     fi
+    key_lock --shared 'A restore or a rotation of the key is still running. Try again once it has ended.'
     read_compose_files
     # With --record, the control plane records the run (ADR 0037, section 8), in this process, so
     # that its success names this run and no other: its start first, before the dump's snapshot,
@@ -276,6 +305,36 @@ case ${1:-} in
     read_compose_files
     compose run --rm -T backup-transfer "$1"
     ;;
+  rotate-key)
+    (($# == 1)) || usage
+    key_lock --exclusive 'A backup or a restore is still running. Try again once it has ended.'
+    read_compose_files
+    # What an upgrade keeps to be undone with (ADR 0028) is a copy of the database that only the key
+    # of now opens.
+    copies=$(psql postgres --tuples-only --no-align --command="SELECT datname FROM pg_database WHERE datname ~ '^shipkeep_before_upgrade_[0-9]{14}\$' ORDER BY datname") ||
+      fail 'PostgreSQL does not answer; nothing was changed.'
+    if [[ -n $copies ]]; then
+      printf 'The last upgrade can still be undone, with a copy of the database that a new key would not open: nothing was changed.\nThat copy goes by itself 7 days after the upgrade: rotate the key then. To rotate it now and give up undoing the upgrade, drop the copy first:\n' >&2
+      while IFS= read -r copy; do
+        printf '  docker compose exec postgres dropdb --username=shipkeep_admin %s\n' "$copy" >&2
+      done <<<"$copies"
+      exit 1
+    fi
+    printf 'The web interface closes for a moment. Applications keep running.\n' >&2
+    # A control plane that runs would go on with the key it has read. However this ends, it starts
+    # again: it takes the key that opens the database, of the two that are there until the rotation
+    # is finished. A power cut alone leaves it stopped, until the next run or docker compose up -d.
+    closed=1
+    compose stop control-plane
+    rotated=1
+    compose run --rm --no-deps -T rotate-key >&2 || rotated=0
+    started=1
+    compose up -d || started=0
+    closed=0
+    ((started)) || fail 'The control plane did not start again: run docker compose up -d.'
+    ((rotated)) || fail 'The key-encryption key was not replaced, or not to the end (above). Run this again.'
+    printf 'Make a backup now: the archives made before open with their own identity as ever, and hold the key before. If you keep a copy of the key alone, replace it (INSTALL.md, Back up the key-encryption key).\n' >&2
+    ;;
   restore)
     (($# == 3 || $# == 4)) || usage
     archive=$2 identity=$3
@@ -303,7 +362,9 @@ case ${1:-} in
       IFS= read -r answer || answer=''
       [[ $answer == replace ]] || fail 'Nothing was changed.'
     fi
-    # Nothing may use the database while it is replaced.
+    # Nothing may use the database while it is replaced, nor change its key before the restore has
+    # put the key in place.
+    key_lock --exclusive 'A backup or a rotation of the key is still running; nothing was changed. Try again once it has ended.'
     compose stop control-plane
     # The database first, into a new one: the current database is untouched until it is complete.
     # (pg_restore --clean cannot drop what the job queue's partitioned tables inherit.)

@@ -23,11 +23,13 @@
 // migrations: their database can be behind it. The version is tagged, so one cannot pass for another.
 
 import { createHmac, hkdfSync, timingSafeEqual } from 'node:crypto';
-import { link, open, readdir, readFile, rename, rm } from 'node:fs/promises';
+import { access, link, open, readdir, readFile, rename, rm } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
 import { Decrypter, Encrypter, generateHybridIdentity, identityToRecipient } from 'age-encryption';
 import { z } from 'zod';
+
+import { nextKekPath } from '../crypto/kek';
 
 export const BACKUP_FORMAT = 'shipkeep-instance-backup';
 const BACKUP_VERSION = 3;
@@ -160,6 +162,12 @@ export async function migrations(directory: string): Promise<string[]> {
 
 /** The key-encryption key: exactly 32 bytes, as `ensure-kek.mjs` writes it. */
 export async function readKek(path: string): Promise<Uint8Array> {
+  // Until a rotation is finished, which of the two keys opens the database is not known here: an
+  // archive with the wrong one could not be restored.
+  if (await exists(nextKekPath(path)))
+    throw new BackupRefusal(
+      'A rotation of the key-encryption key was cut short: finish it with ./backup.sh rotate-key, then back up.',
+    );
   const bytes = await readFile(path).catch(() => {
     throw new BackupRefusal('The key-encryption key cannot be read: SHIPKEEP_KEK_FILE.');
   });
@@ -311,7 +319,9 @@ export async function drain(stream: ReadableStream<Uint8Array>): Promise<void> {
 /**
  * Replaces the key-encryption key with `kek`, read-only for its owner, as `ensure-kek.mjs` writes
  * it. The key it replaces is kept next to it, named for the moment, and the new one is renamed into
- * place only once it is on disk. Whichever step fails, the path holds one whole key.
+ * place only once it is on disk. Whichever step fails, the path holds one whole key. The key of a
+ * rotation that was cut short is kept the same way: the database that the restore set aside may be
+ * under it alone.
  */
 export async function replaceKek(path: string, kek: Uint8Array, now: Date): Promise<void> {
   if (kek.length !== KEK_BYTES) throw new BackupRefusal('A key-encryption key is 32 bytes.');
@@ -324,10 +334,11 @@ export async function replaceKek(path: string, kek: Uint8Array, now: Date): Prom
   } finally {
     await file.close();
   }
-  const kept = `${path}.before-restore-${now
+  const suffix = `before-restore-${now
     .toISOString()
     .replace(/[^0-9]/g, '')
     .slice(0, 14)}`;
+  const kept = `${path}.${suffix}`;
   try {
     // The key it replaces gets a second name, and stays under its own. The rename then puts the
     // restored key in its place in one step: the path holds one key or the other, never neither.
@@ -342,6 +353,9 @@ export async function replaceKek(path: string, kek: Uint8Array, now: Date): Prom
     await rm(temporary, { force: true });
     throw error;
   }
+  // Under another name, no backup and no rotation takes it for a key of the restored database.
+  const next = nextKekPath(path);
+  if (await exists(next)) await rename(next, `${next}.${suffix}`);
   await syncDirectory(path);
 }
 
@@ -389,7 +403,15 @@ async function writeInPlace(path: string, bytes: Uint8Array): Promise<void> {
   await syncDirectory(path);
 }
 
-async function syncDirectory(path: string): Promise<void> {
+export async function exists(path: string): Promise<boolean> {
+  return access(path).then(
+    () => true,
+    () => false,
+  );
+}
+
+/** Puts on disk what the directory of `path` now names. */
+export async function syncDirectory(path: string): Promise<void> {
   const directory = await open(dirname(path), 'r');
   try {
     await directory.sync();

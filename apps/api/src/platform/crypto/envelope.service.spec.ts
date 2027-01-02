@@ -90,6 +90,7 @@ describe('EnvelopeService', () => {
       find: () => Promise.reject(new Error('connection lost')),
       insert: () => Promise.reject(new Error('connection lost')),
       scopes: () => Promise.reject(new Error('connection lost')),
+      latest: () => Promise.resolve(undefined),
     });
     await down.onModuleInit();
     const lost = await down
@@ -110,6 +111,28 @@ describe('EnvelopeService', () => {
     await expect(other.decryptFor('environment:env_a', 'secret:A', blob)).rejects.toThrow(
       DecryptionError,
     );
+  });
+
+  it('adds no data key under a key that is not the database’s', async () => {
+    const store = new MemoryDataKeyStore();
+    const right = await kekFile();
+    const first = new EnvelopeService(configWith(right), store);
+    await first.onModuleInit();
+    const blob = await first.encryptFor('environment:env_a', 'secret:A', plaintext);
+
+    // It starts all the same, and what needs no new data key answers as it did.
+    const other = new EnvelopeService(configWith(await kekFile()), store);
+    await other.onModuleInit();
+    await expect(
+      other.encryptFor('environment:env_b', 'secret:A', plaintext),
+    ).rejects.toMatchObject({ kind: 'unavailable', code: 'encryption_key_mismatch' });
+    expect([...store.keys.keys()]).toEqual(['environment:env_a']);
+
+    // With the right key back, everything opens: nothing was written under the wrong one.
+    const again = new EnvelopeService(configWith(right), store);
+    await again.onModuleInit();
+    await again.encryptFor('environment:env_b', 'secret:A', plaintext);
+    expect(await again.decryptFor('environment:env_a', 'secret:A', blob)).toEqual(plaintext);
   });
 
   it('reuses a key another instance inserted concurrently', async () => {
