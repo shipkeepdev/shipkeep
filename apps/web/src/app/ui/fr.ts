@@ -3807,7 +3807,7 @@ export const FR: Readonly<Record<string, string>> = {
   'Up to {n} min of data lost': "Jusqu'à {n} min de données perdues",
   'Up to {n} h of data lost': "Jusqu'à {n} h de données perdues",
   'Up to {n} d of data lost': "Jusqu'à {n} j de données perdues",
-  '{n} of {replicas} replicas left': '{n} réplique sur {replicas}',
+  '{n} of {replicas} replicas left': 'Répliques restantes : {n} sur {replicas}',
   'Its volume {name} is on {server}': 'Son volume {name} est sur {server}',
   'Its database {name} is on {server}': 'Sa base {name} est sur {server}',
   'Its databases {names} are on {server}': 'Ses bases {names} sont sur {server}',
@@ -3830,6 +3830,8 @@ export const FR: Readonly<Record<string, string>> = {
     'Redéployer {names} : il y a la place sur {servers}',
   'Deploy {names} and {more} more again: there is room on {servers}':
     'Redéployer {names} et {more} de plus : il y a la place sur {servers}',
+  'End the maintenance of {name}, then deploy it again':
+    'Terminer la maintenance de {name}, puis redéployer',
   'Make room for {name}: no other server takes it now':
     'Faire de la place pour {name} : aucun autre serveur ne peut la prendre maintenant',
   'Check the DNS of {names}: it must no longer lead to {server}':

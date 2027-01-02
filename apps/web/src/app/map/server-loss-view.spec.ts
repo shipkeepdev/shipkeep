@@ -119,6 +119,16 @@ describe('what would happen without a server', () => {
     const [step] = view({ databases: [], applications: [refused] }).steps;
     expect(step.text.t).toBe('Make room for {name}: no other server takes it now');
     expect(step.detail?.values).toMatchObject({ server: 'par-1', left: '64 MiB' });
+    // Room is not what it lacks.
+    const closed = applicationLoss('a-web', {
+      state: 'maintenance',
+      recovery: 'refused',
+      servers: [],
+      refusal: 'The application is in maintenance: leave maintenance before deploying it.',
+    });
+    expect(view({ databases: [], applications: [closed] }).steps[0]).toEqual({
+      text: { t: 'End the maintenance of {name}, then deploy it again', values: { name: 'web' } },
+    });
   });
 
   it('leaves automatic addresses out of the DNS to check: nobody wrote them', () => {

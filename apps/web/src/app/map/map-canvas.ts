@@ -508,7 +508,9 @@ export class MapCanvas {
   /** One press of an arrow: the way to move a card without dragging it. */
   protected move(id: string, direction: readonly [number, number]): void {
     const box = this.settled().get(id);
-    if (box) this.place(id, nudge(box, direction, this.others(id), this.width()));
+    const next = box && nudge(box, direction, this.others(id), this.width());
+    // At the border it stays where it is, and nobody has moved it.
+    if (next && next !== box) this.place(id, next);
   }
 
   protected press(event: PointerEvent, id: string): void {

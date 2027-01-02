@@ -41,7 +41,10 @@ describe('the map of an environment', () => {
     fixture.detectChanges();
   };
   const button = (label: string) =>
-    buttons().find((one) => (one.ariaLabel ?? one.textContent).trim().startsWith(label));
+    buttons().find(
+      (one) =>
+        !one.closest('[hidden]') && (one.ariaLabel ?? one.textContent).trim().startsWith(label),
+    );
   const card = (name: string) => {
     const found = [...root().querySelectorAll<HTMLElement>('sk-service-card')].find(
       (one) => one.querySelector('button')?.textContent.trim() === name,
@@ -106,10 +109,13 @@ describe('the map of an environment', () => {
   });
 
   it('says it in the legend only when it is on the map', () => {
+    const said = ['link stated in a configuration', 'measured requests', 'Your visitors'];
+    const measure = { cpu: 0.1, memory: 1, rate: 42, seconds: 0.038, chart: null };
+    show(shop(), new Map([['a-web', measure]]));
+    for (const words of said) expect(root().textContent).toContain(words);
+    fixture.destroy();
     show({ ...shop(), applications: [], links: [] });
-    expect(root().textContent).not.toContain('link stated in a configuration');
-    expect(root().textContent).not.toContain('measured requests');
-    expect(root().textContent).not.toContain('Your visitors');
+    for (const words of said) expect(root().textContent).not.toContain(words);
   });
 
   it('moves a card with the arrows, and keeps it there', () => {
@@ -125,6 +131,18 @@ describe('the map of an environment', () => {
     expect(place('cache')).toEqual(after);
     click(button('Tidy up'));
     expect(place('cache')).toEqual(before);
+    expect(TestBed.inject(MapPositions).of(REF.environmentId).size).toBe(0);
+    expect(button('Tidy up')).toBeUndefined();
+  });
+
+  it('keeps nothing of a press that moves nothing', () => {
+    show(shop());
+    click(button('web'));
+    click(button('Move'));
+    // It is the first of its column: nothing is above it.
+    const before = place('web');
+    click(button('Move up'));
+    expect(place('web')).toEqual(before);
     expect(TestBed.inject(MapPositions).of(REF.environmentId).size).toBe(0);
     expect(button('Tidy up')).toBeUndefined();
   });

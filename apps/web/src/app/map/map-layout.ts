@@ -342,6 +342,7 @@ export interface Rail {
   readonly lane: number;
   readonly ends: readonly { readonly id: string; readonly offset: number }[];
 }
+/** How many lanes have their full width; with more of them, they come closer to each other. */
 export const LANES = 4;
 
 /** The lines beside one column of cards, the shortest next to them; the cards come in `order`. */
@@ -360,14 +361,16 @@ export function rails(order: readonly Placed[]): readonly Rail[] {
     const free = lanes.findIndex((lane) =>
       lane.every(({ top, bottom }) => span.top > bottom || span.bottom < top),
     );
-    const lane = Math.min(free === -1 ? lanes.length : free, LANES - 1);
+    const lane = free === -1 ? lanes.length : free;
     (lanes[lane] ??= []).push(span);
     return { ...span, lane };
   });
   // One height per lane on each card: two lines never share an end.
+  const count = Math.max(LANES, lanes.length);
+  const offset = (lane: number) => (lane - (count - 1) / 2) * ((14 * LANES) / count);
   return drawn.map(({ id, members, lane }) => ({
     id,
     lane,
-    ends: members.map((one) => ({ id: one, offset: (lane - (LANES - 1) / 2) * 14 })),
+    ends: members.map((one) => ({ id: one, offset: offset(lane) })),
   }));
 }

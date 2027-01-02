@@ -274,8 +274,13 @@ function stepsBack(loss: ServerLoss, all: readonly Service[]): readonly Step[] {
         { servers },
       ),
     );
-  for (const { id, recovery, refusal } of loss.applications)
-    if (recovery === 'refused')
+  for (const { id, recovery, refusal, state } of loss.applications)
+    if (recovery === 'refused' && state === 'maintenance')
+      add({
+        t: 'End the maintenance of {name}, then deploy it again',
+        values: { name: nameOf(id) },
+      });
+    else if (recovery === 'refused')
       steps.push({
         text: {
           t: 'Make room for {name}: no other server takes it now',

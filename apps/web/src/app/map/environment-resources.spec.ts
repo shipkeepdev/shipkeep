@@ -224,12 +224,40 @@ describe('what an environment holds', () => {
     expect(api.map).toHaveBeenCalledTimes(2);
   });
 
+  it('shows each answer when changes never stop, and reads one at a time', async () => {
+    const answers: ((map: EnvironmentMap) => void)[] = [];
+    api.map.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          answers.push(resolve);
+        }),
+    );
+    await open();
+    // Further apart than what is waited for, and closer than an answer takes.
+    for (let change = 0; change < 3; change++) {
+      hint();
+      await wait(400);
+    }
+    expect(api.map).toHaveBeenCalledTimes(1);
+    answers[0](settled());
+    await wait();
+    expect(text()).toContain('worker');
+    // What changed meanwhile is read once more, and no more than that.
+    expect(api.map).toHaveBeenCalledTimes(2);
+    answers[1](settled());
+    await wait(1_000);
+    expect(api.map).toHaveBeenCalledTimes(2);
+  });
+
   it('asks nothing while nobody looks, and reads when someone comes back', async () => {
     api.map.mockResolvedValue(settled());
     await open();
     const document = TestBed.inject(DOCUMENT);
     const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
     await wait(45_000);
+    // A change says nothing to someone who is not there either.
+    hint();
+    await wait(300);
     expect(api.map).toHaveBeenCalledTimes(1);
     hidden.mockReturnValue(false);
     document.dispatchEvent(new Event('visibilitychange'));

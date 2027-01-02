@@ -233,7 +233,7 @@ describe('the lines of a phone', () => {
     expect(drawn.find(({ id }) => id === 'a-api')?.lane).toBe(0);
   });
 
-  it('never has two lines one over the other in a lane, until there are too many', () => {
+  it('never has two lines one over the other in a lane, ever', () => {
     const drawn = rails(order);
     const row = (id: string) => order.findIndex((one) => one.id === id);
     for (const a of drawn)
@@ -243,5 +243,22 @@ describe('the lines of a phone', () => {
         expect(Math.max(...x) < Math.min(...y) || Math.max(...y) < Math.min(...x)).toBe(true);
       }
     expect(Math.max(...drawn.map(({ lane }) => lane))).toBeLessThan(LANES);
+  });
+
+  it('gives each line its own lane and its own ends, however many there are', () => {
+    // Seven databases that the same two applications use: every line is beside every other.
+    const shared = Array.from({ length: 7 }, (_, index) => `db-${String(index)}`);
+    const by = ['one', 'two'].map((id) => ({ id, name: id, variables: [] }));
+    const drawn = rails([
+      ...by.map(({ id }) => placed(id, 'application')),
+      ...shared.map((id) => placed(id, 'database', { usedBy: by })),
+    ]);
+    expect(new Set(drawn.map(({ lane }) => lane)).size).toBe(7);
+    const onOne = drawn.flatMap(({ ends }) => ends.filter(({ id }) => id === 'one'));
+    const offsets = onOne.map(({ offset }) => offset).sort((a, b) => a - b);
+    expect(new Set(offsets).size).toBe(7);
+    // They stay on the card, and as far from each other.
+    expect(Math.max(...offsets.map(Math.abs))).toBeLessThanOrEqual(30);
+    expect(offsets[1] - offsets[0]).toBeGreaterThan(6);
   });
 });

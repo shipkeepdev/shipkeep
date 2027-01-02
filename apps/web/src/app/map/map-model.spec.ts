@@ -147,7 +147,14 @@ describe('the services of a map', () => {
       unreachable: false,
     });
     // It does not run although its server answers: the cause is elsewhere.
-    expect(alone({ state: 'down' })).toMatchObject({ unreachable: false, runs: false });
+    const down = map.applications.map((one) =>
+      one.name === 'api' ? { ...one, state: 'down' as const } : one,
+    );
+    const api = services({ ...map, applications: down }, REF, NOW).find(
+      (one) => one.name === 'api',
+    );
+    expect(api?.servers).toHaveLength(1);
+    expect(api).toMatchObject({ health: 'down', unreachable: false, runs: false });
   });
 
   it('says what a deployment under way does, and no longer how the one before ended', () => {

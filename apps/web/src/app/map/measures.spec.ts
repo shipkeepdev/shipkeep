@@ -118,6 +118,7 @@ describe('measuring the services of an environment', () => {
     follow([service('a')]);
     await vi.advanceTimersByTimeAsync(0);
     const before = got.get('a');
+    expect(before).toBeDefined();
     applications.mockRejectedValue(new Error('down'));
     await vi.advanceTimersByTimeAsync(60_000);
     expect(got.get('a')).toBe(before);

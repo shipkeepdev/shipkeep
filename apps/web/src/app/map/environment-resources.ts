@@ -273,7 +273,8 @@ export class EnvironmentResources {
   });
   /** Moves after each reading, failed ones included: the next one is set from there. */
   private readonly read = signal(0);
-  #loads = 0;
+  /** The reading under way, and whether something changed since it was asked. */
+  #reading: { readonly environment: EnvironmentRef; changed: boolean } | null = null;
   #questions = 0;
 
   constructor() {
@@ -298,22 +299,22 @@ export class EnvironmentResources {
         this.problem.set(null);
         this.measures.set(new Map());
         this.leave();
+        this.#reading = null;
         void this.load(environment);
       });
       let soon: ReturnType<typeof setTimeout> | undefined;
       const again = () => {
         clearTimeout(soon);
+        // Nobody looks: it is read when someone comes back.
+        if (this.document.hidden) return;
         soon = setTimeout(() => void this.load(environment), TOGETHER_MS);
       };
       const live = this.events.connect(environment, again, again);
-      const back = () => {
-        if (!this.document.hidden) again();
-      };
-      this.document.addEventListener('visibilitychange', back);
+      this.document.addEventListener('visibilitychange', again);
       onCleanup(() => {
         clearTimeout(soon);
         live?.close();
-        this.document.removeEventListener('visibilitychange', back);
+        this.document.removeEventListener('visibilitychange', again);
       });
     });
     effect((onCleanup) => {
@@ -342,28 +343,38 @@ export class EnvironmentResources {
       );
     });
     destroyRef.onDestroy(() => {
-      this.#loads++;
+      this.#reading = null;
       this.#questions++;
     });
   }
 
-  /** What is shown stays until a reading succeeds: only a first one that fails is a problem. */
+  /**
+   * What is shown stays until a reading succeeds: only a first one that fails is a problem. One at a
+   * time: what changes meanwhile is read once more after it, so changes that never stop hide nothing.
+   */
   private async load(environment: EnvironmentRef): Promise<void> {
-    const load = ++this.#loads;
+    if (this.#reading?.environment === environment) {
+      this.#reading.changed = true;
+      return;
+    }
+    const reading = { environment, changed: false };
+    this.#reading = reading;
     try {
       const map = await this.api.map(environment);
-      if (load !== this.#loads) return;
+      if (this.#reading !== reading) return;
       this.map.set(map);
       this.problem.set(null);
       if (this.losing() && !map.servers.some(({ id }) => id === this.losing())) this.leave();
     } catch (error: unknown) {
-      if (load !== this.#loads) return;
+      if (this.#reading !== reading) return;
       if (this.map() === null)
         this.problem.set(
           error instanceof IdentityRequestError ? error.message : 'This list could not be loaded.',
         );
     }
+    this.#reading = null;
     this.read.update((n) => n + 1);
+    if (reading.changed) void this.load(environment);
   }
 
   protected look(view: View): void {

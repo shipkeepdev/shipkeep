@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, input } from '@angular/co
 
 import { RED } from '../dashboard/format';
 
-import { CARD, NAMES, ordered, rails } from './map-layout';
+import { CARD, LANES, NAMES, ordered, rails } from './map-layout';
 import { type Service } from './map-model';
 import { type Measure } from './measures';
 import { type LossView } from './server-loss-view';
@@ -79,10 +79,12 @@ export class MapRails {
     return ordered(this.services()).map((group) => group.flatMap(({ id }) => byId.get(id) ?? []));
   });
   private readonly drawn = computed(() => rails(this.groups().flat()));
-  protected readonly gutter = computed(() => {
-    const lanes = Math.max(0, ...this.drawn().map(({ lane }) => lane + 1));
-    return lanes ? lanes * LANE + TURN + 4 : 0;
-  });
+  private readonly lanes = computed(() => Math.max(0, ...this.drawn().map(({ lane }) => lane + 1)));
+  /** The lines never take more of the screen than four of them do. */
+  private readonly apart = computed(() => (LANE * LANES) / Math.max(LANES, this.lanes()));
+  protected readonly gutter = computed(() =>
+    this.lanes() ? this.lanes() * this.apart() + TURN + 4 : 0,
+  );
   protected readonly rows = computed(() => {
     let y = 0;
     return this.groups().flatMap((group, index) => {
@@ -112,7 +114,7 @@ export class MapRails {
     const right = this.gutter() - 3;
     const loss = this.loss();
     return this.drawn().map(({ id, lane, ends }) => {
-      const x = this.gutter() - TURN - 4 - lane * LANE;
+      const x = this.gutter() - TURN - 4 - lane * this.apart();
       const ys = ends
         .map((end) => (rows.get(end.id)?.middle ?? 0) + end.offset)
         .sort((a, b) => a - b);

@@ -19,6 +19,9 @@ describe('how someone looks at environments', () => {
     const moved = new Map([['a', { x: 12, y: 80 }]]);
     positions().keep('e1', moved);
     expect(positions().of('e1')).toEqual(moved);
+    // Under the names that the next test writes to.
+    expect(localStorage.getItem('shipkeep-map:e1')).toContain('80');
+    expect(localStorage.getItem('shipkeep-resources-view')).toContain('list');
     expect(positions().of('e2').size).toBe(0);
     positions().keep('e1', new Map());
     expect(localStorage.getItem('shipkeep-map:e1')).toBeNull();
