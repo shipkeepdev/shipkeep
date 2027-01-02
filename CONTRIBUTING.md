@@ -43,7 +43,18 @@ golangci-lint run ./agent/... ./cli/... ./lib/...
 pnpm test:integration                        # needs Docker: real PostgreSQL and the Go agent
 ```
 
-Generated code (protobuf, JSON Schema types, `apps/api/openapi.json`, the API client) is committed but never edited by hand. Change the source (`proto/`, `packages/config-schema`, API decorators), then run `pnpm gen`. The route and role matrix in `docs/generated/` is refreshed by `pnpm nx test api -- -u`; review its diff.
+Generated code is committed and never edited by hand. Edit the source contract first, then run `pnpm gen` (which executes every generator below in order) or the individual script for the contract you changed:
+
+| Order | Source | Command and prerequisites | Generated outputs |
+| ----- | ------ | ------------------------- | ----------------- |
+| 1 | Protobuf definitions in [`proto/`](proto/) | `pnpm gen:proto` (`buf generate`; uses `@bufbuild/buf` from `pnpm install`) | [`lib/gen/`](lib/gen/) (Go messages and gRPC stubs) and [`packages/proto-ts/src/gen/`](packages/proto-ts/src/gen/) (TypeScript messages) |
+| 2 | Configuration schema in [`packages/config-schema/`](packages/config-schema/) (`shipkeep.schema.json`) | `pnpm gen:config` (Node plus Go 1.26.12 or newer with `gofmt` for `tools/gen/config-go.sh`) | [`packages/config-schema/src/gen/`](packages/config-schema/src/gen/) (`shipkeep-config.ts`, `schema.ts`, `validator.ts`), [`lib/config/`](lib/config/) (`types.gen.go`, `shipkeep.schema.json`), and [`apps/docs/src/content/docs/reference/shipkeep-yml.md`](apps/docs/src/content/docs/reference/shipkeep-yml.md) |
+| 3 | CLI command definitions in [`cli/internal/commands/`](cli/internal/commands/) | `pnpm gen:cli-reference` (Go 1.26.12 or newer) | CLI command reference page checked by `TestReferencePageIsCurrent` |
+| 4 | Prisma schema in [`apps/api/prisma/`](apps/api/prisma/) | `pnpm gen:prisma` (`prisma generate --config apps/api/prisma.config.ts`) | Prisma client types required to build `apps/api` |
+| 5 | OpenAPI route and DTO decorators in [`apps/api/src/`](apps/api/src/) | `pnpm gen:openapi` (runs `nx build api` first, so steps 1–4 must already be current; exports the spec in document-only mode without Docker or PostgreSQL) | [`apps/api/openapi.json`](apps/api/openapi.json) |
+| 6 | OpenAPI document in [`apps/api/`](apps/api/) (`openapi.json`) | `pnpm gen:api-client` (`openapi-typescript`; requires an up-to-date `apps/api/openapi.json` from `pnpm gen:openapi`) | [`packages/api-client/src/gen/openapi.ts`](packages/api-client/src/gen/openapi.ts) |
+
+Inspect the resulting diff with `git status` and `git diff` to make sure only outputs matching your source edit changed (CI re-runs generation and requires a clean working tree). Separately from `pnpm gen`, refresh the route and role matrix in [`docs/generated/route-role-matrix.md`](docs/generated/route-role-matrix.md) with `pnpm nx test api -- -u` whenever routes, roles, or permissions change, and review its diff before committing.
 
 ## License and sign-off
 
