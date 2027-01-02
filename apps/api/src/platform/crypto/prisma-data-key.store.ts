@@ -4,6 +4,7 @@ import type { DataEncryptionKey } from '../prisma/generated/client';
 import { PrismaService } from '../prisma/prisma.service';
 
 import type { DataKeyStore, StoredDataKey } from './data-key-store';
+import { EncryptionKeyError } from './encryption-key-error';
 
 @Injectable()
 export class PrismaDataKeyStore implements DataKeyStore {
@@ -28,10 +29,7 @@ export class PrismaDataKeyStore implements DataKeyStore {
       WHERE NOT EXISTS (
         SELECT 1 FROM data_encryption_keys WHERE kek_version > ${key.kekVersion}::int
       )`;
-    if (inserted !== 1)
-      throw new Error(
-        'the key-encryption key was replaced since the control plane started: restart it',
-      );
+    if (inserted !== 1) throw EncryptionKeyError.replaced();
   }
 
   async scopes(prefix: string, after: string | undefined, limit: number): Promise<string[]> {

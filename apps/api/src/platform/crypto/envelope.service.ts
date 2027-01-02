@@ -5,6 +5,7 @@ import { v7 as uuidv7 } from 'uuid';
 import { AppConfig } from '../config/app-config';
 
 import { DATA_KEY_STORE, type DataKeyStore, type StoredDataKey } from './data-key-store';
+import { EncryptionKeyError } from './encryption-key-error';
 import {
   decrypt,
   DecryptionError,
@@ -29,6 +30,8 @@ export class EnvelopeService implements OnModuleInit {
   private kek: Secret<Buffer> | undefined;
   /** The version the data keys are wrapped under, which the KEK's file does not say. */
   private kekVersion = KEK_VERSION;
+  /** The KEK opens none of the database's data keys: one added under it would be lost. */
+  private mismatch = false;
   private readonly dekCache = new Map<string, Secret<Buffer>>();
 
   constructor(
@@ -49,11 +52,13 @@ export class EnvelopeService implements OnModuleInit {
 
   /**
    * A rotation that was cut short leaves the data keys under the key that had yet to take its place
-   * (`rotate-kek.ts`). Without one, the file is not the database's: what needs a secret fails.
+   * (`rotate-kek.ts`). Without one, the file is not the database's: what needs a secret fails, and
+   * no data key is added until the right file is back.
    */
   private async finishedByRotation(path: string, stored: StoredDataKey): Promise<void> {
     const next = await loadKek(nextKekPath(path)).catch(() => undefined);
     if (!next || !opensDataKey(next.expose(), stored)) {
+      this.mismatch = true;
       this.logger.error('the key-encryption key does not open the data keys of this database');
       return;
     }
@@ -96,6 +101,7 @@ export class EnvelopeService implements OnModuleInit {
     const kek = this.requireKek();
     let stored = await this.store.find(scope);
     if (!stored) {
+      if (this.mismatch) throw EncryptionKeyError.mismatch();
       const fresh = generateKey();
       try {
         await this.store.insert({
@@ -112,11 +118,7 @@ export class EnvelopeService implements OnModuleInit {
       stored ??= await this.store.find(scope);
       if (!stored) throw new Error(`data key for ${scope} vanished after insert`);
     }
-    if (stored.kekVersion !== this.kekVersion) {
-      throw new Error(
-        `data key for ${scope} is wrapped with KEK version ${String(stored.kekVersion)}, and version ${String(this.kekVersion)} was loaded: restart the control plane after a rotation`,
-      );
-    }
+    if (stored.kekVersion !== this.kekVersion) throw EncryptionKeyError.replaced();
     const dek = new Secret(unwrapDataKey(kek, stored.wrappedKey, scope, stored.kekVersion));
     this.dekCache.set(scope, dek);
     return dek;

@@ -16,6 +16,7 @@ import {
   newIdentity,
   openArchive,
   readBackupKey,
+  readKek,
   replaceKek,
   splitIdentity,
   writeBackupKey as writeBackupKeyFile,
@@ -382,6 +383,24 @@ describe('instance backup archive (ADR 0026)', () => {
     );
     expect(kept).toEqual(['kek.before-restore-20261123100000']);
     expect(await readFile(join(directory, kept[0] ?? ''))).toEqual(Buffer.alloc(32, 9));
+  });
+
+  it('keeps the key that a rotation left, which the database replaced may be under alone', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'kek-'));
+    const path = join(directory, 'kek');
+    await writeFile(path, Buffer.alloc(32, 9), { mode: 0o400 });
+    await writeFile(`${path}.next`, Buffer.alloc(32, 7), { mode: 0o400 });
+    await replaceKek(path, kek, NOW);
+    // Under that name, neither a backup nor the next rotation takes it for its own.
+    expect((await readdir(directory)).sort()).toEqual([
+      'kek',
+      'kek.before-restore-20261123100000',
+      'kek.next.before-restore-20261123100000',
+    ]);
+    expect(await readFile(`${path}.next.before-restore-20261123100000`)).toEqual(
+      Buffer.alloc(32, 7),
+    );
+    expect(await readKek(path)).toEqual(kek);
   });
 });
 

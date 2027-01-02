@@ -19,11 +19,25 @@ printf '%s\n' "$*" >>"$FAKE_CALLS"
 case "$*" in
   *' ps --quiet postgres') printf 'c0ffee\n' ;;
   inspect*) printf '%s/compose.yml\n' "$(cd "$FAKE_OPT" && pwd -P)" ;;
+  *' exec -T postgres psql '*--dbname=shipkeep_restore\ *) cat >/dev/null ;;
   *' exec -T postgres psql '*before_upgrade*) printf '%s' "${FAKE_COPIES:-}" ;;
   *' exec -T postgres psql '*) printf '20261127120000_registry_grants\n' ;;
   *' stop control-plane') ;;
   *' up -d') [[ -z ${FAKE_UP_FAIL:-} ]] || exit 1 ;;
-  *' run --rm --no-deps -T rotate-key') [[ -z ${FAKE_ROTATE_FAIL:-} ]] || exit 1 ;;
+  *' run --rm --no-deps -T rotate-key')
+    [[ -z ${FAKE_ROTATE_FAIL:-} ]] || exit 1
+    [[ -z ${FAKE_ROTATE_SECONDS:-} ]] || sleep "$FAKE_ROTATE_SECONDS" ;;
+  'ps --quiet --filter label=com.docker.compose.project=shipkeep --filter label=com.docker.compose.service=rotate-key')
+    printf '%s' "${FAKE_LEFT:-}" ;;
+  'rm --force '*) ;;
+  *' exec -T postgres pg_restore '*) cat >/dev/null ;;
+  *' backup verify '*)
+    cat >/dev/null
+    printf 'version=3\ncreated_at=2026-12-19T02:10:00.000Z\nmigration=20261127120000_registry_grants\n' ;;
+  *' backup restore-database '*) cat ;;
+  *' backup restore-key --replace-this-installation '*)
+    cat >/dev/null
+    ! flock --shared --nonblock "$FAKE_OPT/compose.yml" true || printf 'the key lock was free\n' >>"$FAKE_CALLS" ;;
   *' exec -T postgres pg_dump '*) printf 'PGDMP fake dump\n' ;;
   *' backup create '*)
     cat >/dev/null
@@ -156,6 +170,37 @@ kill -0 "$waiting" 2>/dev/null || die 'the key was rotated during a backup'
 exec 6<&-
 wait "$waiting" || die "the rotation did not go on after the backup: $(<"$work/err")"
 grep -q 'rotate-key$' "$work/calls" || die 'the rotation that waited never ran'
+# Stopped by a signal, to the script alone or to everything in the terminal that went away: what is
+# left of the rotation goes, then the control plane starts again.
+for stop in '-TERM ' '-HUP -'; do
+  : >"$work/calls"
+  PATH="$work/bin:$PATH" FAKE_ROTATE_SECONDS=2 FAKE_LEFT=$'0123456789ab\n' setsid \
+    bash "$work/opt/backup.sh" rotate-key >"$work/out" 2>"$work/err" &
+  waiting=$!
+  for _ in {1..50}; do ! grep -q 'rotate-key$' "$work/calls" || break; sleep 0.1; done
+  # shellcheck disable=SC2086 # a signal, and a process or its group
+  kill ${stop% *} -- ${stop#* }"$waiting"
+  if wait "$waiting"; then die "a rotation that was stopped ($stop) was reported as done"; fi
+  [[ $(ran) == $'stop control-plane\nrun --rm --no-deps -T rotate-key\nps --quiet --filter label=com.docker.compose.project=shipkeep --filter label=com.docker.compose.service=rotate-key\nrm --force 0123456789ab\nup -d' ]] ||
+    die "a rotation that was stopped ($stop) left something else: $(<"$work/calls")"
+  grep -q 'run ./backup.sh rotate-key again to finish it' "$work/err" || die "it does not say how to finish: $(<"$work/err")"
+done
+# Nor between the database that a restore puts in place and its key.
+: >"$work/calls"
+printf 'AGE-SECRET-KEY-FAKE\n' >"$work/identity"
+restore() { PATH="$work/bin:$PATH" bash "$work/opt/backup.sh" restore "$first" "$work/identity" --replace-this-installation >"$work/out" 2>"$work/err"; }
+exec 6<"$work/opt/compose.yml"
+flock --shared 6
+(exec 6<&-; restore) &
+waiting=$!
+sleep 1
+kill -0 "$waiting" 2>/dev/null || die "the restore did not wait for the one that holds the key: $(<"$work/err")"
+! grep -q 'stop control-plane' "$work/calls" || die 'the control plane was stopped before the key was free'
+exec 6<&-
+wait "$waiting" || die "the restore did not go on: $(<"$work/err")"
+[[ $(ran | tail -n 1) == 'up -d' ]] || die "the restore ended otherwise: $(<"$work/calls")"
+grep -q 'backup restore-key' "$work/calls" || die 'the key was not restored'
+! grep -q 'the key lock was free' "$work/calls" || die 'a rotation could run while the key was restored'
 printf 'Key rotation checks passed.\n'
 
 # The nightly backup (ADR 0037): the units the installer writes when it is given an S3 destination,

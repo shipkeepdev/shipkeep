@@ -474,7 +474,7 @@ It asks you to type `replace`, then:
 
 1. stops the control plane;
 2. restores the database into a new one, and checks it against what the archive says: the schema it was at, at least one account, and no audit event more than five minutes later than the backup. A database that does not match is dropped, and nothing else changes. An archive made before this check names the newest migration of the image that made it, not its database's: when it was taken during an upgrade, as [Upgrade](#upgrade) says to, its database is behind that migration, and the check accepts it, as long as the database is not ahead. Then it records the restore in each organization's audit log (`instance.restored`, with the archive's name and creation time), and the new database takes the place of the current one. The current one is kept as `shipkeep_before_restore_…`, to drop once you are satisfied (the script prints the command);
-3. replaces the key-encryption key, keeping the previous one beside it, and keeps backing up to the identity you restored with;
+3. replaces the key-encryption key, keeping the previous one beside it (and the one of a rotation that was cut short), and keeps backing up to the identity you restored with;
 4. starts everything again, which applies the migrations of this version.
 
 Restore an archive under the name it was created with. The archive records that name. Before it changes anything, the restore checks the whole archive, and refuses one that was changed, one that the server of this identity did not make, and one created under another name. Someone who can write where archives are kept can therefore not put another archive in the requested one's place: every archive's name is its own, since `create` adds the time and a random part to it, to a file as to an object in S3. Archives made before that (`v0.1.0-alpha.8` and earlier) kept the name given, so an older one under a name used again passes. An archive renamed since is refused: give it back its name. Archives made before this check (`v0.1.0-alpha.7` and earlier) have no name, and this protection does not apply to them: the restore warns that it cannot tell which archive it is, and prints the time it was made. Check that it is the one you meant.
@@ -513,7 +513,7 @@ Replace it when someone who could read it should not any more: a person who admi
 sudo ./backup.sh rotate-key
 ```
 
-The web interface closes for a moment, and applications keep running. Every secret is then under the new key, and nothing is typed again. If it is cut short, by a power cut for example, the control plane starts all the same: run the command again to finish.
+The web interface closes for a moment, and applications keep running. Every secret is then under the new key, and nothing is typed again. If the command is stopped, it starts the control plane again: run it once more to finish. After a power cut, the web interface stays closed until you do.
 
 Then:
 

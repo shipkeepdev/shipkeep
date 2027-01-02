@@ -153,9 +153,15 @@ describe('the rotation of the key-encryption key with PostgreSQL (SPEC section 9
     await rotateKek(path, admin, NOW);
     // What it had opened goes on. What it would add under the key that is gone is refused.
     expect(await running.decryptFor('environment:a', 'secret:A:1', blob)).toEqual(value);
-    await expect(running.encryptFor('environment:b', 'secret:A:1', value)).rejects.toThrow(
-      /restart it/,
-    );
+    await expect(running.encryptFor('environment:b', 'secret:A:1', value)).rejects.toMatchObject({
+      kind: 'unavailable',
+      code: 'encryption_key_replaced',
+    });
+    // Nor does it read one that the next control plane added.
+    const added = await (await started()).encryptFor('environment:c', 'secret:A:1', value);
+    await expect(running.decryptFor('environment:c', 'secret:A:1', added)).rejects.toMatchObject({
+      code: 'encryption_key_replaced',
+    });
     expect(await versions()).toEqual([2]);
   });
 
@@ -163,6 +169,7 @@ describe('the rotation of the key-encryption key with PostgreSQL (SPEC section 9
     await (await started()).encryptFor('environment:a', 'secret:A:1', value);
     await admin.query('BEGIN');
     await admin.query('LOCK TABLE data_encryption_keys IN EXCLUSIVE MODE');
+    let ended = false;
     const added = store
       .insert({
         id: uuidv7(),
@@ -173,8 +180,20 @@ describe('the rotation of the key-encryption key with PostgreSQL (SPEC section 9
       .then(
         () => 'added',
         () => 'refused',
-      );
-    await new Promise((resolve) => setTimeout(resolve, 300));
+      )
+      .finally(() => {
+        ended = true;
+      });
+    await vi.waitFor(
+      async () => {
+        const { rowCount } = await admin.query(
+          `SELECT 1 FROM pg_locks WHERE relation = 'data_encryption_keys'::regclass AND NOT granted`,
+        );
+        expect(rowCount).toBe(1);
+      },
+      { timeout: 10_000, interval: 20 },
+    );
+    expect(ended).toBe(false);
     await admin.query('UPDATE data_encryption_keys SET kek_version = 2');
     await admin.query('COMMIT');
     expect(await added).toBe('refused');
