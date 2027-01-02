@@ -149,7 +149,7 @@ import { LaunchStore } from './launch-store';
                       [id]="id"
                       class="input py-2 font-mono text-[12.5px]"
                       [value]="variable.value"
-                      (input)="change(variable, { value: secretValue(inputText($event)) })"
+                      (input)="change(variable, { value: inputText($event) })"
                     ></textarea>
                   </sk-reveal>
                 } @else if (variable.source === 'plain') {
@@ -235,7 +235,6 @@ export class LaunchVariables {
   /** The repository's own shipkeep.yml names them: only their values are asked. */
   readonly configured = input(false);
   protected readonly inputText = inputText;
-  protected readonly secretValue = secretValue;
   protected readonly variables = computed(() => this.store.draft().variables);
   protected readonly databases = computed(() => this.store.facts().databases);
   protected readonly removable = computed(() => this.variables().some(({ added }) => added));
@@ -270,6 +269,8 @@ export class LaunchVariables {
     const databases = this.databases();
     this.change(variable, {
       source,
+      // Only a secret's field shows the line break that its value may end with.
+      ...(source === 'plain' ? { value: secretValue(variable.value) } : {}),
       // The only one there is, once a person says that it comes from a database.
       ...(source === 'database' && databases.length === 1 ? { database: databases[0] } : {}),
     });

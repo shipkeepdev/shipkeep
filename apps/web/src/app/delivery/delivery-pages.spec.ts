@@ -1458,6 +1458,15 @@ describe('delivery screens', () => {
       name: 'DATABASE_URL',
       value: 'first line\nsecond line',
     });
+    // A line break alone is no value.
+    const send = () => element().querySelector<HTMLButtonElement>('form button[type="submit"]');
+    fill('secret-name', 'DATABASE_URL');
+    fill('secret-value', '\n');
+    await settle();
+    expect(send()?.disabled).toBe(true);
+    fill('secret-value', 'x\n');
+    await settle();
+    expect(send()?.disabled).toBe(false);
 
     element().querySelector<HTMLButtonElement>('button[aria-label="Remove DATABASE_URL"]')?.click();
     await settle();

@@ -110,7 +110,10 @@ export class SecretsPanel {
       nonNullable: true,
       validators: [required, Validators.pattern(/^[A-Z_][A-Z0-9_]{0,127}$/)],
     }),
-    value: new FormControl('', { nonNullable: true, validators: [required] }),
+    value: new FormControl('', {
+      nonNullable: true,
+      validators: [({ value }) => (secretValue(String(value)) ? null : { required: true })],
+    }),
   });
 
   constructor() {

@@ -42,7 +42,11 @@ export class SecretText {
   }
 }
 
-/** The secret in a field's text: without the line break that a copied line ends with, as the CLI. */
+/**
+ * The secret in a field's text: without the line break that a copied line ends with, as the CLI. Only
+ * for what is sent, never for what the field holds: while it is typed, that break may be the one
+ * before the next line.
+ */
 export function secretValue(text: string): string {
   return text.replace(/\r?\n$/, '');
 }
