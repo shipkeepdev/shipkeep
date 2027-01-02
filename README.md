@@ -181,17 +181,32 @@ Shipkeep is young, and a few people make a real difference now. What helps most:
 
 Small changes make a difference on a real server and on a first checkout. Thank you to everyone whose work is in Shipkeep, in order of arrival:
 
-- [@iyuzhang](https://github.com/shipkeepdev/shipkeep/pull/335) let the installers start again after a Docker download fails.
-- [@shravansumanthanan](https://github.com/shipkeepdev/shipkeep/pull/567) put the identifiers that the CLI needs on the environment page.
-- [@ningsiyuan1024](https://github.com/shipkeepdev/shipkeep/pull/574) wrote a message for each reason placement refuses a server.
-- [@afifm561](https://github.com/shipkeepdev/shipkeep/pull/635) linked the README to the roles that each route asks for.
-- [@Innocent-Akim](https://github.com/shipkeepdev/shipkeep/pull/931) added `shipkeep logs` to the CLI.
-- [@flaviomartil](https://github.com/shipkeepdev/shipkeep/pull/1002) tested line endings in the deployment diff.
-- [@pkray2012](https://github.com/shipkeepdev/shipkeep/pull/1015) put the data loss warning before the reset command.
-- [@ShehrozSamar](https://github.com/shipkeepdev/shipkeep/pull/1017) showed how to move a PostgreSQL port that is taken.
-- [@imanhaikal](https://github.com/shipkeepdev/shipkeep/pull/1026) kept emoji whole in failure reasons.
-- [@Ibeuk](https://github.com/shipkeepdev/shipkeep/pull/1028) made small volumes visible in the CLI.
-- [@j-w-i](https://github.com/shipkeepdev/shipkeep/pull/1045) bounded the build output that waits in memory.
+<!-- contributors:start, written by tools/docs/readme-contributors.mjs -->
+<p>
+  <a href="https://github.com/iyuzhang"><img src="https://avatars.githubusercontent.com/u/17938626?s=112" width="56" height="56" alt="iyuzhang" title="iyuzhang"></a>
+  <a href="https://github.com/shravansumanthanan"><img src="https://avatars.githubusercontent.com/u/142528134?s=112" width="56" height="56" alt="shravansumanthanan" title="shravansumanthanan"></a>
+  <a href="https://github.com/ningsiyuan1024"><img src="https://avatars.githubusercontent.com/u/255516746?s=112" width="56" height="56" alt="ningsiyuan1024" title="ningsiyuan1024"></a>
+  <a href="https://github.com/afifm561"><img src="https://avatars.githubusercontent.com/u/160358296?s=112" width="56" height="56" alt="afifm561" title="afifm561"></a>
+  <a href="https://github.com/Innocent-Akim"><img src="https://avatars.githubusercontent.com/u/51681130?s=112" width="56" height="56" alt="Innocent-Akim" title="Innocent-Akim"></a>
+  <a href="https://github.com/flaviomartil"><img src="https://avatars.githubusercontent.com/u/60192455?s=112" width="56" height="56" alt="flaviomartil" title="flaviomartil"></a>
+  <a href="https://github.com/pkray2012"><img src="https://avatars.githubusercontent.com/u/262010918?s=112" width="56" height="56" alt="pkray2012" title="pkray2012"></a>
+  <a href="https://github.com/ShehrozSamar"><img src="https://avatars.githubusercontent.com/u/157927605?s=112" width="56" height="56" alt="ShehrozSamar" title="ShehrozSamar"></a>
+  <a href="https://github.com/imanhaikal"><img src="https://avatars.githubusercontent.com/u/74957143?s=112" width="56" height="56" alt="imanhaikal" title="imanhaikal"></a>
+  <a href="https://github.com/Ibeuk"><img src="https://avatars.githubusercontent.com/u/210017932?s=112" width="56" height="56" alt="Ibeuk" title="Ibeuk"></a>
+  <a href="https://github.com/j-w-i"><img src="https://avatars.githubusercontent.com/u/64947174?s=112" width="56" height="56" alt="j-w-i" title="j-w-i"></a>
+  <a href="https://github.com/cxi09l"><img src="https://avatars.githubusercontent.com/u/169540007?s=112" width="56" height="56" alt="cxi09l" title="cxi09l"></a>
+  <a href="https://github.com/Memedunth"><img src="https://avatars.githubusercontent.com/u/163700077?s=112" width="56" height="56" alt="Memedunth" title="Memedunth"></a>
+  <a href="https://github.com/anshikamishra28"><img src="https://avatars.githubusercontent.com/u/226091828?s=112" width="56" height="56" alt="anshikamishra28" title="anshikamishra28"></a>
+  <a href="https://github.com/anmolverma1309"><img src="https://avatars.githubusercontent.com/u/186503192?s=112" width="56" height="56" alt="anmolverma1309" title="anmolverma1309"></a>
+  <a href="https://github.com/Nitjsefnie"><img src="https://avatars.githubusercontent.com/u/75166987?s=112" width="56" height="56" alt="Nitjsefnie" title="Nitjsefnie"></a>
+  <a href="https://github.com/knightrider-GH"><img src="https://avatars.githubusercontent.com/u/181629571?s=112" width="56" height="56" alt="knightrider-GH" title="knightrider-GH"></a>
+  <a href="https://github.com/Rishabh4453"><img src="https://avatars.githubusercontent.com/u/228556593?s=112" width="56" height="56" alt="Rishabh4453" title="Rishabh4453"></a>
+  <a href="https://github.com/simran611"><img src="https://avatars.githubusercontent.com/u/254257538?s=112" width="56" height="56" alt="simran611" title="simran611"></a>
+  <a href="https://github.com/nikhiljangid120"><img src="https://avatars.githubusercontent.com/u/161968345?s=112" width="56" height="56" alt="nikhiljangid120" title="nikhiljangid120"></a>
+  <a href="https://github.com/SaltGardenia"><img src="https://avatars.githubusercontent.com/u/177207606?s=112" width="56" height="56" alt="SaltGardenia" title="SaltGardenia"></a>
+  <a href="https://github.com/mxdn-xujie"><img src="https://avatars.githubusercontent.com/u/187758950?s=112" width="56" height="56" alt="mxdn-xujie" title="mxdn-xujie"></a>
+</p>
+<!-- contributors:end -->
 
 [Meet the contributors](https://github.com/shipkeepdev/shipkeep/graphs/contributors) · [Find an unclaimed first issue](https://github.com/shipkeepdev/shipkeep/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22+no%3Aassignee+comments%3A0) · [Read the contribution guide](CONTRIBUTING.md)
 
