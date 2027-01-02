@@ -4,17 +4,18 @@ import { v7 as uuidv7 } from 'uuid';
 
 import { AppConfig } from '../config/app-config';
 
-import { DATA_KEY_STORE, type DataKeyStore } from './data-key-store';
+import { DATA_KEY_STORE, type DataKeyStore, type StoredDataKey } from './data-key-store';
 import {
   decrypt,
   DecryptionError,
   encrypt,
   generateKey,
+  opensDataKey,
   unwrapDataKey,
   ValueDecryptionError,
   wrapDataKey,
 } from './envelope';
-import { KEK_VERSION, loadKek } from './kek';
+import { KEK_VERSION, loadKek, nextKekPath } from './kek';
 
 /**
  * Envelope encryption service (SPEC section 9). One data-encryption key (DEK) per scope, wrapped
@@ -26,6 +27,8 @@ import { KEK_VERSION, loadKek } from './kek';
 export class EnvelopeService implements OnModuleInit {
   private readonly logger = new Logger(EnvelopeService.name);
   private kek: Secret<Buffer> | undefined;
+  /** The version the data keys are wrapped under, which the KEK's file does not say. */
+  private kekVersion = KEK_VERSION;
   private readonly dekCache = new Map<string, Secret<Buffer>>();
 
   constructor(
@@ -34,8 +37,30 @@ export class EnvelopeService implements OnModuleInit {
   ) {}
 
   async onModuleInit(): Promise<void> {
-    this.kek = await loadKek(this.config.get('SHIPKEEP_KEK_FILE'));
-    this.logger.log({ kekVersion: KEK_VERSION }, 'key-encryption key loaded');
+    const path = this.config.get('SHIPKEEP_KEK_FILE');
+    this.kek = await loadKek(path);
+    const stored = await this.store.latest();
+    if (stored) {
+      this.kekVersion = stored.kekVersion;
+      if (!opensDataKey(this.kek.expose(), stored)) await this.finishedByRotation(path, stored);
+    }
+    this.logger.log({ kekVersion: this.kekVersion }, 'key-encryption key loaded');
+  }
+
+  /**
+   * A rotation that was cut short leaves the data keys under the key that had yet to take its place
+   * (`rotate-kek.ts`). Without one, the file is not the database's: what needs a secret fails.
+   */
+  private async finishedByRotation(path: string, stored: StoredDataKey): Promise<void> {
+    const next = await loadKek(nextKekPath(path)).catch(() => undefined);
+    if (!next || !opensDataKey(next.expose(), stored)) {
+      this.logger.error('the key-encryption key does not open the data keys of this database');
+      return;
+    }
+    this.kek = next;
+    this.logger.warn(
+      'a rotation of the key-encryption key was cut short: finish it with ./backup.sh rotate-key',
+    );
   }
 
   /** Encrypts plaintext for a scope and purpose. */
@@ -76,8 +101,8 @@ export class EnvelopeService implements OnModuleInit {
         await this.store.insert({
           id: uuidv7(),
           scope,
-          wrappedKey: wrapDataKey(kek, fresh, scope, KEK_VERSION),
-          kekVersion: KEK_VERSION,
+          wrappedKey: wrapDataKey(kek, fresh, scope, this.kekVersion),
+          kekVersion: this.kekVersion,
         });
       } catch (error: unknown) {
         // Another instance may have created the key first: read it back before giving up.
@@ -87,9 +112,9 @@ export class EnvelopeService implements OnModuleInit {
       stored ??= await this.store.find(scope);
       if (!stored) throw new Error(`data key for ${scope} vanished after insert`);
     }
-    if (stored.kekVersion !== KEK_VERSION) {
+    if (stored.kekVersion !== this.kekVersion) {
       throw new Error(
-        `data key for ${scope} is wrapped with KEK version ${String(stored.kekVersion)}, which this release does not know (it knows ${String(KEK_VERSION)})`,
+        `data key for ${scope} is wrapped with KEK version ${String(stored.kekVersion)}, and version ${String(this.kekVersion)} was loaded: restart the control plane after a rotation`,
       );
     }
     const dek = new Secret(unwrapDataKey(kek, stored.wrappedKey, scope, stored.kekVersion));

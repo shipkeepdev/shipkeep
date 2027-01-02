@@ -505,6 +505,30 @@ docker compose run --rm --no-deps -T kek node -e "process.stdout.write(require('
 
 Store the output in a password manager or another place that is not this server. Do not put it in a file next to the database backups.
 
+### Replace the key-encryption key
+
+Replace it when someone who could read it should not any more: a person who administered this server has left, or a copy of the key was lost. Run this from the installation directory:
+
+```sh
+sudo ./backup.sh rotate-key
+```
+
+The web interface closes for a moment, and applications keep running. Every secret is then under the new key, and nothing is typed again. If it is cut short, by a power cut for example, the control plane starts all the same: run the command again to finish.
+
+Then:
+
+1. Make a [backup](#back-up-and-restore). The archives made before still open with your identity: each holds the key of its time.
+2. If you keep a copy of the key alone, replace it, as [above](#back-up-the-key-encryption-key).
+3. The previous key stays beside the new one, as `/var/lib/shipkeep/kek.before-rotation-<time>` in the `keys` volume. It opens only the copies of the database made before, outside `backup.sh`. Once you need none, delete it, with the name the command printed:
+
+   ```sh
+   sudo docker compose run --rm --no-deps -T kek rm /var/lib/shipkeep/kek.before-rotation-<time>
+   ```
+
+For 7 days after an upgrade, the command refuses: the upgrade can still be undone, with a copy of the database that only the previous key opens. It says how to go on without waiting.
+
+**If the key and a copy of the database leaked together,** a new key does not take back what was read: also replace the secrets themselves, at the services they open, then in Shipkeep.
+
 ## Upgrade
 
 **From the interface.** On Ubuntu 24.04 with systemd, an owner of the organization that has the control plane's server opens **Servers**, then that server. When a newer release is out, its page names it, links to its notes and has the button **Upgrade to …**, which asks for the server's name. The server's agent downloads the release and checks its signature, then the machine does what is described below, with the same way back. The interface closes for a minute or two; the page waits, comes back by itself and says how it ended. An installation made with `v0.1.0-beta.3` or earlier is upgraded by hand once first, then its agents with **Upgrade agents**: the next upgrades can start from the interface. A prerelease is offered only to an installation that runs one.

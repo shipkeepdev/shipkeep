@@ -14,8 +14,12 @@ module.exports = {
       target: 'node',
       compiler: 'tsc',
       main: './src/main.ts',
-      // Instance backup (ADR 0026): a program of its own, which loads nothing of the application.
-      additionalEntryPoints: [{ entryName: 'backup', entryPath: './src/backup.ts' }],
+      // Programs of their own, which load nothing of the application: the instance backup (ADR
+      // 0026) and the rotation of the key-encryption key (SPEC section 9).
+      additionalEntryPoints: [
+        { entryName: 'backup', entryPath: './src/backup.ts' },
+        { entryName: 'rotate-key', entryPath: './src/rotate-key.ts' },
+      ],
       tsConfig: './tsconfig.app.json',
       optimization: false,
       outputHashing: 'none',

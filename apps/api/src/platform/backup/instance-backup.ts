@@ -23,11 +23,13 @@
 // migrations: their database can be behind it. The version is tagged, so one cannot pass for another.
 
 import { createHmac, hkdfSync, timingSafeEqual } from 'node:crypto';
-import { link, open, readdir, readFile, rename, rm } from 'node:fs/promises';
+import { access, link, open, readdir, readFile, rename, rm } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
 import { Decrypter, Encrypter, generateHybridIdentity, identityToRecipient } from 'age-encryption';
 import { z } from 'zod';
+
+import { nextKekPath } from '../crypto/kek';
 
 export const BACKUP_FORMAT = 'shipkeep-instance-backup';
 const BACKUP_VERSION = 3;
@@ -160,6 +162,12 @@ export async function migrations(directory: string): Promise<string[]> {
 
 /** The key-encryption key: exactly 32 bytes, as `ensure-kek.mjs` writes it. */
 export async function readKek(path: string): Promise<Uint8Array> {
+  // Until a rotation is finished, which of the two keys opens the database is not known here: an
+  // archive with the wrong one could not be restored.
+  if (await exists(nextKekPath(path)))
+    throw new BackupRefusal(
+      'A rotation of the key-encryption key was cut short: finish it with ./backup.sh rotate-key, then back up.',
+    );
   const bytes = await readFile(path).catch(() => {
     throw new BackupRefusal('The key-encryption key cannot be read: SHIPKEEP_KEK_FILE.');
   });
@@ -342,6 +350,8 @@ export async function replaceKek(path: string, kek: Uint8Array, now: Date): Prom
     await rm(temporary, { force: true });
     throw error;
   }
+  // What a rotation left belongs to the database that the restore replaced.
+  await rm(nextKekPath(path), { force: true });
   await syncDirectory(path);
 }
 
@@ -389,7 +399,15 @@ async function writeInPlace(path: string, bytes: Uint8Array): Promise<void> {
   await syncDirectory(path);
 }
 
-async function syncDirectory(path: string): Promise<void> {
+export async function exists(path: string): Promise<boolean> {
+  return access(path).then(
+    () => true,
+    () => false,
+  );
+}
+
+/** Puts on disk what the directory of `path` now names. */
+export async function syncDirectory(path: string): Promise<void> {
   const directory = await open(dirname(path), 'r');
   try {
     await directory.sync();

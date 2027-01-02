@@ -19,7 +19,11 @@ printf '%s\n' "$*" >>"$FAKE_CALLS"
 case "$*" in
   *' ps --quiet postgres') printf 'c0ffee\n' ;;
   inspect*) printf '%s/compose.yml\n' "$(cd "$FAKE_OPT" && pwd -P)" ;;
+  *' exec -T postgres psql '*before_upgrade*) printf '%s' "${FAKE_COPIES:-}" ;;
   *' exec -T postgres psql '*) printf '20261127120000_registry_grants\n' ;;
+  *' stop control-plane') ;;
+  *' up -d') [[ -z ${FAKE_UP_FAIL:-} ]] || exit 1 ;;
+  *' run --rm --no-deps -T rotate-key') [[ -z ${FAKE_ROTATE_FAIL:-} ]] || exit 1 ;;
   *' exec -T postgres pg_dump '*) printf 'PGDMP fake dump\n' ;;
   *' backup create '*)
     cat >/dev/null
@@ -118,6 +122,41 @@ for arguments in 'create --record --s3' 'create shipkeep.age --record' 'create -
   grep -q '^Usage: ' "$work/err" || die "refused $arguments for another reason: $(<"$work/err")"
   ! grep -q 'main.js' "$work/calls" || die "ran the control plane for: $arguments"
 done
+
+# The rotation of the key-encryption key (SPEC section 9): while the control plane is stopped, which
+# starts again whatever happened, since it finds the key that opens the database.
+rotate() { PATH="$work/bin:$PATH" bash "$work/opt/backup.sh" rotate-key "$@" >"$work/out" 2>"$work/err"; }
+ran() { grep -v ' ps --quiet \|^inspect \|before_upgrade' "$work/calls" | sed 's/^compose --file [^ ]* //'; }
+: >"$work/calls"
+rotate || die "the key was not rotated: $(<"$work/err")"
+[[ $(ran) == $'stop control-plane\nrun --rm --no-deps -T rotate-key\nup -d' ]] || die "the key was rotated otherwise: $(<"$work/calls")"
+grep -q 'Make a backup now' "$work/err" || die 'the next backup was not asked for'
+: >"$work/calls"
+if FAKE_ROTATE_FAIL=1 rotate; then die 'a failed rotation was reported as done'; fi
+[[ $(ran | tail -n 1) == 'up -d' ]] || die "a failed rotation left the control plane stopped: $(<"$work/calls")"
+grep -q 'Run this again' "$work/err" || die "a failed rotation does not say what to do: $(<"$work/err")"
+! grep -q 'Make a backup now' "$work/err" || die 'a failed rotation asked for a backup'
+if FAKE_UP_FAIL=1 rotate; then die 'a control plane that did not start again was not reported'; fi
+# The copy an upgrade can be undone with opens with the key of now alone.
+: >"$work/calls"
+if FAKE_COPIES=$'shipkeep_before_upgrade_20270101120000\n' rotate; then die 'the copy of an upgrade was made unreadable'; fi
+[[ -z $(ran) ]] || die "something changed before the refusal: $(<"$work/calls")"
+grep -qF 'dropdb --username=shipkeep_admin shipkeep_before_upgrade_20270101120000' "$work/err" || die "the copy was not named: $(<"$work/err")"
+if rotate extra; then die 'an argument of rotate-key was accepted'; fi
+grep -q '^Usage: ' "$work/err" || die 'rotate-key refused an argument for another reason'
+# Never between the dump of a backup and the key of its archive.
+exec 6<"$work/opt/compose.yml"
+flock --shared 6
+: >"$work/calls"
+(exec 6<&-; rotate) &
+waiting=$!
+sleep 1
+kill -0 "$waiting" 2>/dev/null || die 'the key was rotated during a backup'
+[[ -z $(ran) ]] || die "the control plane was stopped during a backup: $(<"$work/calls")"
+exec 6<&-
+wait "$waiting" || die "the rotation did not go on after the backup: $(<"$work/err")"
+grep -q 'rotate-key$' "$work/calls" || die 'the rotation that waited never ran'
+printf 'Key rotation checks passed.\n'
 
 # The nightly backup (ADR 0037): the units the installer writes when it is given an S3 destination,
 # and none without one. One process records the run around its dump; the heartbeat is

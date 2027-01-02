@@ -90,6 +90,7 @@ describe('EnvelopeService', () => {
       find: () => Promise.reject(new Error('connection lost')),
       insert: () => Promise.reject(new Error('connection lost')),
       scopes: () => Promise.reject(new Error('connection lost')),
+      latest: () => Promise.resolve(undefined),
     });
     await down.onModuleInit();
     const lost = await down
