@@ -4,10 +4,11 @@
 # reads nothing, waits when told to and starts the reviewer.
 name: Shipwright review request
 'on':
-  # A pull request event reaches this workflow through the signal workflow, which holds no
-  # secret. This one then runs from the default branch.
+  # A pull request event reaches this workflow through a signal workflow, which holds no
+  # secret. This one then runs from the default branch. The second signal says that someone
+  # chose the team "shipwright" under Reviewers.
   workflow_run:
-    workflows: [Shipwright PR signal]
+    workflows: [Shipwright PR signal, Shipwright review requested]
     types: [completed]
   # A comment its author corrects into a command counts too: a typo fixed a few seconds later
   # is still a request. An edit of a comment that already held a command asks for nothing.
@@ -17,19 +18,22 @@ permissions: {}
 jobs:
   request:
     name: Decide whether to ask for a Shipwright review
-    # A signal counts only when automatic reviews are on (repository variable
+    # The signal of an event counts only when automatic reviews are on (repository variable
     # SHIPWRIGHT_REVIEW_AUTOMATIC set to true) and it comes from a branch of this repository; a
-    # command only when a maintainer wrote it. The reviewer checks the same facts again before it spends anything.
+    # command only when a maintainer wrote it. The signal of a requested review is checked by the
+    # step below: its name proves nothing. The reviewer checks who asks again before it spends anything.
     # "Is a command" is one test, applied to the text now and to the text before an edit, so
     # that a comment asks once: when it is created as a command or when it becomes one.
     if: >-
       github.repository == 'shipkeepdev/shipkeep' &&
       vars.SHIPWRIGHT_REVIEW_ENABLED == 'true' && (
         (github.event_name == 'workflow_run' &&
-          vars.SHIPWRIGHT_REVIEW_AUTOMATIC == 'true' &&
           github.event.workflow_run.event == 'pull_request' &&
           github.event.workflow_run.conclusion == 'success' &&
-          github.event.workflow_run.head_repository.full_name == github.repository) ||
+          (github.event.workflow_run.name == 'Shipwright review requested' ||
+            (vars.SHIPWRIGHT_REVIEW_AUTOMATIC == 'true' &&
+              github.event.workflow_run.name == 'Shipwright PR signal' &&
+              github.event.workflow_run.head_repository.full_name == github.repository))) ||
         (github.event_name == 'issue_comment' &&
           github.event.issue.pull_request &&
           github.event.comment.user.type == 'User' &&
@@ -62,6 +66,8 @@ jobs:
         env:
           GH_READ_TOKEN: ${{ github.token }}
           EVENT_NAME: ${{ github.event_name }}
+          SIGNAL: ${{ github.event.workflow_run.name }}
+          ACTOR: ${{ github.event.workflow_run.triggering_actor.login }}
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
           PR_NUMBER: ${{ github.event.issue.number }}
           COMMENT_ID: ${{ github.event.comment.id }}
@@ -74,9 +80,17 @@ jobs:
           REPOSITORY = "shipkeepdev/shipkeep"
           MAINTAINERS = ("OWNER", "MEMBER", "COLLABORATOR")
           REVIEWER = "shipwrightbot[bot]"
-          # The two reads this job makes: the pull requests of a commit, the comments of one.
+          # Nobody reviews for this team: choosing it under Reviewers asks for the reviewer.
+          TEAM = "shipwright"
+          # Every read this job makes: the pull requests of a commit and the comments of one; for
+          # a requested review, the open pull requests, who is asked and what the asker may do.
+          OPEN = "pulls?state=open&sort=updated&direction=desc&per_page=30"
+          LOGIN = r"[A-Za-z0-9][A-Za-z0-9-]{0,38}"
           READS = re.compile(r"/repos/shipkeepdev/shipkeep/(commits/[0-9a-f]{40}/pulls\?per_page=20"
-                             r"|issues/[1-9][0-9]{0,17}/comments\?per_page=100)")
+                             r"|issues/[1-9][0-9]{0,17}/comments\?per_page=100"
+                             r"|" + re.escape(OPEN) +
+                             r"|pulls/[1-9][0-9]{0,17}/requested_reviewers"
+                             r"|collaborators/" + LOGIN + r"/permission)")
           QUIET_DEFAULT, QUIET_MAX = 600, 1800
 
           def require(ok):
@@ -129,6 +143,35 @@ jobs:
               wait = quiet(env) if reviewed(env, call, pr) else 0
               return {"pr": pr, "reason": "push", "comment_id": "", "wait": str(wait)}
 
+          def asked(env, call):
+              # The author of a branch can forge this signal, so nothing is taken from it but a
+              # commit and the account that caused the run, which GitHub writes. A review is asked
+              # for when exactly one open pull request has that commit as its head, the team is
+              # asked for a review of it now, and that account may write to this repository. A
+              # contributor who pushes again while the team is asked therefore gets nothing. A
+              # person asked, so a draft or a fork is reviewed, as on a command.
+              sha, actor, token = env["HEAD_SHA"], env["ACTOR"], env["GH_READ_TOKEN"]
+              require(isinstance(sha, str) and re.fullmatch(r"[0-9a-f]{40}", sha))
+              if not (isinstance(actor, str) and re.fullmatch(LOGIN, actor)):
+                  return None
+              # By the list and not by the commit: GitHub does not find a fork's pull request by
+              # its commit. A request puts its pull request at the top of this order.
+              pulls = call(f"/repos/{REPOSITORY}/{OPEN}", token)
+              require(isinstance(pulls, list))
+              heads = [p for p in pulls if p["state"] == "open" and p["head"]["sha"] == sha
+                       and p["base"]["repo"]["full_name"] == REPOSITORY]
+              if len(heads) != 1:
+                  return None
+              require(type(heads[0]["number"]) is int)
+              pr = number(str(heads[0]["number"]))
+              # Not `requested_teams` of the pull request: it is empty for this token.
+              teams = call(f"/repos/{REPOSITORY}/pulls/{pr}/requested_reviewers", token)["teams"]
+              if not any(team["slug"] == TEAM for team in teams):
+                  return None
+              if call(f"/repos/{REPOSITORY}/collaborators/{actor}/permission", token)["permission"] not in ("admin", "write"):
+                  return None
+              return {"pr": pr, "reason": "request", "comment_id": "", "wait": "0"}
+
           def quiet(env):
               # The owner's setting in seconds, 0 to wait for nothing; anything else is ten
               # minutes.
@@ -156,7 +199,7 @@ jobs:
           def plan(env, call):
               require(env["GITHUB_REPOSITORY"] == REPOSITORY)
               if env["EVENT_NAME"] == "workflow_run":
-                  return pushed(env, call)
+                  return asked(env, call) if env["SIGNAL"] == "Shipwright review requested" else pushed(env, call)
               require(env["EVENT_NAME"] == "issue_comment")
               return {"pr": number(env["PR_NUMBER"]), "reason": "comment",
                       "comment_id": number(env["COMMENT_ID"]), "wait": "0"}
@@ -188,10 +231,10 @@ jobs:
     # therefore cancel nothing.
     if: needs.request.outputs.pr != ''
     # One pending request per pull request. A push cancels the request of the push before it
-    # while that one still waits, so a burst of pushes asks for one review. A command has its
-    # own group: it cancels nothing and nothing cancels it.
+    # while that one still waits, so a burst of pushes asks for one review. A command and a
+    # requested review have their own groups: they cancel nothing and no push cancels them.
     concurrency:
-      group: shipwright-review-request-${{ needs.request.outputs.pr }}-${{ needs.request.outputs.comment_id || 'push' }}
+      group: shipwright-review-request-${{ needs.request.outputs.pr }}-${{ needs.request.outputs.comment_id || needs.request.outputs.reason }}
       cancel-in-progress: ${{ needs.request.outputs.reason == 'push' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -242,7 +285,7 @@ jobs:
           def inputs(env):
               # Checked again here: this step trusts nothing but its own reading of the values.
               require(re.fullmatch(r"[1-9][0-9]{0,17}", env["PR"]))
-              require(env["REASON"] in ("push", "comment"))
+              require(env["REASON"] in ("push", "comment", "request"))
               require(re.fullmatch(r"([1-9][0-9]{0,17})?", env["COMMENT_ID"]))
               require((env["REASON"] == "comment") == (env["COMMENT_ID"] != ""))
               return {"pr": env["PR"], "reason": env["REASON"], "comment_id": env["COMMENT_ID"]}
