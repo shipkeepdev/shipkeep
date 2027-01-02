@@ -13,8 +13,9 @@ import { T } from './i18n';
 
 /**
  * A password field with a button that shows what was typed, and hides it again: a person can check
- * a long password before sending it. Wrap the field: `<sk-reveal><input type="password" …></sk-reveal>`.
- * The field stays the form's own; only its type changes, and it starts hidden.
+ * a long password before sending it. Wrap the field: `<sk-reveal><input type="password" …></sk-reveal>`,
+ * or the textarea of a secret (ui/secret-text.ts). The field stays the form's own; only its type, or
+ * the style of a textarea, changes, and it starts hidden.
  */
 @Component({
   selector: 'sk-reveal',
@@ -48,7 +49,7 @@ export class Reveal {
   constructor() {
     afterNextRender(() => {
       const field = this.field();
-      if (field?.type !== 'password') return;
+      if (!field || (field instanceof HTMLInputElement && field.type !== 'password')) return;
       this.available.set(true);
       this.renderer.addClass(field, 'sk-reveal-input');
       this.fieldId.set(field.id || null);
@@ -59,10 +60,15 @@ export class Reveal {
     const field = this.field();
     if (!field) return;
     this.shown.update((shown) => !shown);
-    this.renderer.setProperty(field, 'type', this.shown() ? 'text' : 'password');
+    if (field instanceof HTMLInputElement)
+      this.renderer.setProperty(field, 'type', this.shown() ? 'text' : 'password');
+    else if (this.shown()) this.renderer.addClass(field, 'sk-secret-shown');
+    else this.renderer.removeClass(field, 'sk-secret-shown');
   }
 
-  private field(): HTMLInputElement | null {
-    return this.host.nativeElement.querySelector('input');
+  private field(): HTMLInputElement | HTMLTextAreaElement | null {
+    return this.host.nativeElement.querySelector<HTMLInputElement | HTMLTextAreaElement>(
+      'input, textarea.sk-secret-text',
+    );
   }
 }

@@ -1448,7 +1448,16 @@ describe('delivery screens', () => {
     });
     expect(element().querySelector('ul[aria-label="Secrets"]')?.textContent).toContain('version 1');
     expect(element().textContent).not.toContain('private');
-    expect(element().querySelector<HTMLInputElement>('#secret-value')?.value).toBe('');
+    expect(element().querySelector<HTMLTextAreaElement>('#secret-value')?.value).toBe('');
+
+    // A key keeps its lines, without the line break that a copied file ends with.
+    fill('secret-name', 'DATABASE_URL');
+    fill('secret-value', 'first line\nsecond line\n');
+    await submit(0);
+    expect(requests.filter((r) => r.method === 'POST').at(-1)?.body).toEqual({
+      name: 'DATABASE_URL',
+      value: 'first line\nsecond line',
+    });
 
     element().querySelector<HTMLButtonElement>('button[aria-label="Remove DATABASE_URL"]')?.click();
     await settle();

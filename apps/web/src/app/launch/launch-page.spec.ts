@@ -269,6 +269,16 @@ describe('deploying a repository', () => {
     );
   });
 
+  it('sends a secret of several lines with its line breaks', async () => {
+    await open();
+    await click('3000');
+    await type('launch-variable-STRIPE_KEY', 'first line\nsecond line\n');
+    await click('Deploy');
+    expect(sent(LAUNCH)[0].body).toMatchObject({
+      secrets: [{ name: 'STRIPE_KEY', value: 'first line\nsecond line' }],
+    });
+  });
+
   it('keeps the answers after a refusal, and the next try is another request', async () => {
     await open();
     await click('3000');
