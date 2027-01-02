@@ -312,29 +312,29 @@ describe('the forms of the configuration', () => {
     expect(page.text()).toContain('1 change to shipkeep.yml');
   });
 
-  it('marks the line a problem of the whole list is about', async () => {
-    const page = setup(image, 'env');
+  it('marks the line a problem is about, and goes to it', async () => {
+    const page = setup(image, 'domains');
     await page.settle();
     await page.press('Edit settings');
-    await page.press('Add a variable');
-    await page.type('Variables, value of line 2', 'lost');
+    await page.press('Add a domain');
+    await page.type('Domains, line 2', 'Nope');
     await page.press('Review changes');
-    const name = page.field('Variables, name of line 2');
-    expect(name.getAttribute('aria-invalid')).toBe('true');
-    expect(page.field('Variables, name of line 1').getAttribute('aria-invalid')).toBeNull();
-    expect(document.activeElement).toBe(name);
+    const line = page.field('Domains, line 2');
+    expect(line.getAttribute('aria-invalid')).toBe('true');
+    expect(page.field('Domains, line 1').getAttribute('aria-invalid')).toBeNull();
+    expect(document.activeElement).toBe(line);
   });
 
   it('drops the changes on Discard, and those of another application', async () => {
-    const page = setup(image, 'env');
+    const page = setup(image, 'domains');
     await page.settle();
     await page.press('Edit settings');
-    await page.press('Remove LOG_LEVEL');
+    await page.press('Remove app.example.com');
     expect(page.text()).toContain('1 change to shipkeep.yml');
     await page.press('Discard');
-    expect(page.text()).toContain('what env says');
+    expect(page.text()).toContain('what domains says');
     await page.press('Edit settings');
-    expect((page.field('Variables, name of line 1') as HTMLInputElement).value).toBe('LOG_LEVEL');
+    expect((page.field('Domains, line 1') as HTMLInputElement).value).toBe('app.example.com');
   });
 
   it("starts from a Git application's own file, and proposes the change", async () => {

@@ -620,6 +620,55 @@ describe('organizations and roles in Chromium', () => {
     await accessible(owner);
   });
 
+  // The values go to the API in requests of their own: never in the file, and never back in a page.
+  it('changes the variables of an application from a pasted .env, and shows no secret again', async () => {
+    const application = `/orgs/${organizationId}/projects/${projectId}/environments/${environmentId}/applications/${applicationId}`;
+    const value = 'sk_test_fake_pasted';
+    await owner.goto(`${application}?section=env`);
+    await owner.getByText('No variable yet: the application starts with none.').waitFor();
+    await accessible(owner);
+    await owner.getByRole('button', { name: 'Paste a .env', exact: true }).click();
+    await owner
+      .getByLabel(/^The content of your \.env\./)
+      .fill(`PAYMENT_KEY=${value}\nLOG_LEVEL=info\n`);
+    await owner.getByRole('button', { name: 'Read the variables', exact: true }).click();
+    await owner.getByText('2 variables read in your .env').waitFor();
+    await accessible(owner);
+    await owner.getByRole('button', { name: 'Take 2 variables', exact: true }).click();
+    await owner.getByText('2 changes, not in service yet').waitFor();
+    for (const width of [390, 1440]) {
+      await owner.setViewportSize({ width, height: 1000 });
+      expect(await owner.evaluate('document.documentElement.scrollWidth <= innerWidth')).toBe(true);
+      await accessible(owner);
+    }
+    const posted = (ending: string) =>
+      owner.waitForResponse(
+        (candidate) =>
+          new URL(candidate.url()).pathname.endsWith(ending) &&
+          candidate.request().method() === 'POST',
+      );
+    const [stored, saved] = await Promise.all([
+      posted('/secrets'),
+      posted(`/applications/${applicationId}/config`),
+      owner.getByRole('button', { name: 'Save only', exact: true }).click(),
+    ]);
+    expect([stored.ok(), saved.ok()]).toEqual([true, true]);
+    expect(stored.request().postDataJSON()).toEqual({ name: 'PAYMENT_KEY', value });
+    expect(saved.request().postDataJSON()).toMatchObject({
+      config: { env: { LOG_LEVEL: 'info' }, secrets: ['PAYMENT_KEY'] },
+    });
+    expect(saved.request().postData()).not.toContain(value);
+    await owner.getByText('Saved. Press Deploy when you are ready to apply it.').waitFor();
+    expect(await owner.content()).not.toContain(value);
+    await owner.reload();
+    await owner.getByRole('button', { name: 'Replace PAYMENT_KEY', exact: true }).waitFor();
+    await owner.getByRole('button', { name: 'More for LOG_LEVEL', exact: true }).click();
+    await owner.getByRole('menuitem', { name: 'Turn into a secret', exact: true }).waitFor();
+    await accessible(owner);
+    expect(await owner.content()).not.toContain(value);
+    expect(problems).toEqual([]);
+  });
+
   it('offers to upgrade an older agent and follows the rollout, under the production CSP (ADR 0028)', async () => {
     await owner.goto(`/orgs/${organizationId}/servers`);
     const card = owner.locator('section[aria-labelledby="agent-upgrades-title"]');

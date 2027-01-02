@@ -6,14 +6,13 @@ import { type ConfigIssue, DEFAULT_RESOURCES, type ShipkeepConfig } from '@shipk
  * what nobody touched is never rewritten, and a newer version takes the same changes.
  */
 
-export type Pair = readonly [name: string, value: string];
-export type FieldValue = string | boolean | readonly string[] | readonly Pair[];
+export type FieldValue = string | boolean | readonly string[];
 export type Edits = ReadonlyMap<string, FieldValue>;
 
 export interface ConfigField {
   /** JSON pointer of the value: it names the field, and the validator's issues about it. */
   readonly path: string;
-  readonly kind: 'text' | 'choice' | 'toggle' | 'list' | 'pairs';
+  readonly kind: 'text' | 'choice' | 'toggle' | 'list';
   readonly label: string;
   readonly hint?: string;
   /** What an empty field means: the default, or an example. */
@@ -140,28 +139,6 @@ function listField(path: string, label: string, options: Options): ConfigField {
   };
 }
 
-function pairsField(path: string, label: string, options: Options): ConfigField {
-  return {
-    path,
-    kind: 'pairs',
-    label,
-    ...options,
-    read: (config) => {
-      const value = getIn(config, path);
-      return isNode(value)
-        ? Object.entries(value).map(([k, v]): Pair => [
-            k,
-            typeof v === 'string' ? v : JSON.stringify(v),
-          ])
-        : [];
-    },
-    write: (config, value) => {
-      const pairs = tidy(value) as readonly Pair[];
-      setIn(config, path, pairs.length ? Object.fromEntries(pairs) : undefined);
-    },
-  };
-}
-
 /** The words of a command, with quotes around one that has a space: argv, never a shell's line. */
 export function formatCommand(words: readonly string[]): string {
   return words
@@ -270,19 +247,6 @@ export const CONFIG_FORMS: Readonly<Record<string, readonly ConfigField[]>> = {
       expected: 'must be a domain in lowercase, as in app.example.com',
     }),
   ],
-  env: [
-    pairsField('/env', 'Variables', {
-      add: 'Add a variable',
-      hint: 'Written in shipkeep.yml, where everybody who reads the file sees them. A password goes in a secret',
-      expected: 'must have a name in capital letters, digits and _',
-    }),
-    listField('/secrets', 'Secrets', {
-      add: 'Add a secret',
-      placeholder: 'STRIPE_KEY',
-      hint: 'Names only. Their values are set in the environment, under Variables and secrets',
-      expected: 'must be in capital letters, digits and _',
-    }),
-  ],
   placement: [
     textField('/scale/replicas', 'Replicas', { numeric: true, placeholder: '1' }),
     textField('/scale/placement/spread', 'Spread', {
@@ -360,10 +324,7 @@ const FIELDS: readonly ConfigField[] = Object.values(CONFIG_FORMS).flat();
 function tidy(value: FieldValue): FieldValue {
   if (typeof value === 'boolean') return value;
   if (typeof value === 'string') return value.trim();
-  const items = value as readonly (string | Pair)[];
-  return items
-    .map((item) => (typeof item === 'string' ? item.trim() : ([item[0].trim(), item[1]] as const)))
-    .filter((item) => (typeof item === 'string' ? item : item[0] || item[1])) as FieldValue;
+  return value.map((item) => item.trim()).filter((item) => item);
 }
 
 const isCommand = (field: ConfigField): boolean => field.path.endsWith('/command');
@@ -422,14 +383,9 @@ export function editIssues(config: ShipkeepConfig, edits: Edits): ConfigIssue[] 
   return FIELDS.flatMap((field): ConfigIssue[] => {
     const value = edits.get(field.path);
     if (value === undefined || !applies(field, config)) return [];
-    const { path } = field;
-    if (isCommand(field) && parseCommand(text(value)) === null)
-      return [{ path, message: 'has a quote that is never closed' }];
-    if (field.kind !== 'pairs') return [];
-    const names = (tidy(value) as readonly Pair[]).map(([name]) => name);
-    if (names.includes('')) return [{ path, message: 'has a value without a name' }];
-    const twice = names.find((name, index) => names.indexOf(name) !== index);
-    return twice ? [{ path: `${path}/${twice}`, message: 'is there twice' }] : [];
+    return isCommand(field) && parseCommand(text(value)) === null
+      ? [{ path: field.path, message: 'has a quote that is never closed' }]
+      : [];
   });
 }
 

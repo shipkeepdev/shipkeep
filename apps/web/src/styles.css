@@ -240,6 +240,10 @@
   .sk-option.active {
     @apply bg-ctl text-fg;
   }
+  /* An entry of a menu (cdkMenu), which looks like an option of a select. */
+  .sk-menu-item {
+    @apply w-full text-left outline-none hover:bg-ctl hover:text-fg focus:bg-ctl focus:text-fg;
+  }
   .sk-option[aria-selected='true'] {
     @apply text-fg;
   }

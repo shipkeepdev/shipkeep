@@ -3,19 +3,12 @@ import { type ShipkeepConfig } from '@shipkeep/config-schema';
 import { type Block, type Cell, type CellInput, type FieldItem } from '../dashboard/screen-model';
 import { AMBER, GREEN, GREY, RED, replicaStatus } from '../dashboard/format';
 import { type SectionCopy } from './application-design';
-import {
-  type DomainReach,
-  type DomainStatus,
-  type Release,
-  type Replica,
-  type SecretMetadata,
-} from './delivery-api';
+import { type DomainReach, type DomainStatus, type Release, type Replica } from './delivery-api';
 
 export interface SectionData {
   readonly config: Partial<ShipkeepConfig>;
   readonly configSha: string;
   readonly release: Release | undefined;
-  readonly secrets: readonly SecretMetadata[];
   readonly domains: readonly DomainStatus[];
   /** What the last check from the internet said of them, empty before one. */
   readonly reach?: readonly DomainReach[];
@@ -192,42 +185,6 @@ export function configSection(key: string, data: SectionData): SectionCopy | nul
               ),
             ],
       };
-    case 'env': {
-      const env = Object.entries(config.env ?? {});
-      const known = new Map(data.secrets.map((secret) => [secret.name, secret]));
-      const rows: (readonly CellInput[])[] = [
-        ...env.map(([name, value]): readonly CellInput[] => [
-          mono(name),
-          mono(value ?? '', '#8B8B93'),
-          'run',
-          { t: YML, dim: true },
-        ]),
-        ...(config.secrets ?? []).map((name): readonly CellInput[] => {
-          const secret = known.get(name);
-          return [
-            mono(name),
-            mono('••••••••', '#7E7E87'),
-            secret ? state('secret', AMBER) : state('not set', RED),
-            { t: secret ? secret.updatedAt.slice(0, 10) : '—', dim: true },
-          ];
-        }),
-      ];
-      return {
-        title: 'Variables and secrets',
-        desc: 'Secrets are write-only: encrypted, never read back by the interface, sent only to the agent that uses them.',
-        blocks: rows.length
-          ? [
-              {
-                type: 'table',
-                cols: 'minmax(0,1.3fr) minmax(0,1fr) minmax(0,1fr) minmax(0,0.8fr)',
-                heads: ['Name', 'Value', 'Scope', 'Modified'],
-                rows,
-              },
-              note('Secret values are set in the environment, under Variables and secrets.'),
-            ]
-          : [note('No variable yet. Declare them under env: and secrets: in shipkeep.yml.')],
-      };
-    }
     case 'storage':
       return {
         title: 'Persistent storage',

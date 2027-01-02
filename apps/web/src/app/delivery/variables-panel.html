@@ -1,0 +1,338 @@
+<div class="flex flex-wrap gap-2">
+  <button
+    #paste
+    type="button"
+    class="btn btn-sm"
+    [disabled]="store.busy() || !!locked()"
+    [attr.aria-expanded]="pasting()"
+    (click)="pasting.set(!pasting())"
+  >
+    <sk-icon name="file-import" />{{ 'Paste a .env' | t }}
+  </button>
+  <button
+    #add
+    type="button"
+    class="btn btn-sm btn-primary"
+    [disabled]="store.busy() || !!locked()"
+    (click)="addVariable()"
+  >
+    <sk-icon name="plus" />{{ 'Add a variable' | t }}
+  </button>
+</div>
+@if (locked(); as reason) {
+  <p class="note m-0">
+    <sk-icon name="info-circle" class="text-mute" />{{ reason | t: { branch: branch() } }}
+  </p>
+}
+@if (store.saved(); as saved) {
+  <div
+    #result
+    class="alert alert-ok flex-wrap items-center justify-between"
+    role="status"
+    tabindex="-1"
+  >
+    <span class="min-w-[200px] flex-1">{{ saved.text | t: saved.values }}</span>
+    <span class="flex flex-wrap gap-2">
+      @if (saved.url; as url) {
+        <a class="btn btn-xs" [href]="url" target="_blank" rel="noopener"
+          ><sk-icon name="external-link" />{{ 'Open on GitHub' | t }}</a
+        >
+      }
+      @if (saved.deploying) {
+        <a class="btn btn-xs" [routerLink]="[]" [queryParams]="{ tab: 'deployments' }">{{
+          'Follow the deployment' | t
+        }}</a>
+      }
+    </span>
+  </div>
+  @for (one of saved.refused; track one.name) {
+    <p class="alert m-0" role="alert">
+      <span
+        ><span class="text-fg">{{ one.name }}</span> · {{ one.problem | t }}</span
+      >
+    </p>
+  }
+}
+@if (pasting()) {
+  <sk-variables-paste (closed)="pasted()" />
+}
+@if (store.unlisted()) {
+  <p class="alert m-0" role="alert">
+    {{
+      'The secrets of the environment could not be listed: what they have is not known here.' | t
+    }}
+  </p>
+}
+
+@if (items().length) {
+  <ul
+    #list
+    class="card m-0 list-none overflow-hidden p-0"
+    role="list"
+    [attr.aria-label]="'Variables and secrets' | t"
+  >
+    @for (item of items(); track item.id) {
+      @let row = item.row;
+      @let variable = item.variable;
+      @let kind = row?.kind ?? variable?.kind;
+      @let id = uid + '-' + item.id;
+      @let open = !!row && !row.removed;
+      <li
+        class="grid grid-cols-[minmax(0,1fr)_auto] gap-x-[18px] gap-y-1.5 border-t border-line2 px-4 py-[13px] text-[12.5px] first:border-t-0 @[700px]:grid-cols-[minmax(0,1.1fr)_minmax(0,1.45fr)_180px_150px] @[700px]:px-[18px]"
+        [class]="row ? 'items-start bg-[#0b0b0d]' : 'items-center'"
+      >
+        <div class="min-w-0">
+          @if (row && !row.was) {
+            <label class="sr-only" [attr.for]="id + '-name'">{{
+              'Name of the variable' | t
+            }}</label>
+            <input
+              [id]="id + '-name'"
+              class="input font-mono text-[12.5px]"
+              placeholder="STRIPE_KEY"
+              maxlength="128"
+              autocomplete="off"
+              autocapitalize="characters"
+              spellcheck="false"
+              [value]="row.name"
+              [readOnly]="store.busy()"
+              [attr.aria-invalid]="item.problem?.at === 'name' ? 'true' : null"
+              [attr.aria-describedby]="id + '-name-problem'"
+              (input)="change(row, { name: inputText($event) })"
+            />
+            <p [id]="id + '-name-problem'" class="field-error m-0 mt-1" role="alert">
+              {{ (item.problem?.at === 'name' ? item.problem.text : '') | t }}
+            </p>
+          } @else {
+            <span
+              class="block font-mono break-words"
+              [class]="
+                row?.removed
+                  ? 'text-dim line-through'
+                  : open
+                    ? 'text-fg2 @[700px]:pt-2.5'
+                    : 'text-fg2'
+              "
+              [id]="id + '-label'"
+              >{{ item.name }}</span
+            >
+          }
+          @if (row && !item.problem && mark(row); as text) {
+            <span class="mt-1 block text-[11px] text-amber">{{ text | t }}</span>
+          }
+        </div>
+
+        <div class="min-w-0 @max-[700px]:col-span-2 @max-[700px]:row-start-2">
+          @if (row && open) {
+            @switch (row.kind) {
+              @case ('secret') {
+                <sk-reveal>
+                  <textarea
+                    skSecretText
+                    class="input font-mono text-[12.5px] leading-normal"
+                    [id]="id + '-value'"
+                    [attr.aria-label]="'Value of {name}' | t: { name: row.name || '…' }"
+                    [attr.aria-invalid]="item.problem?.at === 'value' ? 'true' : null"
+                    [attr.aria-describedby]="id + '-hint'"
+                    [value]="row.value"
+                    [readOnly]="store.busy()"
+                    (input)="change(row, { value: inputText($event) })"
+                  ></textarea>
+                </sk-reveal>
+              }
+              @case ('plain') {
+                <textarea
+                  skSecretText
+                  class="input sk-secret-shown font-mono text-[12.5px] leading-normal"
+                  [id]="id + '-value'"
+                  [attr.aria-label]="'Value of {name}' | t: { name: row.name || '…' }"
+                  [attr.aria-invalid]="item.problem?.at === 'value' ? 'true' : null"
+                  [attr.aria-describedby]="id + '-hint'"
+                  [value]="row.value"
+                  [readOnly]="store.busy()"
+                  (input)="change(row, { value: inputText($event) })"
+                ></textarea>
+              }
+              @case ('database') {
+                <sk-select
+                  mono
+                  [id]="id + '-value'"
+                  [ariaLabel]="'Database that gives {name}' | t: { name: row.name || '…' }"
+                  [ariaDescribedby]="id + '-hint'"
+                  [ariaInvalid]="item.problem?.at === 'value'"
+                  [placeholder]="'Choose a database' | t"
+                  [disabled]="store.busy()"
+                  [value]="row.value || null"
+                  (valueChange)="chooseDatabase(row, $event)"
+                >
+                  @for (database of store.databases(); track database.id) {
+                    <sk-option [value]="database.name" [label]="database.name" />
+                  }
+                </sk-select>
+              }
+            }
+            @if (item.problem?.at === 'value') {
+              <p class="field-error m-0 mt-1" role="alert" [id]="id + '-hint'">
+                {{ item.problem.text | t }}
+              </p>
+            } @else {
+              <p class="m-0 mt-1 text-[11.5px] text-mute2" [id]="id + '-hint'">
+                {{ hint(row) | t }}
+              </p>
+            }
+          } @else if (row?.removed) {
+            <p class="m-0 text-[12px] text-mute2">{{ gone(row) | t }}</p>
+          } @else if (variable) {
+            @switch (variable.kind) {
+              @case ('secret') {
+                @if (item.missing) {
+                  <span class="text-rose">{{ 'No value yet' | t }}</span>
+                  <small class="mt-[3px] block text-[11.5px] text-mute2">{{
+                    'A deployment is refused until it has one' | t
+                  }}</small>
+                } @else {
+                  <span class="font-mono text-mute" aria-hidden="true">••••••••••</span>
+                  <span class="sr-only">{{ 'Hidden value' | t }}</span>
+                  @if (item.secret; as secret) {
+                    <small
+                      class="mt-[3px] block text-[11.5px] text-mute2"
+                      [attr.title]="i18n.date(secret.updatedAt)"
+                      >{{ story(secret) }}</small
+                    >
+                    @if (waits(secret); as text) {
+                      <small class="mt-[3px] block text-[11.5px] text-amber">{{ text | t }}</small>
+                    }
+                  }
+                }
+              }
+              @case ('database') {
+                <span class="flex items-center gap-[7px] text-fg2">
+                  @if (item.logo; as logo) {
+                    <sk-brand [name]="logo" class="size-[15px]" />
+                  }
+                  <span class="font-mono">{{ variable.value }}</span>
+                </span>
+                <small class="mt-[3px] block text-[11.5px] text-mute2">{{
+                  'Its address and its password follow the database' | t
+                }}</small>
+              }
+              @case ('plain') {
+                <span
+                  class="line-clamp-3 font-mono break-all whitespace-pre-wrap text-mute"
+                  [attr.title]="variable.value.length > 120 ? variable.value : null"
+                  >{{ variable.value || ('Empty' | t) }}</span
+                >
+              }
+            }
+          }
+        </div>
+
+        <div
+          class="min-w-0 text-[12px] text-fg3 @max-[700px]:col-span-2 @max-[700px]:row-start-3 @[700px]:text-[12.5px]"
+        >
+          @if (row && open && choosable(row)) {
+            <sk-select
+              [ariaLabel]="'Where {name} comes from' | t: { name: row.name || '…' }"
+              [disabled]="store.busy()"
+              [value]="row.kind"
+              (valueChange)="chooseKind(row, $event)"
+            >
+              <sk-option value="secret" [label]="'Secret' | t" />
+              <sk-option value="plain" [label]="'Plain value' | t" />
+              @if (store.databases().length) {
+                <sk-option value="database" [label]="'Database' | t" />
+              }
+            </sk-select>
+          } @else if (kind) {
+            <span class="flex items-center gap-[7px]" [class]="open ? '@[700px]:pt-2.5' : ''">
+              <sk-icon [name]="places[kind].icon" class="text-[14px] text-mute" />
+              <span>{{ places[kind].label | t }}</span>
+            </span>
+          }
+        </div>
+
+        <div
+          class="flex items-center justify-end gap-0.5 @max-[700px]:col-start-2 @max-[700px]:row-start-1"
+          [class]="open ? '@[700px]:pt-1' : ''"
+        >
+          @if (row) {
+            <button
+              type="button"
+              class="btn btn-xs"
+              [disabled]="store.busy()"
+              [attr.aria-label]="
+                (row.was ? 'Cancel the change of {name}' : 'Do not add {name}')
+                  | t: { name: item.name || '…' }
+              "
+              (click)="undo(row)"
+            >
+              {{ (row.was ? 'Undo' : 'Remove') | t }}
+            </button>
+          } @else if (variable && kind) {
+            <button
+              type="button"
+              class="btn btn-xs"
+              [id]="id + '-edit'"
+              [class.btn-primary]="item.missing"
+              [disabled]="store.busy() || (!!locked() && kind !== 'secret')"
+              [attr.aria-label]="
+                (item.missing ? 'Give a value to {name}' : verbs[kind].name)
+                  | t: { name: variable.name }
+              "
+              (click)="edit(variable)"
+            >
+              {{ (item.missing ? 'Give a value' : verbs[kind].label) | t }}
+            </button>
+            <button
+              type="button"
+              class="grid size-7 cursor-pointer place-items-center rounded-md text-mute hover:text-fg disabled:cursor-not-allowed disabled:text-dim"
+              [cdkMenuTriggerFor]="more"
+              [cdkMenuTriggerData]="{ $implicit: variable }"
+              [disabled]="store.busy() || !!locked()"
+              [attr.aria-label]="'More for {name}' | t: { name: variable.name }"
+            >
+              <sk-icon name="dots" class="text-[16px]" />
+            </button>
+          }
+        </div>
+      </li>
+    }
+  </ul>
+} @else {
+  <p class="note m-0">{{ 'No variable yet: the application starts with none.' | t }}</p>
+}
+
+<ng-template #more let-variable>
+  <div class="sk-listbox w-auto! min-w-[190px]" cdkMenu>
+    @if (variable.kind === 'plain') {
+      <button
+        cdkMenuItem
+        type="button"
+        class="sk-option sk-menu-item"
+        (cdkMenuItemTriggered)="hide(variable)"
+      >
+        <sk-icon name="lock" class="text-[14px] text-mute" />{{ 'Turn into a secret' | t }}
+      </button>
+    }
+    <button
+      cdkMenuItem
+      type="button"
+      class="sk-option sk-menu-item"
+      (cdkMenuItemTriggered)="remove(variable)"
+    >
+      <sk-icon name="trash" class="text-[14px] text-rose" />{{
+        'Remove from {application}' | t: { application: application().name }
+      }}
+    </button>
+  </div>
+</ng-template>
+
+@if (store.plan().count || store.busy() || store.failure().length) {
+  <sk-variables-steps
+    [application]="application().name"
+    [branch]="branch()"
+    [writing]="writing()"
+    [held]="held()"
+  />
+}
+<sk-secret-journey [application]="application().name" [servers]="servers()" />

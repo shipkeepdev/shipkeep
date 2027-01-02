@@ -7,7 +7,7 @@ import { I18n } from '../ui/i18n';
 import { WorkspaceApi } from '../workspace/workspace-api';
 
 import { ApplicationPage } from './application-page';
-import { type Application, DeliveryApi, type Release, type SecretMetadata } from './delivery-api';
+import { type Application, DeliveryApi, type Release } from './delivery-api';
 import { LiveEvents } from './live-events';
 
 const ORG = '01900000-0000-7000-8000-000000000001';
@@ -47,7 +47,6 @@ const application = (id: string, name: string) =>
     createdBy: null,
     createdAt: '2026-11-26T00:00:00.000Z',
   }) as unknown as Application;
-const secret = (name: string) => ({ name, version: 1 }) as unknown as SecretMetadata;
 const release = (id: string) => ({ id, number: 1 }) as unknown as Release;
 
 /** A deployment on its way. */
@@ -64,14 +63,12 @@ const RUNNING = {
 
 /** What the page reads, held until the test answers each request. */
 interface Pending {
-  secrets: Deferred<readonly SecretMetadata[]>;
   releases: Deferred<readonly Release[]>;
   environment: Deferred<unknown>;
 }
 
 /** The state the page holds, read the way its template reads it. */
 interface Held {
-  secrets(): readonly SecretMetadata[];
   releases(): readonly Release[];
   environmentInfo(): { name: string } | null;
   application(): Application | null;
@@ -90,7 +87,7 @@ function mount(options: MountOptions = {}) {
     const key = `${environmentId}/${applicationId}`;
     let entry = pending.get(key);
     if (!entry) {
-      entry = { secrets: deferred(), releases: deferred(), environment: deferred() };
+      entry = { releases: deferred(), environment: deferred() };
       pending.set(key, entry);
     }
     return entry;
@@ -107,8 +104,6 @@ function mount(options: MountOptions = {}) {
       currentApp = id;
       return Promise.resolve(application(id, id === APP_A ? 'alpha' : 'bravo'));
     },
-    secrets: (environment: { environmentId: string }) =>
-      pendingFor(environment.environmentId, currentApp).secrets.promise,
     releases: (environment: { environmentId: string }, id: string) =>
       pendingFor(environment.environmentId, id).releases.promise,
     deployments: () => {
@@ -178,19 +173,15 @@ describe('the application page across navigation', () => {
     show(ENV_B, APP_B);
     await settle();
     // A’s data went at once: nothing of A is shown while B loads.
-    expect(page.secrets()).toEqual([]);
     expect(page.environmentInfo()).toBeNull();
     const b = pendingFor(ENV_B, APP_B);
-    b.secrets.resolve([secret('B_SECRET')]);
     b.releases.resolve([release('release-b')]);
     b.environment.resolve({ name: 'env-b' });
     await settle();
-    a.secrets.resolve([secret('A_SECRET')]);
     a.releases.reject(new Error('late failure'));
     a.environment.resolve({ name: 'env-a' });
     await settle();
     expect(page.application()?.id).toBe(APP_B);
-    expect(page.secrets().map((s) => s.name)).toEqual(['B_SECRET']);
     expect(page.releases().map((r) => r.id)).toEqual(['release-b']);
     expect(page.environmentInfo()?.name).toBe('env-b');
   });
@@ -203,13 +194,13 @@ describe('the application page across navigation', () => {
     show(ENV_B, APP_B);
     await settle();
     const b = pendingFor(ENV_B, APP_B);
-    b.secrets.resolve([secret('B_SECRET')]);
+    b.releases.resolve([release('release-b')]);
     b.environment.resolve({ name: 'env-b' });
     await settle();
-    a.secrets.reject(new Error('late failure'));
+    a.releases.reject(new Error('late failure'));
     a.environment.reject(new Error('late failure'));
     await settle();
-    expect(page.secrets().map((s) => s.name)).toEqual(['B_SECRET']);
+    expect(page.releases().map((r) => r.id)).toEqual(['release-b']);
     expect(page.environmentInfo()?.name).toBe('env-b');
   });
 
@@ -219,11 +210,9 @@ describe('the application page across navigation', () => {
     await settle();
     const a = pendingFor(ENV_A, APP_A);
     fixture.destroy();
-    a.secrets.resolve([secret('A_SECRET')]);
     a.releases.resolve([release('release-a')]);
     a.environment.resolve({ name: 'env-a' });
     await settle();
-    expect(page.secrets()).toEqual([]);
     expect(page.releases()).toEqual([]);
     expect(page.environmentInfo()).toBeNull();
   });

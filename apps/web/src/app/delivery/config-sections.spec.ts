@@ -15,7 +15,6 @@ const data = (resources?: { cpu?: string; memory?: string; disk?: string }): Sec
   config: { version: 1, name: 'api', ...(resources ? { resources } : {}) },
   configSha: 'a'.repeat(64),
   release: undefined,
-  secrets: [],
   domains: [],
   replicas: [],
   now: new Date('2026-11-20T12:00:00Z'),

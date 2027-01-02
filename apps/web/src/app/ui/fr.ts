@@ -3,7 +3,6 @@
 export const FR: Readonly<Record<string, string>> = {
   ...answersOnAnotherPort(),
   'Add a domain': 'Ajouter un domaine',
-  'Add a secret': 'Ajouter un secret',
   'Add a variable': 'Ajouter une variable',
   'Answers 2xx or 3xx to GET when the application is ready. Empty: its port opens':
     'Répond 2xx ou 3xx à GET quand l’application est prête. Vide : son port s’ouvre',
@@ -24,8 +23,6 @@ export const FR: Readonly<Record<string, string>> = {
   'Latest version loaded. These changes no longer apply to it and were left out: {names}.':
     'Dernière version chargée. Ces changements ne s’y appliquent plus et ont été laissés de côté : {names}.',
   'line {n}': 'ligne {n}',
-  'Names only. Their values are set in the environment, under Variables and secrets':
-    'Les noms seulement. Leurs valeurs se règlent dans l’environnement, sous Variables et secrets',
   'No change yet': 'Aucun changement pour l’instant',
   'node: on as many servers as possible': 'node : sur autant de serveurs que possible',
   'Only on these. Empty: any server': 'Seulement sur ceux-ci. Vide : n’importe quel serveur',
@@ -48,13 +45,9 @@ export const FR: Readonly<Record<string, string>> = {
     'Celui sur lequel l’application écoute, dans son conteneur',
   'Without it, a replica gets traffic as soon as its port opens':
     'Sans lui, un réplica reçoit du trafic dès que son port s’ouvre',
-  'Written in shipkeep.yml, where everybody who reads the file sees them. A password goes in a secret':
-    'Écrites dans shipkeep.yml, où tous ceux qui lisent le fichier les voient. Un mot de passe va dans un secret',
   '{engine} keeps its data in memory: {size} of this is for it. Once that is full, it refuses writes and still reads.':
     '{engine} garde ses données en mémoire : {size} de celle-ci leur sont réservés. Une fois cette part pleine, les écritures sont refusées et les lectures continuent.',
   '{field}, line {n}': '{field}, ligne {n}',
-  '{field}, name of line {n}': '{field}, nom de la ligne {n}',
-  '{field}, value of line {n}': '{field}, valeur de la ligne {n}',
   '{free} left of {total}': '{free} libres sur {total}',
   '{n} change to shipkeep.yml': '{n} changement dans shipkeep.yml',
   '{n} changes to shipkeep.yml': '{n} changements dans shipkeep.yml',
@@ -1431,7 +1424,6 @@ export const FR: Readonly<Record<string, string>> = {
   'Metrics could not be read. They are tried again in 30 seconds.':
     "Les métriques n'ont pas pu être lues. Nouvel essai dans 30 secondes.",
   Metrics: 'Métriques',
-  Modified: 'Modifié',
   Mon: 'lun.',
   'Coming soon: its replicas without volumes move to healthy servers by themselves.':
     'Bientôt : ses réplicas sans volume passeront seuls sur des serveurs en bonne santé.',
@@ -1480,8 +1472,6 @@ export const FR: Readonly<Record<string, string>> = {
   'No token is selected.': 'Aucun jeton sélectionné.',
   'No token is tied to this project. Create one from your account security page.':
     "Aucun jeton n'est lié à ce projet. Créez-en un depuis la page de sécurité de votre compte.",
-  'No variable yet. Declare them under env: and secrets: in shipkeep.yml.':
-    'Aucune variable. Déclarez-les sous env: et secrets: dans shipkeep.yml.',
   'none yet': "aucune pour l'instant",
   'Not deployed yet.': 'Pas encore déployée.',
   'Not enabled': 'Non activé',
@@ -1677,11 +1667,7 @@ export const FR: Readonly<Record<string, string>> = {
   'Scroll horizontally to see all columns, including token actions.':
     'Faites défiler horizontalement pour voir toutes les colonnes, y compris les actions sur les jetons.',
   Search: 'Rechercher',
-  'Secret values are set in the environment, under Variables and secrets.':
-    "Les valeurs des secrets se définissent dans l'environnement, sous Variables et secrets.",
   Secrets: 'Secrets',
-  'Secrets are write-only: encrypted, never read back by the interface, sent only to the agent that uses them.':
-    "Les secrets sont en écriture seule : chiffrés, jamais relus par l'interface, transmis uniquement à l'agent qui les utilise.",
   Security: 'Sécurité',
   'Security settings changed': 'Réglages de sécurité modifiés',
   'Send code': 'Envoyer le code',
@@ -3877,6 +3863,158 @@ export const FR: Readonly<Record<string, string>> = {
   '{n} services in maintenance': '{n} services en maintenance',
   '{n} stopped service': '{n} service arrêté',
   '{n} stopped services': '{n} services arrêtés',
+  // The variables of an application (delivery/variables-panel.ts).
+  'What the application receives when it starts. A change comes into service with the next deployment.':
+    "Ce que l'application reçoit quand elle démarre. Un changement entre en service au déploiement suivant.",
+  'Its shipkeep.yml is not on {branch} yet. Until it is, only the values of its secrets change here.':
+    "Son shipkeep.yml n'est pas encore sur {branch}. D'ici là, seules les valeurs de ses secrets changent ici.",
+  'Its variables are declared in its Compose file. Only the values of its secrets change here.':
+    'Ses variables sont déclarées dans son fichier Compose. Seules les valeurs de ses secrets changent ici.',
+  'Follow the deployment': 'Suivre le déploiement',
+  'The secrets of the environment could not be listed: what they have is not known here.':
+    "Les secrets de l'environnement n'ont pas pu être listés : leur état n'est pas connu ici.",
+  'Name of the variable': 'Nom de la variable',
+  'Value of {name}': 'Valeur de {name}',
+  'Database that gives {name}': 'Base de données qui fournit {name}',
+  'Choose a database.': 'Choisissez une base de données.',
+  'No value yet': 'Pas encore de valeur',
+  'A deployment is refused until it has one': "Un déploiement est refusé tant qu'elle n'en a pas",
+  'Hidden value': 'Valeur masquée',
+  'In service from the next deployment': 'En service au prochain déploiement',
+  'Correct the fields in red first: nothing was sent.':
+    "Corrigez d'abord les champs en rouge : rien n'a été envoyé.",
+  'In service once the deployment under way succeeds':
+    'En service dès que le déploiement en cours réussit',
+  'Its address and its password follow the database':
+    "L'adresse et le mot de passe suivent la base",
+  'Its address and its password follow the database.':
+    "L'adresse et le mot de passe suivent la base.",
+  Empty: 'Vide',
+  'Cancel the change of {name}': 'Annuler le changement de {name}',
+  'Do not add {name}': 'Ne pas ajouter {name}',
+  Undo: 'Annuler',
+  'Give a value': 'Donner une valeur',
+  'Give a value to {name}': 'Donner une valeur à {name}',
+  'More for {name}': 'Plus pour {name}',
+  'No variable yet: the application starts with none.':
+    "Pas encore de variable : l'application démarre sans.",
+  'Turn into a secret': 'En faire un secret',
+  'Remove from {application}': 'Retirer de {application}',
+  'Encrypted in Shipkeep': 'Chiffrée dans Shipkeep',
+  'Given by the database': 'Fournie par la base',
+  'Replace {name}': 'Remplacer {name}',
+  Removed: 'Retirée',
+  'New value': 'Nouvelle valeur',
+  'Another database': 'Autre base',
+  'Written in shipkeep.yml, where everybody who reads the file sees it.':
+    'Écrite dans shipkeep.yml, où tous ceux qui lisent le fichier la voient.',
+  'Its old value stays in the history of the repository: give it a new one.':
+    "L'ancienne valeur reste dans l'historique du dépôt : donnez-en une nouvelle.",
+  'Nobody can read it again here, only replace it.':
+    'Personne ne pourra la relire ici, seulement la remplacer.',
+  'The old one stays in service until the deployment.':
+    "L'ancienne reste en service jusqu'au déploiement.",
+  'The environment has this secret already: left empty, it keeps its value.':
+    "L'environnement a déjà ce secret : laissé vide, il garde sa valeur.",
+  'Its value stays encrypted in the environment, where it can be erased.':
+    "Sa valeur reste chiffrée dans l'environnement, où vous pouvez l'effacer.",
+  'The application no longer gets it from its next deployment.':
+    "L'application ne la reçoit plus à partir de son prochain déploiement.",
+  'Replaced {when} by {who}': 'Remplacée {when} par {who}',
+  'Set {when} by {who}': 'Définie {when} par {who}',
+  'Replaced {when}': 'Remplacée {when}',
+  'Set {when}': 'Définie {when}',
+  'This value is too long.': 'Cette valeur est trop longue.',
+  'Type its new value, or cancel this change.':
+    'Tapez la nouvelle valeur, ou annulez ce changement.',
+  'Type its value.': 'Tapez sa valeur.',
+  New: 'Nouvelle',
+  'Replaces the current value': 'Remplace la valeur actuelle',
+  'The same: nothing to change': 'Identique : rien à changer',
+  'Given by the database {database} already': 'Déjà fournie par la base {database}',
+  'Empty: nothing to take': 'Vide : rien à reprendre',
+  '{n} variable read in your .env': '{n} variable lue dans votre .env',
+  '{n} variables read in your .env': '{n} variables lues dans votre .env',
+  'Read in this page. Nothing is sent yet.': "Lues dans cette page. Rien n'est encore envoyé.",
+  'Paste another text': 'Coller un autre texte',
+  'What {name} becomes': 'Ce que devient {name}',
+  'Left as it is': 'Laissée',
+  'Take {n} variable': 'Reprendre {n} variable',
+  'Take {n} variables': 'Reprendre {n} variables',
+  'The content of your .env. It is read in this page, and nothing is sent before you save.':
+    "Le contenu de votre .env. Il est lu dans cette page, et rien n'est envoyé avant que vous enregistriez.",
+  'No variable was found in this text. Write one NAME=value a line.':
+    'Aucune variable trouvée dans ce texte. Écrivez un NOM=valeur par ligne.',
+  'Read the variables': 'Lire les variables',
+  '{n} change, not in service yet': '{n} changement, pas encore en service',
+  '{n} changes, not in service yet': '{n} changements, pas encore en service',
+  'See the lines': 'Voir les lignes',
+  'Save only': 'Enregistrer seulement',
+  'Save and deploy': 'Enregistrer et déployer',
+  'Save and open a pull request': 'Enregistrer et ouvrir une pull request',
+  'The values of the secrets are never in it': "Les valeurs des secrets n'y sont jamais",
+  'The file says it already: there is nothing to write.':
+    "Le fichier le dit déjà : il n'y a rien à écrire.",
+  'Other applications to deploy': 'Autres applications à déployer',
+  'Deploy {name} too': 'Déployer {name} aussi',
+  'It uses {names}. Otherwise it keeps the old value until its next deployment.':
+    "Elle utilise {names}. Sinon, elle garde l'ancienne valeur jusqu'à son prochain déploiement.",
+  'Encrypt {names} in Shipkeep': 'Chiffrer {names} dans Shipkeep',
+  'Add the name {names} to shipkeep.yml': 'Ajouter le nom {names} à shipkeep.yml',
+  'Add the names {names} to shipkeep.yml': 'Ajouter les noms {names} à shipkeep.yml',
+  'Write {names} in shipkeep.yml': 'Écrire {names} dans shipkeep.yml',
+  'Remove {names} from shipkeep.yml': 'Retirer {names} de shipkeep.yml',
+  ', by a commit on {branch}': ', par un commit sur {branch}',
+  ', in a pull request into {branch}': ', dans une pull request vers {branch}',
+  'Deploy {application} with these values': 'Déployer {application} avec ces valeurs',
+  'Its push deploys {application} with these values':
+    'Son push déploie {application} avec ces valeurs',
+  'Merging it on GitHub deploys {application} with these values':
+    'La fusionner sur GitHub déploie {application} avec ces valeurs',
+  'Merge it on GitHub, then press Deploy': 'La fusionner sur GitHub, puis appuyer sur Déployer',
+  'Checking the changes…': 'Vérification des changements…',
+  'Encrypting the values…': 'Chiffrement des valeurs…',
+  'Writing shipkeep.yml…': 'Écriture de shipkeep.yml…',
+  'Committed. Waiting for GitHub to announce it…':
+    "Commit fait. En attente de l'annonce de GitHub…",
+  'Asking for the deployment…': 'Demande du déploiement…',
+  '{n} other': '{n} autre',
+  '{n} others': '{n} autres',
+  'Changed in shipkeep.yml since you opened this page: {names}. Look at them again, then save.':
+    'Changé dans shipkeep.yml depuis que vous avez ouvert cette page : {names}. Vérifiez, puis enregistrez.',
+  'The file in the repository is not a valid configuration. Correct it first, under shipkeep.yml.':
+    "Le fichier du dépôt n'est pas une configuration valide. Corrigez-le d'abord, sous shipkeep.yml.",
+  'The configuration changed at the same moment. Save again: your changes are made on the latest version.':
+    'La configuration a changé au même moment. Enregistrez de nouveau : vos changements se font sur la dernière version.',
+  'Pull request #{number} opened. Merge it into {branch}, then press Deploy.':
+    'Pull request #{number} ouverte. Fusionnez-la dans {branch}, puis appuyez sur Déployer.',
+  'Pull request #{number} opened. Merging it into {branch} deploys the change.':
+    'Pull request #{number} ouverte. La fusionner dans {branch} déploie le changement.',
+  'Committed to {branch}. Its push deploys the change.':
+    'Commit fait sur {branch}. Son push déploie le changement.',
+  'Committed to {branch}. Press Deploy when you are ready to apply it.':
+    "Commit fait sur {branch}. Appuyez sur Déployer quand vous êtes prêt à l'appliquer.",
+  'Saved. Press Deploy when you are ready to apply it.':
+    "Enregistré. Appuyez sur Déployer quand vous êtes prêt à l'appliquer.",
+  'Committed to {branch}, and GitHub has not announced it to Shipkeep yet. Press Deploy once it has.':
+    "Commit fait sur {branch}, et GitHub ne l'a pas encore annoncé à Shipkeep. Appuyez sur Déployer ensuite.",
+  'Saved. The deployment has started.': 'Enregistré. Le déploiement a commencé.',
+  'Saved, and not deployed.': 'Enregistré, mais pas déployé.',
+  'Where do these values go, and who can read them?': 'Où vont ces valeurs, et qui peut les lire ?',
+  'the one that runs it': "celui qui l'exécute",
+  'In Shipkeep, nobody can read a secret again, not even an owner. Two others can: the administrator (root) of the server of Shipkeep or of {server}, and whoever may open a terminal in {application}.':
+    "Dans Shipkeep, personne ne peut relire un secret, même un propriétaire. Deux autres le peuvent : l'administrateur (root) du serveur de Shipkeep ou de {server}, et ceux qui ont le droit d'ouvrir un terminal dans {application}.",
+  'Your browser': 'Votre navigateur',
+  'Sends the value over HTTPS. It never comes back here.':
+    'Envoie la valeur en HTTPS. Elle ne revient jamais ici.',
+  'Keeps it encrypted in its database. The key is a separate file.':
+    'La garde chiffrée dans sa base. La clé est un fichier à part.',
+  'The server that runs it': "Le serveur qui l'exécute",
+  'Gets it over an encrypted connection, when the application is deployed.':
+    'La reçoit par une connexion chiffrée, au déploiement.',
+  'Container of {application}': 'Conteneur de {application}',
+  'Reads it as an environment variable. Its logs hide it, from 8 characters.':
+    "La lit comme une variable d'environnement. Ses logs la masquent, à partir de 8 caractères.",
 };
 
 /** The texts that name the usual port which answers in place of `run.port`, one set for each. */
