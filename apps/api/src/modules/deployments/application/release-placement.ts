@@ -7,6 +7,7 @@ import {
   type PlacementRejection,
   type PlacementRequest,
   placeReplicas,
+  type Resources,
   type SchedulableNode,
 } from '@shipkeep/domain';
 
@@ -31,7 +32,7 @@ import type { WorkloadNetworks } from './workload-networks';
 
 /** What decides where an application runs, beside the servers themselves. */
 export interface PlacementSources {
-  readonly networks: WorkloadNetworks;
+  readonly networks: Pick<WorkloadNetworks, 'choose' | 'routes'>;
   readonly volumes: Pick<ApplicationVolumes, 'of'>;
   readonly databases: ReferencedDatabases;
 }
@@ -42,14 +43,42 @@ export interface Servers {
   readonly now: Date;
   /** Since when the control plane has listened to their agents (observedStatus). */
   readonly listeningSince?: Date | undefined;
+  /** What is placed in thought before this release, and recorded nowhere. */
+  readonly before?: PlacedBefore;
+}
+
+/** Releases placed in thought one after the other: each leaves less room to the next. */
+export class PlacedBefore {
+  private readonly replicas: { readonly nodeId: string; readonly resources: Resources }[] = [];
+  /** The private addresses they take, by server id. */
+  readonly addresses = new Map<string, number>();
+
+  add({ nodes, resources, networks }: Extract<ReleasePlacement, { nodes: unknown }>): void {
+    for (const { id: nodeId } of nodes) {
+      this.replicas.push({ nodeId, resources });
+      if (networks.get(nodeId)?.kind === 'routed')
+        this.addresses.set(nodeId, (this.addresses.get(nodeId) ?? 0) + 1);
+    }
+  }
+
+  beside(load: ReadonlyMap<string, NodeLoad>): ReadonlyMap<string, NodeLoad> {
+    const loads = new Map(load);
+    for (const { nodeId, resources } of this.replicas) {
+      const held = loads.get(nodeId) ?? { cpuMillis: 0, memoryBytes: 0, applications: [] };
+      loads.set(nodeId, {
+        ...held,
+        cpuMillis: held.cpuMillis + resources.cpuMillis,
+        memoryBytes: held.memoryBytes + resources.memoryBytes,
+      });
+    }
+    return loads;
+  }
 }
 
 /** A database that is about to move, as it will be. */
 export interface MovedDatabase {
   readonly database: ReferencedDatabase;
   readonly routed: boolean;
-  /** The private addresses that the applications which follow it first take, by server id. */
-  readonly addresses: ReadonlyMap<string, number>;
 }
 
 /** A server for each replica, or why there is none. */
@@ -73,22 +102,22 @@ export type ReleasePlacement = {
 
 /**
  * Where the replicas of a release go (SPEC 6): for its deployment, and to tell beforehand whether
- * an application can follow a database that is about to move. In the caller's transaction, which
- * holds the placement lock.
+ * an application can follow a database that is about to move, or where it would go without a server.
+ * In the caller's transaction, which holds the placement lock when it then places the release.
  */
 export async function placeRelease(
   { networks: workloads, volumes, databases: stored }: PlacementSources,
   application: Omit<PipelineApplication, 'name' | 'repository'>,
   config: ShipkeepConfig,
   replicas: number,
-  { nodes, load, now, listeningSince }: Servers,
+  { nodes, load, now, listeningSince, before }: Servers,
   moved?: MovedDatabase,
 ): Promise<ReleasePlacement> {
   // Where the environment's replicas run on its routed network, each takes one of its
   // addresses there, and a server that cannot serve that network takes none (ADR 0034).
   const networks = withAddressesTaken(
     await workloads.choose(application, nodes),
-    moved?.addresses ?? new Map(),
+    before?.addresses ?? new Map(),
   );
   const byName = new Map(nodes.map((node) => [node.name, node]));
   // Without the private network, the databases it refers to decide the server; with it, a server
@@ -104,7 +133,8 @@ export async function placeRelease(
     database === moved?.database ? moved.routed : routes.has(database.allocationId);
   // The data decides the server: only the one that stores every volume there is.
   const named = namedVolumes(config, await volumes.of(application.id));
-  const scheduler = schedulableNodes([...nodes], load, now, listeningSince).map((schedulable) => {
+  const loads = before?.beside(load) ?? load;
+  const scheduler = schedulableNodes([...nodes], loads, now, listeningSince).map((schedulable) => {
     const node = byName.get(schedulable.name);
     if (!node) return schedulable;
     const network = networks.get(node.id);

@@ -163,7 +163,20 @@ describe('pipeline store', () => {
       s.place(organizationId, workerId, workerRelease, [replica('sk-worker-r1-0')], now),
     );
     const networks = (application: string) =>
-      tenant((s) => s.environmentNetworks(organizationId, fixture.environmentId, application));
+      tenant(async (s) => {
+        const { environmentId } = fixture;
+        const own = await s.environmentNetworks(organizationId, environmentId, application);
+        // Read once for every application, it says the same of each.
+        const reading = await s.placements(organizationId, environmentId);
+        expect(reading.networks(application)).toEqual(own);
+        for (const replacing of [
+          undefined,
+          { applicationId: application, releaseId: '' },
+          { applicationId: application, releaseId: '', recreate: true },
+        ])
+          expect(reading.load(replacing)).toEqual(await s.load(organizationId, replacing));
+        return own;
+      });
 
     // The worker runs there on its plain network: billing-api would be cut off from it.
     expect(await networks(applicationId)).toEqual(

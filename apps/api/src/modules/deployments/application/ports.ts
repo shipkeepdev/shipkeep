@@ -161,6 +161,18 @@ export interface ReferencedDatabases {
   ): Promise<ReadonlyMap<string, Secret>>;
 }
 
+/** Read once, and answered for each application in turn. */
+export interface PlacementReading {
+  /** As `PipelineStore.load`, but that the last servers of a stopped application are not marked. */
+  load(
+    replacing?: ReplacingRelease,
+    /** Applications placed in thought before it: what is stored of them has been replaced. */
+    replaced?: ReadonlySet<string>,
+  ): Map<string, NodeLoad>;
+  /** As `PipelineStore.environmentNetworks`. */
+  networks(applicationId: string): Map<string, EnvironmentOnServer>;
+}
+
 export const PIPELINE_STORE = Symbol('PipelineStore');
 /** What the pipeline worker reads and writes; every method runs inside `runTenant`. */
 export interface PipelineStore {
@@ -217,6 +229,8 @@ export interface PipelineStore {
    * is stopped, the nodes that served it last are marked.
    */
   load(organizationId: string, replacing?: ReplacingRelease): Promise<Map<string, NodeLoad>>;
+  /** The same and `environmentNetworks`, for many applications of an environment. */
+  placements(organizationId: string, environmentId: string): Promise<PlacementReading>;
   application(applicationId: string): Promise<PipelineApplication | undefined>;
 }
 

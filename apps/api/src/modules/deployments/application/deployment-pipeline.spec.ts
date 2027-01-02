@@ -307,6 +307,7 @@ function world(
       ),
     zone: () => Promise.resolve('zone' in options ? options.zone : 'prod.shop.internal'),
     environmentNetworks: () => Promise.resolve(new Map(options.environment ?? [])),
+    placements: () => Promise.reject(new Error('A deployment places one application.')),
     // Like the store: every placed replica of the organization, from one read.
     load: (_org, replacing) => {
       calls.push('load');

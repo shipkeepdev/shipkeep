@@ -10,6 +10,7 @@ import { ENVIRONMENT_SUBNETS } from '../../fleet/domain/wireguard';
 import type {
   PipelineApplication,
   PipelineStore,
+  PlacementReading,
   RoutedAddress,
   StoredAllocation,
 } from '../application/ports';
@@ -262,8 +263,21 @@ export class PrismaPipelineStore implements PipelineStore {
     environmentId: string,
     applicationId: string,
   ): Promise<Map<string, EnvironmentOnServer>> {
+    return (await this.networksIn(organizationId, environmentId))(applicationId);
+  }
+
+  async placements(organizationId: string, environmentId: string): Promise<PlacementReading> {
+    const networks = await this.networksIn(organizationId, environmentId);
+    return { networks, load: (await this.reservations(organizationId)).load };
+  }
+
+  /** How the environment stands on each server for one of its applications, from one reading. */
+  private async networksIn(
+    organizationId: string,
+    environmentId: string,
+  ): Promise<(applicationId: string) => Map<string, EnvironmentOnServer>> {
     const client = this.database.client;
-    const [held, taken, neighbours] = await Promise.all([
+    const [held, taken, placed] = await Promise.all([
       client.environmentSubnet.findMany({
         where: { organizationId, environmentId, releasedVersion: null },
         select: { nodeId: true, subnetIndex: true },
@@ -274,17 +288,14 @@ export class PrismaPipelineStore implements PipelineStore {
         where: { organizationId },
         _count: { _all: true },
       }),
-      // Its other applications' replicas, and its databases.
+      // Its applications' replicas, and its databases.
       client.allocation.findMany({
         where: {
           organizationId,
           state: 'placed',
-          OR: [
-            { applicationId: { not: applicationId }, application: { environmentId } },
-            { database: { environmentId } },
-          ],
+          OR: [{ application: { environmentId } }, { database: { environmentId } }],
         },
-        select: { id: true, nodeId: true },
+        select: { id: true, nodeId: true, applicationId: true },
       }),
     ]);
     const [hosts, routed] = await Promise.all([
@@ -298,21 +309,19 @@ export class PrismaPipelineStore implements PipelineStore {
             },
             _count: { _all: true },
           }),
-      neighbours.length === 0
+      placed.length === 0
         ? Promise.resolve([])
         : client.containerAddress.findMany({
             where: {
               organizationId,
               releasedVersion: null,
-              allocationId: { in: neighbours.map((row) => row.id) },
+              allocationId: { in: placed.map((row) => row.id) },
             },
             select: { allocationId: true },
           }),
     ]);
     const withAddress = new Set(routed.map((row) => row.allocationId));
-    const plain = new Set(
-      neighbours.filter((row) => !withAddress.has(row.id)).map((row) => row.nodeId),
-    );
+    const onPlain = placed.filter((row) => !withAddress.has(row.id));
     const used = new Map(
       hosts.map((row) => [`${row.nodeId}:${String(row.subnetIndex)}`, row._count._all]),
     );
@@ -320,22 +329,28 @@ export class PrismaPipelineStore implements PipelineStore {
     const full = new Set(
       taken.filter((row) => row._count._all >= ENVIRONMENT_SUBNETS).map((row) => row.nodeId),
     );
-    const nodeIds = new Set([...subnets.keys(), ...plain, ...full]);
-    return new Map(
-      [...nodeIds].map((nodeId) => {
-        const index = subnets.get(nodeId);
-        return [
-          nodeId,
-          {
-            ...(index === undefined
-              ? {}
-              : { subnet: { index, usedHosts: used.get(`${nodeId}:${String(index)}`) ?? 0 } }),
-            plainNeighbour: plain.has(nodeId),
-            subnetLeft: !full.has(nodeId),
-          },
-        ];
-      }),
-    );
+    return (applicationId) => {
+      // Its own replicas are never its neighbours.
+      const plain = new Set(
+        onPlain.filter((row) => row.applicationId !== applicationId).map((row) => row.nodeId),
+      );
+      const nodeIds = new Set([...subnets.keys(), ...plain, ...full]);
+      return new Map(
+        [...nodeIds].map((nodeId) => {
+          const index = subnets.get(nodeId);
+          return [
+            nodeId,
+            {
+              ...(index === undefined
+                ? {}
+                : { subnet: { index, usedHosts: used.get(`${nodeId}:${String(index)}`) ?? 0 } }),
+              plainNeighbour: plain.has(nodeId),
+              subnetLeft: !full.has(nodeId),
+            },
+          ];
+        }),
+      );
+    };
   }
 
   async application(applicationId: string): Promise<PipelineApplication | undefined> {
@@ -372,6 +387,17 @@ export class PrismaPipelineStore implements PipelineStore {
   }
 
   async load(organizationId: string, replacing?: ReplacingRelease): Promise<Map<string, NodeLoad>> {
+    const { running, load } = await this.reservations(organizationId);
+    return replacing && !running.has(replacing.applicationId)
+      ? withLastServers(load(replacing), await this.lastServers(replacing.applicationId))
+      : load(replacing);
+  }
+
+  /** What is reserved on each server, and the applications that have a replica somewhere. */
+  private async reservations(organizationId: string): Promise<{
+    readonly running: ReadonlySet<string | null>;
+    readonly load: PlacementReading['load'];
+  }> {
     // One query, so the replaced replicas and the load come from the same snapshot.
     const rows = await this.database.client.allocation.findMany({
       // A database's container beside another one, or on its way out, takes its room too.
@@ -407,46 +433,46 @@ export class PrismaPipelineStore implements PipelineStore {
         detachedAt: true,
       },
     });
-    const unrecorded = unrecordedVolumes(
-      rows.map(({ nodeId, applicationId, release }) => ({
+    const replicas = rows.map(({ release, ...row }) => ({
+      ...row,
+      memoryBytes: Number(row.memoryBytes),
+      config: release ? (release.config as unknown as ShipkeepConfig) : null,
+    }));
+    const reserved = [
+      ...replicas,
+      ...tests.map(({ nodeId, cpuMillis, memoryBytes }) => ({
         nodeId,
-        applicationId,
-        config: release ? (release.config as unknown as ShipkeepConfig) : null,
+        cpuMillis,
+        memoryBytes: Number(memoryBytes),
+        applicationId: null,
+        releaseId: null,
       })),
-      volumes,
-      replacing?.applicationId,
-    );
-    const stopped =
-      replacing !== undefined &&
-      !rows.some(({ applicationId }) => applicationId === replacing.applicationId);
-    return withVolumes(
-      withLastServers(
-        nodeLoads(
-          [
-            ...rows,
-            ...tests.map((test) => ({ ...test, applicationId: null, releaseId: null })),
-          ].map((row) => ({ ...row, memoryBytes: Number(row.memoryBytes) })),
-          replacing,
-        ),
-        stopped ? await this.lastServers(replacing.applicationId) : [],
-      ),
-      [
-        ...volumes.map(({ id, sizeBytes, usedBytes, ...volume }) => ({
-          ...volume,
-          filling: filling.has(id),
-          sizeBytes: Number(sizeBytes),
-          usedBytes: usedBytes === null ? null : Number(usedBytes),
-        })),
-        ...unrecorded,
-        ...tests.map(({ nodeId, diskBytes }) => ({
-          nodeId,
-          sizeBytes: Number(diskBytes),
-          usedBytes: null,
-          applicationId: null,
-          detachedAt: null,
-        })),
-      ],
-    );
+    ];
+    const stored = [
+      ...volumes.map(({ id, sizeBytes, usedBytes, ...volume }) => ({
+        ...volume,
+        filling: filling.has(id),
+        sizeBytes: Number(sizeBytes),
+        usedBytes: usedBytes === null ? null : Number(usedBytes),
+      })),
+      ...tests.map(({ nodeId, diskBytes }) => ({
+        nodeId,
+        sizeBytes: Number(diskBytes),
+        usedBytes: null,
+        applicationId: null,
+        detachedAt: null,
+      })),
+    ];
+    return {
+      running: new Set(rows.map(({ applicationId }) => applicationId)),
+      load: (replacing, replaced) => {
+        const left = reserved.filter(({ applicationId: id }) => id === null || !replaced?.has(id));
+        return withVolumes(nodeLoads(left, replacing), [
+          ...stored,
+          ...unrecordedVolumes(replicas, volumes, replacing?.applicationId),
+        ]);
+      },
+    };
   }
 
   /** The nodes of the release that served last: none for an application that never did. */

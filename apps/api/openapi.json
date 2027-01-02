@@ -10836,6 +10836,130 @@
         ]
       }
     },
+    "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/map": {
+      "get": {
+        "operationId": "readEnvironmentMap",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "environmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvironmentMapDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "tags": [
+          "environments"
+        ]
+      }
+    },
+    "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/map/without/{nodeId}": {
+      "get": {
+        "operationId": "readEnvironmentWithoutServer",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "environmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "nodeId",
+            "required": true,
+            "in": "path",
+            "description": "One of the `servers` of the map.",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerLossDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiToken": []
+          }
+        ],
+        "tags": [
+          "environments"
+        ]
+      }
+    },
     "/api/v1/organizations/{organizationId}/projects/{projectId}/environments/{environmentId}/applications/{applicationId}/metrics": {
       "get": {
         "operationId": "applicationMetrics",
@@ -21496,6 +21620,642 @@
         },
         "required": [
           "deletesData"
+        ]
+      },
+      "MapRepositoryDto": {
+        "type": "object",
+        "properties": {
+          "fullName": {
+            "type": "string",
+            "description": "`owner/name`, as GitHub names the repository."
+          },
+          "branch": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "fullName",
+          "branch"
+        ]
+      },
+      "MapDomainDto": {
+        "type": "object",
+        "properties": {
+          "hostname": {
+            "type": "string"
+          },
+          "automatic": {
+            "type": "boolean",
+            "description": "Given by `auto_domain`, and not listed in the configuration."
+          },
+          "https": {
+            "type": "boolean",
+            "description": "False for a test address, in plain HTTP."
+          }
+        },
+        "required": [
+          "hostname",
+          "automatic",
+          "https"
+        ]
+      },
+      "MapPlacementDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "One of `servers`."
+          },
+          "replicas": {
+            "type": "integer"
+          },
+          "running": {
+            "type": "integer",
+            "description": "How many of them are known to run."
+          }
+        },
+        "required": [
+          "id",
+          "replicas",
+          "running"
+        ]
+      },
+      "MapVolumeDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "serverId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The one of `servers` that holds its data."
+          },
+          "lastBackupAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the last successful backup that is kept ended; null when none is."
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "serverId",
+          "lastBackupAt"
+        ]
+      },
+      "MapDeploymentDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "building",
+              "built",
+              "stopping",
+              "releasing",
+              "scheduling",
+              "starting",
+              "health_checking",
+              "switching",
+              "draining",
+              "succeeded",
+              "failed",
+              "cancelled",
+              "rolled_back"
+            ]
+          },
+          "stop": {
+            "type": "boolean"
+          },
+          "maintenance": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "enter",
+              "leave",
+              null
+            ]
+          },
+          "recreate": {
+            "type": "boolean"
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "finishedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "state",
+          "stop",
+          "maintenance",
+          "recreate",
+          "startedAt",
+          "finishedAt"
+        ]
+      },
+      "MapApplicationDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "image",
+              "git"
+            ]
+          },
+          "repository": {
+            "description": "What it is built from, with source git.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MapRepositoryDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "image": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The image its configuration names; null when it is built from a repository."
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "not_deployed",
+              "stopped",
+              "maintenance",
+              "running",
+              "degraded",
+              "down",
+              "unknown"
+            ],
+            "description": "What it does now, from its replicas. `running`: some run, and none of those asked for is missing, though a server may not have looked at all of them yet; `degraded`: some run, others are missing; `down`: none runs; `unknown`: none is known to run, and a server has not looked at all of them yet; `stopped` and `maintenance`: someone asked for it; `not_deployed`: no deployment succeeded yet."
+          },
+          "release": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The number of the release that serves, null when none does."
+          },
+          "asked": {
+            "type": "integer",
+            "description": "The replicas its configuration asks for."
+          },
+          "domains": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MapDomainDto"
+            }
+          },
+          "servers": {
+            "description": "Where its replicas are.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MapPlacementDto"
+            }
+          },
+          "volumes": {
+            "description": "Those it mounts, by name.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MapVolumeDto"
+            }
+          },
+          "deployment": {
+            "description": "Its last deployment, ended or not.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MapDeploymentDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "source",
+          "repository",
+          "image",
+          "state",
+          "release",
+          "asked",
+          "domains",
+          "servers",
+          "volumes",
+          "deployment"
+        ]
+      },
+      "MapDatabaseDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "engine": {
+            "type": "string",
+            "enum": [
+              "postgresql",
+              "mysql",
+              "mariadb",
+              "redis",
+              "mongodb"
+            ]
+          },
+          "major": {
+            "type": "string"
+          },
+          "diskBytes": {
+            "type": "integer"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "creating",
+              "restoring",
+              "starting",
+              "restarting",
+              "stopping",
+              "updating",
+              "resizing",
+              "rotating",
+              "switching",
+              "deleting",
+              "running",
+              "stopped",
+              "failed"
+            ],
+            "description": "creating, restoring, starting, restarting, stopping, updating, resizing, rotating, switching and deleting are under way; a new database is restoring until it holds all of its backup; one that is switching moves to the data a restore in place brought beside it; the database keeps running while it rotates. After failed, start tries again."
+          },
+          "server": {
+            "$ref": "#/components/schemas/DatabaseServerDto"
+          },
+          "container": {
+            "$ref": "#/components/schemas/DatabaseContainerDto"
+          },
+          "volume": {
+            "$ref": "#/components/schemas/DatabaseVolumeDto"
+          },
+          "backup": {
+            "$ref": "#/components/schemas/DatabaseBackupsDto"
+          },
+          "restore": {
+            "description": "The last restore of the database, null when none was ever asked.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DatabaseRestoreDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "engine",
+          "major",
+          "diskBytes",
+          "state",
+          "server",
+          "container",
+          "volume",
+          "backup",
+          "restore",
+          "updatedAt"
+        ]
+      },
+      "MapServerDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "enrolling",
+              "ready",
+              "suspect",
+              "down",
+              "draining",
+              "removed"
+            ],
+            "description": "`down`: it does not answer, and what it last said of its containers is not now."
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "status"
+        ]
+      },
+      "MapLinkDto": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The application that names the other."
+          },
+          "to": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The application or the database it names."
+          },
+          "variables": {
+            "description": "The variables that name it. Their values are never given.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "variables"
+        ]
+      },
+      "EnvironmentMapDto": {
+        "type": "object",
+        "properties": {
+          "applications": {
+            "description": "By name, at most 200.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MapApplicationDto"
+            }
+          },
+          "databases": {
+            "description": "By name, at most 200.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MapDatabaseDto"
+            }
+          },
+          "servers": {
+            "description": "Those that hold one of them, or a volume that one mounts.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MapServerDto"
+            }
+          },
+          "links": {
+            "description": "A database in `databases`, or a variable whose value names another service of the environment, by a domain or by its name on the private network. Says that one names the other, not that requests go that way.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MapLinkDto"
+            }
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "True when there are more applications, databases or volumes than listed."
+          }
+        },
+        "required": [
+          "applications",
+          "databases",
+          "servers",
+          "links",
+          "truncated"
+        ]
+      },
+      "NextServerDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "replicas": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "replicas"
+        ]
+      },
+      "ApplicationWithoutServerDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "not_deployed",
+              "stopped",
+              "maintenance",
+              "running",
+              "degraded",
+              "down",
+              "unknown"
+            ],
+            "description": "What it would do, from the replicas it has on other servers. One that refers to a lost database may still be `running`, without it."
+          },
+          "running": {
+            "type": "integer",
+            "description": "The replicas that would still run."
+          },
+          "databases": {
+            "description": "The lost databases its configuration refers to.",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "volumes": {
+            "description": "The lost volumes it mounts.",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "recovery": {
+            "type": "string",
+            "enum": [
+              "redeploy",
+              "restore",
+              "refused"
+            ],
+            "description": "`redeploy`: a deployment would put all its replicas on `servers`; `restore`: its data has to come back from a backup first; `refused`: no other server takes it, for the reason in `refusal`. Shipkeep does none of it by itself."
+          },
+          "servers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NextServerDto"
+            }
+          },
+          "refusal": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "state",
+          "running",
+          "databases",
+          "volumes",
+          "recovery",
+          "servers",
+          "refusal"
+        ]
+      },
+      "LostDatabaseDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "lastBackupAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the last successful backup that is kept ended: what came after is lost. Null when none is kept: everything is lost."
+          }
+        },
+        "required": [
+          "id",
+          "lastBackupAt"
+        ]
+      },
+      "LostVolumeDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "applicationId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Null once its application is deleted."
+          },
+          "lastBackupAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the last successful backup that is kept ended: what came after is lost. Null when none is kept: everything is lost."
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "applicationId",
+          "lastBackupAt"
+        ]
+      },
+      "ServerLossDto": {
+        "type": "object",
+        "properties": {
+          "server": {
+            "$ref": "#/components/schemas/MapServerDto"
+          },
+          "applications": {
+            "description": "Those that run and have a replica, a volume or a database there, by name. The others would notice nothing by themselves.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ApplicationWithoutServerDto"
+            }
+          },
+          "databases": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LostDatabaseDto"
+            }
+          },
+          "volumes": {
+            "description": "Those of applications, the ones that nothing mounts any more included.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LostVolumeDto"
+            }
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "True when the environment has more than its map shows: the rest is not counted."
+          }
+        },
+        "required": [
+          "server",
+          "applications",
+          "databases",
+          "volumes",
+          "truncated"
         ]
       },
       "MetricPointDto": {
