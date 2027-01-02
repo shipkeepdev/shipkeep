@@ -52,6 +52,8 @@ export interface Tab {
           (click)="select(tab.id)"
           (keydown.arrowright)="move($event, 1)"
           (keydown.arrowleft)="move($event, -1)"
+          (keydown.home)="jump($event, 'first')"
+          (keydown.end)="jump($event, 'last')"
         >
           @if (tab.icon) {
             <sk-icon [name]="tab.icon" />
@@ -96,10 +98,22 @@ export class Tabs {
   protected move(event: Event, step: number): void {
     const tabs = this.tabs();
     const index = tabs.findIndex((tab) => tab.id === this.active());
-    const next = tabs.at((index + step + tabs.length) % tabs.length);
+    this.focusOn(tabs.at((index + step + tabs.length) % tabs.length), event);
+  }
+
+  /** Home and End, which the browser would otherwise use to scroll the page. */
+  protected jump(event: Event, edge: 'first' | 'last'): void {
+    const tabs = this.tabs();
+    const next = edge === 'first' ? tabs.at(0) : tabs.at(-1);
     if (!next) return;
-    this.select(next.id);
+    if (event.cancelable) event.preventDefault();
+    this.focusOn(next, event);
+  }
+
+  private focusOn(tab: Tab | undefined, event: Event): void {
+    if (!tab) return;
+    this.select(tab.id);
     const list = (event.target as HTMLElement).parentElement;
-    list?.querySelector<HTMLElement>(`#tab-${next.id}`)?.focus();
+    list?.querySelector<HTMLElement>(`#tab-${tab.id}`)?.focus();
   }
 }

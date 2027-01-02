@@ -12,6 +12,7 @@ class Host {
   readonly tabs: readonly Tab[] = [
     { id: 'one', label: 'One' },
     { id: 'two', label: 'Two' },
+    { id: 'three', label: 'Three' },
   ];
   readonly active = signal('one');
 }
@@ -40,10 +41,37 @@ describe('tabs', () => {
     const { fixture, tab } = setup();
     tab('one')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
     fixture.detectChanges();
-    expect(fixture.componentInstance.active()).toBe('two');
-    tab('two')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    expect(fixture.componentInstance.active()).toBe('three');
+    tab('three')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
     fixture.detectChanges();
     expect(fixture.componentInstance.active()).toBe('one');
+  });
+
+  it('jumps to the first and last tab with Home and End', () => {
+    const { fixture, tab } = setup();
+    tab('two')?.click();
+    fixture.detectChanges();
+
+    const home = new KeyboardEvent('keydown', { key: 'Home', bubbles: true, cancelable: true });
+    tab('two')?.dispatchEvent(home);
+    fixture.detectChanges();
+    expect(fixture.componentInstance.active()).toBe('one');
+    expect(tab('one')?.getAttribute('aria-selected')).toBe('true');
+    expect(tab('one')?.getAttribute('tabindex')).toBe('0');
+    expect(tab('two')?.getAttribute('aria-selected')).toBe('false');
+    expect(tab('two')?.getAttribute('tabindex')).toBe('-1');
+    expect(document.activeElement).toBe(tab('one'));
+    // the page would scroll on Home without this
+    expect(home.defaultPrevented).toBe(true);
+
+    const end = new KeyboardEvent('keydown', { key: 'End', bubbles: true, cancelable: true });
+    tab('one')?.dispatchEvent(end);
+    fixture.detectChanges();
+    expect(fixture.componentInstance.active()).toBe('three');
+    expect(tab('three')?.getAttribute('aria-selected')).toBe('true');
+    expect(tab('three')?.getAttribute('tabindex')).toBe('0');
+    expect(document.activeElement).toBe(tab('three'));
+    expect(end.defaultPrevented).toBe(true);
   });
 
   it('scrolls a narrow bar so that the active tab shows', async () => {
