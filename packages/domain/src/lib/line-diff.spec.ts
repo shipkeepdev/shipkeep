@@ -89,6 +89,33 @@ describe('the lines of a change', () => {
     expect(diff.filter((line) => line.kind === 'added')).toHaveLength(3000);
   });
 
+  it('aligns an interior line at 250,000 cells and falls back above that limit', () => {
+    const marker = 'shared-interior-marker';
+    const beforeLines = Array.from({ length: 500 }, (_, index) =>
+      index === 250 ? marker : `before-${String(index)}`,
+    );
+    const afterLines = Array.from({ length: 500 }, (_, index) =>
+      index === 250 ? marker : `after-${String(index)}`,
+    );
+
+    const aligned = lineDiff(beforeLines.join('\n'), afterLines.join('\n'));
+    expect(aligned.filter((line) => line.kind === 'same')).toEqual([
+      { kind: 'same', text: marker },
+    ]);
+    expect(aligned.filter((line) => line.kind === 'removed')).toHaveLength(499);
+    expect(aligned.filter((line) => line.kind === 'added')).toHaveLength(499);
+    expect(
+      aligned.some(
+        (line) => (line.kind === 'removed' || line.kind === 'added') && line.text === marker,
+      ),
+    ).toBe(false);
+
+    const fallback = lineDiff(beforeLines.join('\n'), [...afterLines, 'after-500'].join('\n'));
+    expect(fallback.filter((line) => line.kind === 'same')).toEqual([]);
+    expect(fallback.filter((line) => line.kind === 'removed')).toHaveLength(500);
+    expect(fallback.filter((line) => line.kind === 'added')).toHaveLength(501);
+  });
+
   it('CRLF and LF produce no changes for identical content', () => {
     expect(lineDiff('a\r\nb\r\n', 'a\nb\n')).toEqual([]);
     expect(lineDiff('a\r\nb', 'a\nb')).toEqual([]);
