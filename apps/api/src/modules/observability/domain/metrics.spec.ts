@@ -235,6 +235,37 @@ describe('queries', () => {
     },
   );
 
+  it('name a full batch of environments in order, and refuse one more', () => {
+    // A chart names at most 100 environments, so the batch boundary is what one query may hold.
+    // The suffixes are scrambled (37 is coprime with 100, so each index gives another), so a builder
+    // that sorted them would fail the order below rather than pass it by accident.
+    const environments = Array.from(
+      { length: 100 },
+      (_, index) => `0190f5a8-7b1c-7e2d-8f3a-${String((index * 37) % 100).padStart(12, '0')}`,
+    );
+    expect(new Set(environments).size).toBe(100);
+    const selector = `environment_id=~"${environments.join('|')}"`;
+    const where = `{organization_id="${ORG}",${selector}}`;
+
+    expect(organizationQueries(ORG, environments, '24h')).toEqual({
+      requests: `sum by (status) (rate(shipkeep_route_responses_total${where}[300s]))`,
+      duration: `sum(rate(shipkeep_route_duration_seconds_total${where}[300s])) / sum(rate(shipkeep_route_responses_total${where}[300s]))`,
+    });
+    // The duration is a ratio of two rates, so the whole selector is written twice, unchanged.
+    expect(organizationQueries(ORG, environments, '24h').duration.split(selector)).toHaveLength(3);
+
+    expect(organizationTotals(ORG, environments, '24h')).toEqual({
+      requests: `sum(increase(shipkeep_route_responses_total${where}[86400s]))`,
+      seconds: `sum(increase(shipkeep_route_duration_seconds_total${where}[86400s]))`,
+    });
+
+    // Both builders stop at the same place: one more environment than a batch is refused.
+    const tooMany = [...environments, '0190f5a8-7b1c-7e2d-8f3a-ffffffffffff'];
+    expect(tooMany).toHaveLength(101);
+    expect(() => organizationQueries(ORG, tooMany, '24h')).toThrow();
+    expect(() => organizationTotals(ORG, tooMany, '24h')).toThrow();
+  });
+
   it('refuse to build a query from anything but an identifier', () => {
     expect(() => applicationQueries(ORG, 'x"} or vector(1) #', '1h')).toThrow();
     expect(() => nodeQueries('*', NODE, '1h')).toThrow();
