@@ -323,6 +323,72 @@ describe('backups of volumes in Chromium', () => {
     }
   });
 
+  // ADR 0045: the same services in three views, and a simulation that stops nothing.
+  it('shows an environment on a map, and what would go with its server, from the keyboard', async () => {
+    const context = await fixture.newContext();
+    const page = await context.newPage();
+    try {
+      await createAccount(page, fixture.messages, 'reads-the-map@example.com');
+      const { organizationId, projectId, environmentId, applicationId } = await application(
+        page,
+        'atelier-map',
+      );
+      const home = `/orgs/${organizationId}/projects/${projectId}/environments/${environmentId}`;
+      const enter = async (name: string | RegExp) => {
+        await page.getByRole('button', { name, exact: true }).first().focus();
+        await page.keyboard.press('Enter');
+      };
+      await page.goto(home);
+      const map = page.locator('sk-map-canvas');
+      await map.getByText('files.example.com').waitFor();
+      await readable(page);
+
+      // Picked by its name, moved with an arrow, and still there after a reload.
+      await enter('files');
+      const panel = page.locator('sk-service-panel');
+      await panel.getByText('uploads').waitFor();
+      await accessible(page);
+      const card = map.locator('sk-service-card');
+      const top = async () => /top: (\d+)px/.exec((await card.getAttribute('style')) ?? '')?.[1];
+      const before = await top();
+      expect(before).toBeDefined();
+      await enter('Move');
+      await enter('Move down');
+      await expect.poll(top).not.toBe(before);
+      const after = await top();
+      await page.keyboard.press('Escape');
+      await panel.waitFor({ state: 'detached' });
+      await page.reload();
+      await map.getByText('files.example.com').waitFor();
+      expect(await top()).toBe(after);
+      await enter('Tidy up');
+      await expect.poll(top).toBe(before);
+
+      // Without its server its address goes, and so does what nobody backed up.
+      await enter('What if a server fails?');
+      await page.getByText('1 address out of 1 no longer answers').waitFor();
+      const loss = page.locator('sk-server-loss-panel');
+      await loss.getByText('What would be lost').waitFor();
+      await readable(page);
+      for (const view of ['Cards', 'List', 'Map']) {
+        await enter(view);
+        await page.getByRole('button', { name: view, pressed: true }).waitFor();
+        await readable(page);
+      }
+      await enter('Leave the simulation');
+      await loss.waitFor({ state: 'detached' });
+
+      // On a phone its name opens its page.
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.locator('sk-map-rails').waitFor();
+      await page.getByRole('link', { name: 'files', exact: true }).first().focus();
+      await page.keyboard.press('Enter');
+      await page.waitForURL(`**${home}/applications/${applicationId}`);
+    } finally {
+      await context.close();
+    }
+  });
+
   // ADR 0038, sections 6 to 8, make no difference between a database and a volume.
   it('says everywhere how late its backups are, and offers one before its data goes', async () => {
     const context = await fixture.newContext();

@@ -74,12 +74,24 @@ Whatever runs (a server, an application, a database, a container, an open connec
 
 `Status.pulse` carries it, set where the status is decided (`dashboard/format.ts`, `data/database-view.ts`), so no screen chooses by itself. A beat is a claim: what is over (a past deployment, a backup, a step) has none and keeps its dot, and only the deployment that runs now is called live. The trace moves only on the screen and while someone is there (30 seconds without the pointer or a key, and it rests), stands still for `prefers-reduced-motion`, and is hidden from screen readers: the word says it all. In a list, `column` keeps the states lined up.
 
+## The map of an environment
+
+The Resources tab of an environment shows what it holds in three views of one answer of the API (ADR 0045, `src/app/map/`): a **map**, which opens first, **cards** by server, and a **list**. It is the one page that shows more than a list, because what links its services is read nowhere else.
+
+- The map says who visits, what runs and where the data is, from left to right. `map-layout.ts` places the cards and draws the links without measuring the page, and the same environment always gives the same map. Services that nothing links fill rows.
+- **A link says where it comes from**: a gray line is written in a configuration, green dots are requests that were measured, as wide as there are many. A red dashed line is cut, because one of its ends does not run.
+- A card is the same in every view (`service-card.ts`). On the map its name picks it, and a panel under the map says the same as the links, in words; elsewhere its name opens its page.
+- A card moves with the mouse or with the four arrows of its panel, and never covers another. The places and the view are kept in this browser alone, not in the address: they are how someone likes to look, not what they look at.
+- With less than 886 pixels of room the map is one column, each card with its addresses, and lines beside them join what is used to what uses it. Nothing moves there.
+- **"What if a server fails?"** colors the view that is open with what the control plane works out. It says that nothing is stopped as long as it lasts.
+- What no server can tell is not called online: a service whose servers do not answer is unreachable, in red, without its last figures.
+
 ## One page, one task
 
 A page holds what someone came to do or to read there, and nothing else.
 
 - **Creating something has its own page** (`servers/new`, `projects/new`, `databases/new`…), opened by a link in the head of the list and left by **Cancel**. Nothing of the list shows on it. Creating leads to the page of what was created.
-- **A list only lists**: what each one is, its state, and a link to its page. No form, no panel about one of them, no chart.
+- **A list only lists**: what each one is, its state, and a link to its page. No form, no panel about one of them, no chart. The map of an environment, above, is the exception.
 - **What concerns one thing is on its page**: its charts under **Metrics**, its removal under **Danger zone**, its backups under **Backups**.
 - **Something is shown in one place.** No section, card or button only sends to another page of the menu, and what belongs to the account stays on the profile.
 - What is over (deleted databases) or rarely needed (identifiers for the CLI) goes in a tab, never under the content of every tab.

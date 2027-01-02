@@ -44,6 +44,17 @@ describe('I18n.count', () => {
   });
 });
 
+describe('a list of names in a text', () => {
+  it('ends as each language ends one', () => {
+    const i18n = TestBed.inject(I18n);
+    const text = (names: string[]) => i18n.t('on {names}', { names: { names } });
+    i18n.use('en');
+    expect([text(['a']), text(['a', 'b'])]).toEqual(['on a', 'on a and b']);
+    i18n.use('fr');
+    expect(text(['a', 'b', 'c'])).toBe('on a, b et c');
+  });
+});
+
 describe('I18n.size', () => {
   it('writes an amount of bytes in the interface language, alone or in a text', () => {
     const i18n = TestBed.inject(I18n);

@@ -19,8 +19,9 @@ const FRENCH: ReadonlyMap<string, string> = new Map(
   ]),
 );
 
-/** A value in a text. An amount of bytes is written as a size, in the interface language. */
-export type TextValue = string | number | { readonly bytes: number };
+/** A value in a text. Bytes are written as a size and names as a list, in the interface language. */
+export type TextValue =
+  string | number | { readonly bytes: number } | { readonly names: readonly string[] };
 export type TextValues = Readonly<Record<string, TextValue>>;
 
 function stored(): Language | null {
@@ -64,8 +65,14 @@ export class I18n {
     return template.replace(/\{(\w+)\}/g, (match, name: string) => {
       if (!(name in values)) return match;
       const value = values[name];
-      return typeof value === 'object' ? this.size(value.bytes) : String(value);
+      if (typeof value !== 'object') return String(value);
+      return 'bytes' in value ? this.size(value.bytes) : this.list(value.names);
     });
+  }
+
+  /** "a, b, and c" in English, "a, b et c" in French. */
+  private list(names: readonly string[]): string {
+    return new Intl.ListFormat(this.language(), { type: 'conjunction' }).format(names);
   }
 
   /** A size, with one decimal below 10 GiB: "4.2 GiB" in English, "4,2 Gio" in French. */

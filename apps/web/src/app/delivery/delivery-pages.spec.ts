@@ -10,6 +10,8 @@ import { RouterTestingHarness } from '@angular/router/testing';
 import { appRoutes } from '../app.routes';
 import { IDENTITY_FETCH } from '../identity/identity-api';
 
+import { mapApplication, shop } from '../map/map.spec-helpers';
+
 import { EVENT_SOURCE } from './live-events';
 import { DEFAULT_VOLUME } from './volume-view.spec-helpers';
 
@@ -846,22 +848,20 @@ describe('delivery screens', () => {
     it('lists a stopped application as stopped, never as live', async () => {
       routes = {
         [`GET ${BASE}`]: () => json(environment),
-        [`GET ${BASE}/applications`]: () => json({ items: [application] }),
-        [`GET ${BASE}/applications/${APP}/deployments`]: () =>
+        [`GET ${BASE}/map`]: () =>
           json({
-            items: [
-              { ...deployment('succeeded'), id: 'd-stop', releaseId: 'r-new', stop: true },
-              { ...deployment('succeeded'), id: 'd-new', releaseId: 'r-new', stop: false },
-            ],
+            ...shop(),
+            applications: [mapApplication('billing-api', { state: 'stopped', servers: [] })],
+            databases: [],
+            links: [],
           }),
       };
       await harness.navigateByUrl(`/orgs/${ORG}/projects/${PROJECT}/environments/${ENV}`);
       await settle();
-      const row = Array.from(element().querySelectorAll('.grid-table')).find((r) =>
-        r.textContent.includes('billing-api'),
-      );
-      expect(row?.textContent).toContain('stopped');
-      expect(row?.textContent).not.toContain('live');
+      const card = element().querySelector('sk-service-card');
+      expect(card?.textContent).toContain('billing-api');
+      expect(card?.textContent).toContain('stopped');
+      expect(card?.textContent).not.toContain('live');
     });
 
     it('lets a stop be asked again after the server refused the first one', async () => {
@@ -1371,16 +1371,13 @@ describe('delivery screens', () => {
   });
 
   it('validates shipkeep.yml in the browser before creating an application', async () => {
-    let applications: unknown[] = [];
     routes = {
       [`GET ${BASE}`]: () => json(environment),
-      [`GET ${BASE}/applications`]: () => json({ items: applications }),
+      [`GET ${BASE}/map`]: () =>
+        json({ applications: [], databases: [], servers: [], links: [], truncated: false }),
       [`GET ${BASE}/volumes`]: () => json({ items: [], truncated: false }),
       [`GET ${BASE}/secrets`]: () => json({ items: [] }),
-      [`POST ${BASE}/applications`]: () => {
-        applications = [application];
-        return json(application, 201);
-      },
+      [`POST ${BASE}/applications`]: () => json(application, 201),
       [`POST ${BASE}/applications/${APP}/deployments`]: () =>
         json({ release: {}, deployment: deployment('queued') }, 201),
       [`GET ${BASE}/applications/${APP}`]: () => json(application),
@@ -1391,8 +1388,8 @@ describe('delivery screens', () => {
     };
     await harness.navigateByUrl(`/orgs/${ORG}/projects/${PROJECT}/environments/${ENV}`);
     await settle();
-    // The Resources tab lists; creating is the New resource page's form, opened alone.
-    expect(element().textContent).toContain('No application yet.');
+    // The Resources tab shows; creating is the New resource page's form, opened alone.
+    expect(element().textContent).toContain('Nothing runs here yet.');
     expect(element().querySelector('#application-config')).toBeNull();
     await harness.navigateByUrl(`/orgs/${ORG}/projects/${PROJECT}/environments/${ENV}?create=file`);
     await settle();

@@ -25,6 +25,8 @@ const project = {
   gitWriteMode: 'commit',
   ...stamp,
 };
+/** The map of an environment that holds nothing. */
+const NOTHING = { applications: [], databases: [], servers: [], links: [], truncated: false };
 
 type Handler = (request: Request) => Response | Promise<Response>;
 const json = (body: unknown, status = 200) =>
@@ -215,6 +217,7 @@ describe('workspace pages', () => {
         return json({ items: [], nextCursor: null });
       if (request.method === 'POST') return json(environment, 201);
       if (path.endsWith('/environments/e1')) return json(environment);
+      if (path.endsWith('/map')) return json(NOTHING);
       return path.endsWith(`/projects/${PROJECT}`)
         ? json(project)
         : path === `/api/v1/organizations/${ORG}`
@@ -278,6 +281,7 @@ describe('workspace pages', () => {
       }
       if (/\/(members|nodes|audit-events|applications|secrets|bindings)$/.test(path))
         return json({ items: [], nextCursor: null });
+      if (path.endsWith('/map')) return json(NOTHING);
       return json(project);
     };
     await harness.navigateByUrl(`/orgs/${ORG}/projects/${PROJECT}/environments/${ENV}`);
