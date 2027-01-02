@@ -4420,7 +4420,7 @@ export type components = {
             readonly id: string;
             /**
              * Format: date-time
-             * @description What came after is lost; everything is when null, as no backup ever succeeded.
+             * @description When the last successful backup that is kept ended: what came after is lost. Null when none is kept: everything is lost.
              */
             readonly lastBackupAt: string | null;
         };
@@ -4434,7 +4434,7 @@ export type components = {
             readonly id: string;
             /**
              * Format: date-time
-             * @description What came after is lost; everything is when null, as no backup ever succeeded.
+             * @description When the last successful backup that is kept ended: what came after is lost. Null when none is kept: everything is lost.
              */
             readonly lastBackupAt: string | null;
             readonly name: string;
@@ -4459,7 +4459,7 @@ export type components = {
             /** @enum {string} */
             readonly source: "image" | "git";
             /**
-             * @description What it does now, from its replicas. `running`: all those asked for; `degraded`: some of them; `down`: none; `unknown`: no server has looked at them yet; `stopped` and `maintenance`: someone asked for it; `not_deployed`: no deployment succeeded yet.
+             * @description What it does now, from its replicas. `running`: some run, and none of those asked for is missing, though a server may not have looked at all of them yet; `degraded`: some run, others are missing; `down`: none runs; `unknown`: none is known to run, and a server has not looked at all of them yet; `stopped` and `maintenance`: someone asked for it; `not_deployed`: no deployment succeeded yet.
              * @enum {string}
              */
             readonly state: "not_deployed" | "stopped" | "maintenance" | "running" | "degraded" | "down" | "unknown";
@@ -4553,7 +4553,7 @@ export type components = {
             readonly id: string;
             /**
              * Format: date-time
-             * @description When its last backup that succeeded ended; null when none ever did.
+             * @description When the last successful backup that is kept ended; null when none is.
              */
             readonly lastBackupAt: string | null;
             readonly name: string;

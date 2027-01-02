@@ -14,6 +14,7 @@ import {
   type PlacementSources,
 } from '../../deployments/application/release-placement';
 import { WorkloadNetworks } from '../../deployments/application/workload-networks';
+import { applicationInMaintenance } from '../../deployments/domain/maintenance';
 import { strategy } from '../../deployments/domain/release';
 import { namedVolumes } from '../../deployments/domain/volumes';
 import { AccountMutationAuthority } from '../../identity/application/account-mutation-authority';
@@ -26,7 +27,8 @@ import { MAP_TRANSACTION, type MapTarget, type MapTransaction } from './ports';
 
 /**
  * What would bring an application back. `redeploy`: a deployment, which would find room on other
- * servers. `restore`: its data first, which is on the server. `refused`: no other server takes it.
+ * servers. `restore`: its data first, which is on the server. `refused`: no other server takes it,
+ * or it is in maintenance.
  */
 export const RECOVERIES = ['redeploy', 'restore', 'refused'] as const;
 
@@ -38,10 +40,11 @@ interface Recovery {
     readonly name: string;
     readonly replicas: number;
   }[];
-  /** Why no other server takes it, in the words of a deployment that fails. */
+  /** Why it is refused, in the words of a deployment that fails or that cannot start. */
   readonly refusal: string | null;
 }
 const RESTORED: Recovery = { recovery: 'restore', servers: [], refusal: null };
+const refused = (refusal: string): Recovery => ({ recovery: 'refused', servers: [], refusal });
 
 interface ApplicationWithout extends Recovery {
   readonly id: string;
@@ -187,11 +190,17 @@ export class ServerLosses {
       databases: this.databases,
     };
     const before = new PlacedBefore();
+    const replaced = new Set<string>();
     const order = [...applications].sort((a, b) => Number(a.elsewhere) - Number(b.elsewhere));
-    for (const { id, config, asked } of order) {
+    for (const { id, config, asked, serving } of order) {
+      // No deployment leaves maintenance, so it takes no room either.
+      if (serving?.maintenance === 'enter') {
+        recoveries.set(id, refused(applicationInMaintenance().message));
+        continue;
+      }
       // Its replicas on other servers make room for it, as in any deployment of it.
       const recreate = strategy(config).recreate === true;
-      const load = reading.load({ applicationId: id, releaseId: '', recreate });
+      const load = reading.load({ applicationId: id, releaseId: '', recreate }, replaced);
       const placed = await placeRelease(sources, { id, ...target }, config, asked, {
         nodes,
         load,
@@ -199,10 +208,13 @@ export class ServerLosses {
         before,
       });
       if ('failure' in placed) {
-        recoveries.set(id, { recovery: 'refused', servers: [], refusal: placed.failure });
+        recoveries.set(id, refused(placed.failure));
         continue;
       }
       before.add(placed);
+      // Its deployment ends before the next one starts: the replicas it had elsewhere are gone.
+      // Their private addresses still count, as each is kept until its server let go of it.
+      replaced.add(id);
       const servers = new Map<string, { id: string; name: string; replicas: number }>();
       for (const node of placed.nodes) {
         const on = servers.get(node.id) ?? { id: node.id, name: node.name, replicas: 0 };

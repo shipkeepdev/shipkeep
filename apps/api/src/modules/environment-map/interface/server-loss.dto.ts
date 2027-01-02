@@ -19,7 +19,8 @@ const LAST_BACKUP = {
   type: String,
   format: 'date-time',
   nullable: true,
-  description: 'What came after is lost; everything is when null, as no backup ever succeeded.',
+  description:
+    'When the last successful backup that is kept ended: what came after is lost. Null when none is kept: everything is lost.',
 } as const;
 export class LostDatabaseDto {
   @ApiProperty({ format: 'uuid' }) id!: string;

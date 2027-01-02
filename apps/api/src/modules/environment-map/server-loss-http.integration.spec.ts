@@ -22,6 +22,9 @@ interface LossBody {
   readonly truncated: boolean;
 }
 
+/** What a `shipkeep.yml` says beside its name and its image. */
+type Declares = Readonly<Record<string, unknown>> & { readonly scale?: object };
+
 const GiB = 2 ** 30;
 
 /** What an environment would lose with a server, over HTTP on a real PostgreSQL (ADR 0045). */
@@ -36,13 +39,21 @@ describe('an environment without one of its servers', () => {
   let empty: string;
   const ids: Record<string, string> = {};
 
-  const needs = (memory: string, declares: object = {}) => ({
+  const needs = (memory: string, declares: Declares = {}) => ({
     resources: { cpu: 0.1, memory },
     ...declares,
   });
   /** An application that runs with a replica on each of these servers. */
-  async function running(name: string, declares: object, nodes: readonly string[]) {
-    const declared = config(name, { ...declares, scale: { replicas: nodes.length } });
+  async function running(
+    name: string,
+    declares: Declares,
+    nodes: readonly string[],
+    reserved: { readonly memoryBytes?: number } = {},
+  ) {
+    const declared = config(name, {
+      ...declares,
+      scale: { ...declares.scale, replicas: nodes.length },
+    });
     const id = await rows.application(name, declared);
     ids[name] = id;
     await rows.deployed(
@@ -50,7 +61,7 @@ describe('an environment without one of its servers', () => {
       1,
       declared,
       { minutes: 10 },
-      nodes.map((node) => ({ node, state: 'running' })),
+      nodes.map((node) => ({ node, state: 'running', ...reserved })),
     );
     return id;
   }
@@ -219,6 +230,24 @@ describe('an environment without one of its servers', () => {
     expect(JSON.stringify(loss.applications)).not.toContain('fsn-1');
   });
 
+  it('deploys nothing that is in maintenance, and keeps no room for it', async () => {
+    const declares = needs('2Gi', { scale: { replicas: 1, placement: { nodes: ['par-1'] } } });
+    // Before the pairs by its name: it would take the room of one of them.
+    const id = await running('closed', declares, [lost]);
+    const closed = config('closed', declares);
+    await rows.deployed(id, 2, closed, { minutes: 1, plan_maintenance: 'enter' }, [
+      { node: lost, state: 'running' },
+    ]);
+    const loss = await ask();
+    expect(named(loss, 'closed')).toMatchObject({
+      state: 'maintenance',
+      recovery: 'refused',
+      servers: [],
+      refusal: 'The application is in maintenance: leave maintenance before deploying it.',
+    });
+    expect(named(loss, 'pair-a')).toMatchObject({ recovery: 'redeploy' });
+  });
+
   it('shows the same volumes on the map, and the servers that hold them', async () => {
     const { body } = await fixture.get(`${fixture.environment}/map`, 'owner').expect(200);
     const map = body as { applications: { name: string; volumes: unknown[] }[] };
@@ -255,6 +284,29 @@ describe('an environment without one of its servers', () => {
     await fixture.get(without('not-a-server'), 'owner').expect(400);
     const foreign = without(lost).replace(fixture.organizationId, fixture.foreignId);
     await fixture.get(foreign, 'owner').expect(404);
+  });
+
+  it('gives the room of the replicas that those before replace to those after', async () => {
+    const server = (name: string, memory_bytes: number) =>
+      enrollTestNode(fixture, {
+        facts: { hostname: name, architecture: 'amd64', cpu_count: 8, memory_bytes },
+        name,
+        heartbeatAt: new Date(Date.now() + 3600_000),
+      });
+    const gone = await server('ams-1', 32 * GiB);
+    // Room for the four new replicas, and not for an old one beside them.
+    const only = await server('waw-1', 4.75 * GiB);
+    for (const name of ['twin-a', 'twin-b']) {
+      const scale = { replicas: 2, placement: { nodes: ['ams-1', 'waw-1'] } };
+      await running(name, needs('1Gi', { scale }), [gone, only], { memoryBytes: GiB });
+    }
+    const loss = await ask(gone);
+    for (const name of ['twin-a', 'twin-b'])
+      expect(named(loss, name)).toMatchObject({
+        state: 'degraded',
+        recovery: 'redeploy',
+        servers: [{ id: only, name: 'waw-1', replicas: 2 }],
+      });
   });
 
   it('is for who may deploy there, people and tokens', async () => {

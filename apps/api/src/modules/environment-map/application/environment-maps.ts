@@ -87,7 +87,11 @@ export class EnvironmentMaps {
       servers,
       // Both ends of a link are among what was read: one created meanwhile waits for the next map.
       links: serviceLinks(
-        applications,
+        // An automatic address names its application as well as one of `domains`.
+        applications.map(({ automatic, ...one }) => ({
+          ...one,
+          domains: [...one.domains, ...automatic.map(({ hostname }) => hostname)],
+        })),
         databases.map(({ database }) => database),
         zone,
       ),

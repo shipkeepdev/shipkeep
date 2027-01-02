@@ -81,7 +81,11 @@ describe('the map of an environment over HTTP', () => {
     const served = config('web', {
       domains: ['shop.example.com'],
       scale: { replicas: 3 },
-      env: { API_URL: 'http://api:3000', GREETING: 'hello from shop.example.com.evil.example' },
+      env: {
+        API_URL: 'http://api:3000',
+        API_PUBLIC_URL: 'http://api.203-0-113-7.sslip.io/v1',
+        GREETING: 'hello from shop.example.com.evil.example',
+      },
     });
     const web = await rows.application('web', config('web', { domains: ['soon.example.com'] }));
     ids['web'] = web;
@@ -197,7 +201,7 @@ describe('the map of an environment over HTTP', () => {
     expect(map.links).toEqual([
       { from: ids['api'], to: ids['orders-db'], variables: ['DATABASE_URL'] },
       { from: ids['api'], to: ids['web'], variables: ['PUBLIC_URL'] },
-      { from: ids['web'], to: ids['api'], variables: ['API_URL'] },
+      { from: ids['web'], to: ids['api'], variables: ['API_PUBLIC_URL', 'API_URL'] },
     ]);
     expect(JSON.stringify(map)).not.toMatch(/s3cret|t0ken|hello|SESSION_KEY/);
   });
