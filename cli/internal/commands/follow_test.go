@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"slices"
@@ -223,5 +224,30 @@ func TestFollowingWarnsAgainAfterASuccessfulReadSeparatesTwoOutages(t *testing.T
 		if strings.Contains(h.out.String(), noise) {
 			t.Fatalf("stdout leaked retry diagnostic %q: %q", noise, h.out.String())
 		}
+	}
+}
+
+func TestFollowingStopsBeforePollingWhenCancelled(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	var notes strings.Builder
+	w := &watch{
+		api:    nil,
+		path:   dbPath + "/backups/" + backup1,
+		every:  time.Hour,
+		goesOn: "the backup (see shipkeep backup list)",
+		notes:  &notes,
+	}
+
+	var out map[string]any
+	err := w.next(ctx, &out)
+	want := "stopped following the backup (see shipkeep backup list)"
+	if err == nil || err.Error() != want {
+		t.Fatalf("err = %v, want %q", err, want)
+	}
+	if notes.Len() != 0 {
+		t.Fatalf("unexpected retry warning: %q", notes.String())
 	}
 }
