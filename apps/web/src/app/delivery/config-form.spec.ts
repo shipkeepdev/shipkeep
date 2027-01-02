@@ -46,11 +46,6 @@ describe('applyEdits', () => {
         '/resources/memory': '256Mi',
         '/scale/replicas': '3',
         '/domains': ['app.example.com', ' www.example.com ', ''],
-        '/env': [
-          ['LOG_LEVEL', 'debug'],
-          ['', ''],
-          ['REGION', 'eu'],
-        ],
         '/deploy/strategy': 'recreate',
         '/run/read_only_root': true,
       }),
@@ -60,7 +55,6 @@ describe('applyEdits', () => {
       resources: { memory: '256Mi', cpu: '0.5' },
       scale: { replicas: 3 },
       domains: ['app.example.com', 'www.example.com'],
-      env: { LOG_LEVEL: 'debug', REGION: 'eu' },
       deploy: { strategy: 'recreate' },
     });
     expect(base).toEqual(before);
@@ -70,7 +64,6 @@ describe('applyEdits', () => {
     const next = apply({
       '/resources/memory': '',
       '/domains': [],
-      '/env': [],
       '/run/command': '',
       '/run/healthcheck': false,
       // The field went with the health check: what it held is not written.
@@ -81,6 +74,7 @@ describe('applyEdits', () => {
       name: 'billing',
       build: base.build,
       run: { port: 3000 },
+      env: { LOG_LEVEL: 'info' },
       secrets: ['STRIPE_KEY'],
     });
   });
@@ -104,18 +98,8 @@ describe('applyEdits', () => {
         .find((one) => one.path === path);
       return field && sameValue(field, a, b);
     };
-    const line = ['A', '1'] as const;
-    expect(
-      same(
-        '/env',
-        [line],
-        [
-          ['A ', '1'],
-          ['', ''],
-        ],
-      ),
-    ).toBe(true);
-    expect(same('/env', [line], [['A', '1 ']])).toBe(false);
+    expect(same('/domains', ['app.example.com'], ['app.example.com ', ''])).toBe(true);
+    expect(same('/domains', ['app.example.com'], ['www.example.com'])).toBe(false);
     expect(same('/run/command', 'node server.js', " node  'server.js' ")).toBe(true);
     expect(same('/run/command', 'echo "a b"', 'echo a b')).toBe(false);
     // A quote left open writes nothing, and is still a change to correct.
@@ -235,9 +219,6 @@ describe('what is wrong with a draft', () => {
     expect(said({ '/domains': ['ok.example.com', '', 'Nope'] })).toEqual([
       ['domains', 'Domains', 'Nope', 'must be a domain in lowercase, as in app.example.com'],
     ]);
-    expect(said({ '/env': [['log-level', 'x']] })).toEqual([
-      ['env', 'Variables', 'log-level', 'must have a name in capital letters, digits and _'],
-    ]);
     expect(said({ '/run/healthcheck/path': 'ready' })).toEqual([
       ['health', 'Path', null, 'must start with /'],
     ]);
@@ -246,9 +227,6 @@ describe('what is wrong with a draft', () => {
     ]);
     expect(said({ '/resources/memory': '1Mi' })).toEqual([
       ['limits', 'Memory', null, 'must be between 6Mi and 1Ti'],
-    ]);
-    expect(said({ '/secrets': ['LOG_LEVEL'] })).toEqual([
-      ['env', 'Secrets', 'LOG_LEVEL', 'is already declared in env'],
     ]);
     expect(placeIssue({ path: '/volumes/0/path', message: 'is already mounted' }, base)).toEqual({
       field: null,
@@ -263,25 +241,6 @@ describe('what is wrong with a draft', () => {
     expect(issues({ '/run/command': 'echo "half' })).toEqual([
       { path: '/run/command', message: 'has a quote that is never closed' },
     ]);
-    expect(
-      issues({
-        '/env': [
-          ['A', '1'],
-          [' A ', '2'],
-        ],
-      }),
-    ).toEqual([{ path: '/env/A', message: 'is there twice' }]);
-    expect(issues({ '/env': [['', 'lost']] })).toEqual([
-      { path: '/env', message: 'has a value without a name' },
-    ]);
-    expect(
-      issues({
-        '/env': [
-          ['', ''],
-          ['A', ''],
-        ],
-        '/run/command': 'true',
-      }),
-    ).toEqual([]);
+    expect(issues({ '/run/command': 'true' })).toEqual([]);
   });
 });

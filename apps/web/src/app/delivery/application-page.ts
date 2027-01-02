@@ -6,6 +6,7 @@ import {
   effect,
   inject,
   input,
+  linkedSignal,
   signal,
 } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
@@ -66,9 +67,9 @@ import {
   type MetricsRange,
   type Release,
   type Replica,
-  type SecretMetadata,
   type Volume,
 } from './delivery-api';
+import { VariablesPanel } from './variables-panel';
 import { deploymentError } from './deployment-error';
 import {
   deploymentKind,
@@ -104,7 +105,7 @@ const MAINTENANCE_STEPS: typeof STEPS = [
   { label: 'Routes switched', states: ['switching'] },
 ];
 /** Sections with their own content instead of configuration blocks. */
-const OWN_SECTIONS = new Set(['yml', 'rollback', 'actions', 'danger']);
+const OWN_SECTIONS = new Set(['yml', 'env', 'rollback', 'actions', 'danger']);
 
 const FINISHED = new Set(['succeeded', 'failed', 'cancelled', 'rolled_back']);
 /** While a deployment runs, its state is refreshed this often. */
@@ -130,6 +131,7 @@ const IDLE_POLL_MS = 60_000;
     Brand,
     ConfigForms,
     ConfigurationEditor,
+    VariablesPanel,
     Count,
     CurrentInSight,
     Icon,
@@ -340,6 +342,21 @@ const IDLE_POLL_MS = 60_000;
             [own]="ownSection()"
             (saved)="application.set($event)"
           >
+            @if (variablesOpened()) {
+              <!-- It stays while the section changes: what was typed there is not saved yet. -->
+              <div [hidden]="section() !== 'env'">
+                <sk-variables-panel
+                  [environment]="environment()"
+                  [application]="current"
+                  [held]="held()"
+                  [servers]="servers()"
+                  [deployedAt]="deployedAt()"
+                  [deployingAt]="deployingAt()"
+                  (saved)="application.set($event)"
+                  (deployed)="refresh()"
+                />
+              </div>
+            }
             @if (section() === 'yml') {
               <!-- A Git application's editor is drawn in the design's own card, not the older form. -->
               <div [class.legacy-form]="!current.repository">
@@ -703,6 +720,11 @@ export class ApplicationPage {
     return APP_SECTIONS.some((x) => x.k === wanted) ? (wanted as string) : 'general';
   });
   protected readonly ownSection = computed(() => OWN_SECTIONS.has(this.section()));
+  /** The variables were looked at: their changes stay until the page is left. */
+  protected readonly variablesOpened = linkedSignal<string, boolean>({
+    source: this.section,
+    computation: (section, before) => section === 'env' || !!before?.value,
+  });
   /** A deployment opened from another section, such as an agent action. */
   private readonly wantedDeployment = toSignal(
     inject(ActivatedRoute).queryParamMap.pipe(map((q) => q.get('deployment'))),
@@ -719,7 +741,6 @@ export class ApplicationPage {
       }),
     );
   });
-  private readonly secrets = signal<readonly SecretMetadata[]>([]);
   private readonly releases = signal<readonly Release[]>([]);
   private readonly environmentInfo = signal<Environment | null>(null);
   protected readonly sectionCopy = computed((): SectionCopy => {
@@ -731,6 +752,12 @@ export class ApplicationPage {
         desc: this.application()?.repository
           ? 'The configuration of this application, read from its repository at each push.'
           : 'The configuration of this application. Saving checks it against the schema and against changes made meanwhile.',
+        blocks: [],
+      };
+    if (key === 'env')
+      return {
+        title: 'Variables and secrets',
+        desc: 'What the application receives when it starts. A change comes into service with the next deployment.',
         blocks: [],
       };
     if (key === 'rollback')
@@ -758,7 +785,6 @@ export class ApplicationPage {
         config: app?.config ?? {},
         configSha: app?.configSha ?? '',
         release: this.releases().at(0),
-        secrets: this.secrets(),
         domains: this.domains.items(),
         reach: this.reach(),
         replicas: this.replicas.items(),
@@ -768,6 +794,24 @@ export class ApplicationPage {
   });
   protected readonly environmentName = computed(() => this.environmentInfo()?.name ?? '…');
   protected readonly protectedEnvironment = computed(() => !!this.environmentInfo()?.protected);
+  /** A push deploys nothing by itself. Not known yet, it is not promised that one does. */
+  protected readonly held = computed(
+    () => (this.environmentInfo()?.protected ?? true) || this.maintained(),
+  );
+  protected readonly servers = computed(() => [
+    ...new Set(this.replicas.items().map(({ nodeName }) => nodeName)),
+  ]);
+  /** The deployments that start or stop containers: a maintenance only changes the routes. */
+  private readonly ofContainers = computed(() =>
+    this.deployments.items().filter(({ maintenance }) => !maintenance),
+  );
+  /** When the release in service started to deploy: a secret set since is not in it. */
+  protected readonly deployedAt = computed(() => lastLive(this.ofContainers())?.startedAt ?? null);
+  /** When the one under way did, if it starts containers, with the secrets of that moment. */
+  protected readonly deployingAt = computed(() => {
+    const active = this.active();
+    return active && !active.stop && !active.maintenance ? active.startedAt : null;
+  });
   /** What the last check from the internet said of its addresses (#973). */
   protected readonly reach = signal<readonly DomainReach[]>([]);
   /**
@@ -1036,7 +1080,6 @@ export class ApplicationPage {
     const key = `${environment.environmentId}/${applicationId}`;
     if (key !== this.loadedKey) {
       this.loadedKey = key;
-      this.secrets.set([]);
       this.releases.set([]);
       this.environmentInfo.set(null);
     }
@@ -1045,14 +1088,6 @@ export class ApplicationPage {
       if (!current()) return;
       this.application.set(application);
       void this.domains.refresh();
-      void this.api
-        .secrets(environment)
-        .then((items) => {
-          if (current()) this.secrets.set(items);
-        })
-        .catch(() => {
-          if (current()) this.secrets.set([]);
-        });
       this.loadReleases(environment, applicationId);
       void this.workspace
         .environment(environment.organizationId, environment.projectId, environment.environmentId)

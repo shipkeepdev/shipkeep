@@ -25,14 +25,7 @@ import { instanceIds } from '../ui/instance-ids';
 import { Select, SelectOption } from '../ui/select';
 
 import { APP_SECTIONS, type SectionCopy } from './application-design';
-import {
-  type ConfigField,
-  type FieldIssue,
-  type FieldValue,
-  type Pair,
-  type PlacedField,
-  sectionFields,
-} from './config-form';
+import { type ConfigField, type FieldIssue, type PlacedField, sectionFields } from './config-form';
 import { ConfigFormsStore } from './config-forms-store';
 import { ConfigurationEditorStore } from './configuration-editor-store';
 import { type Application, type EnvironmentRef } from './delivery-api';
@@ -145,12 +138,9 @@ import { RepositoryConfigStore } from './repository-config-store';
           @let id = idOf(field);
           @let problems = issuesOf(field);
           @let described = describedBy(field, problems);
-          <div
-            class="field-row"
-            [class.items-start]="field.kind === 'list' || field.kind === 'pairs'"
-          >
+          <div class="field-row" [class.items-start]="field.kind === 'list'">
             <div>
-              @if (field.kind === 'list' || field.kind === 'pairs') {
+              @if (field.kind === 'list') {
                 <div class="field-label" [id]="id + '-label'">{{ field.label | t }}</div>
               } @else {
                 <label class="field-label block" [id]="id + '-label'" [attr.for]="id">{{
@@ -237,74 +227,6 @@ import { RepositoryConfigStore } from './repository-config-store';
                       [id]="id + '-add'"
                       [disabled]="busy()"
                       (click)="addItem(field)"
-                    >
-                      <sk-icon name="plus" />{{ field.add ?? '' | t }}
-                    </button>
-                  </div>
-                }
-                @case ('pairs') {
-                  <div
-                    class="flex flex-col gap-2"
-                    role="group"
-                    [attr.aria-labelledby]="id + '-label'"
-                    [attr.aria-describedby]="described"
-                  >
-                    @for (pair of pairs(field); track $index) {
-                      <div class="flex items-center gap-2">
-                        <input
-                          #key
-                          class="input min-w-0 flex-[2] font-mono"
-                          type="text"
-                          spellcheck="false"
-                          autocomplete="off"
-                          autocapitalize="off"
-                          [id]="id + '-' + $index"
-                          [value]="pair[0]"
-                          [readOnly]="busy()"
-                          [placeholder]="'Name' | t"
-                          [attr.aria-label]="
-                            '{field}, name of line {n}'
-                              | t: { field: (field.label | t), n: $index + 1 }
-                          "
-                          [attr.aria-invalid]="atFault(problems, pairs(field), $index) || null"
-                          (input)="setPair(field, $index, [key.value, pair[1]])"
-                        />
-                        <input
-                          #entry
-                          class="input min-w-0 flex-[3] font-mono"
-                          type="text"
-                          spellcheck="false"
-                          autocomplete="off"
-                          autocapitalize="off"
-                          [value]="pair[1]"
-                          [readOnly]="busy()"
-                          [placeholder]="'Value' | t"
-                          [attr.aria-label]="
-                            '{field}, value of line {n}'
-                              | t: { field: (field.label | t), n: $index + 1 }
-                          "
-                          (input)="setPair(field, $index, [pair[0], entry.value])"
-                        />
-                        <button
-                          class="btn btn-xs shrink-0"
-                          type="button"
-                          [disabled]="busy()"
-                          [attr.aria-label]="
-                            'Remove {name}'
-                              | t: { name: pair[0] || ('line {n}' | t: { n: $index + 1 }) }
-                          "
-                          (click)="removeLine(field, $index)"
-                        >
-                          <sk-icon name="x" />
-                        </button>
-                      </div>
-                    }
-                    <button
-                      class="btn btn-xs self-start"
-                      type="button"
-                      [id]="id + '-add'"
-                      [disabled]="busy()"
-                      (click)="addPair(field)"
                     >
                       <sk-icon name="plus" />{{ field.add ?? '' | t }}
                     </button>
@@ -578,19 +500,13 @@ export class ConfigForms {
     return ids.join(' ') || null;
   }
 
-  /** A problem that names no line is about the values without a name, or shown on the first line. */
+  /** A problem that names no line is shown on the first one. */
   protected atFault(
     problems: readonly FieldIssue[],
-    lines: readonly (string | Pair)[],
+    lines: readonly string[],
     index: number,
   ): boolean {
-    const names = lines.map((line) => (typeof line === 'string' ? line : line[0]).trim());
-    const nameless = lines.flatMap((line, i) =>
-      typeof line !== 'string' && !names[i] && line[1] ? [i] : [],
-    );
-    return problems.some(({ at }) =>
-      at === null ? (nameless.length ? nameless : [0]).includes(index) : names[index] === at,
-    );
+    return problems.some(({ at }) => (at === null ? index === 0 : lines[index]?.trim() === at));
   }
 
   protected namesOf(fields: readonly PlacedField[]): string {
@@ -609,10 +525,6 @@ export class ConfigForms {
     return this.forms.value(field) as readonly string[];
   }
 
-  protected pairs(field: ConfigField): readonly Pair[] {
-    return this.forms.value(field) as readonly Pair[];
-  }
-
   protected choose(field: ConfigField, value: unknown): void {
     if (typeof value === 'string') this.forms.set(field, value);
   }
@@ -624,24 +536,15 @@ export class ConfigForms {
     );
   }
 
-  protected setPair(field: ConfigField, index: number, value: Pair): void {
-    this.forms.set(
-      field,
-      this.pairs(field).map((pair, i) => (i === index ? value : pair)),
-    );
-  }
-
   protected addItem(field: ConfigField): void {
     this.add(field, [...this.items(field), '']);
   }
 
-  protected addPair(field: ConfigField): void {
-    this.add(field, [...this.pairs(field), ['', '']]);
-  }
-
   protected removeLine(field: ConfigField, index: number): void {
-    const lines = this.forms.value(field) as readonly (string | Pair)[];
-    this.forms.set(field, lines.filter((_, i) => i !== index) as FieldValue);
+    this.forms.set(
+      field,
+      this.items(field).filter((_, i) => i !== index),
+    );
     this.focusLater(`${this.idOf(field)}-add`);
   }
 
@@ -682,9 +585,9 @@ export class ConfigForms {
     if (saved) this.saved.emit(saved);
   }
 
-  private add(field: ConfigField, lines: FieldValue): void {
+  private add(field: ConfigField, lines: readonly string[]): void {
     this.forms.set(field, lines);
-    this.focusLater(`${this.idOf(field)}-${String((lines as readonly unknown[]).length - 1)}`);
+    this.focusLater(`${this.idOf(field)}-${String(lines.length - 1)}`);
   }
 
   private focusLater(id: string): void {
